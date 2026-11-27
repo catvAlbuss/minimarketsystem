@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Barcode;
 use App\Support\Pricing;
 use App\Tenancy\BelongsToTenant;
 use App\Tenancy\FlushesTenantCache;
@@ -152,6 +153,28 @@ class Products extends Model
     public function stockIn(int $branchId): int
     {
         return (int) $this->inventoryStocks()->where('branch_id', $branchId)->value('quantity');
+    }
+
+    /**
+     * Reemplaza los códigos de barras adicionales del producto.
+     *
+     * @param  list<array{barcode: string, units_per_pack: int|string}>  $barcodes
+     */
+    public function syncBarcodes(array $barcodes): void
+    {
+        $this->barcodes()->delete();
+        foreach ($barcodes as $barcode) {
+            $this->barcodes()->create([
+                'barcode' => Barcode::normalize($barcode['barcode']),
+                'units_per_pack' => (int) $barcode['units_per_pack'],
+            ]);
+        }
+    }
+
+    /** @return HasMany<ProductBarcode, $this> */
+    public function barcodes(): HasMany
+    {
+        return $this->hasMany(ProductBarcode::class, 'product_id');
     }
 
     /** @return HasMany<InventoryStock, $this> */

@@ -69,6 +69,9 @@ final class UpdateProduct
                 'promotion_discount' => $data['promotion_discount'],
                 'state' => $data['state'],
             ]);
+            if (array_key_exists('barcodes', $data)) {
+                $product->syncBarcodes($data['barcodes'] ?? []);
+            }
 
             // Cambiar el stock desde la ficha es un ajuste de inventario: queda en el kardex con quién lo
             // hizo (antes se sobrescribía sin rastro). Se calcula contra el saldo actual, bajo bloqueo.

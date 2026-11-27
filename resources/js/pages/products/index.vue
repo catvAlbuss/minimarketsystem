@@ -35,6 +35,7 @@ type Products = {
     promotion_discount: number;
     state: 'active' | 'inactive';
     image: string | null;
+    barcodes?: { barcode: string; units_per_pack: number }[];
 };
 
 type PaginatedProducts = {
@@ -87,6 +88,8 @@ const form = useForm({
     promotion_discount: 0,
     state: 'active',
     image: null as File | null,
+    // Códigos de barras adicionales: EAN de la unidad, del pack (x6, x12) o del proveedor.
+    barcodes: [] as { barcode: string; units_per_pack: number }[],
     branch_id: props.stock_branch_id,
     // Saldo visto al abrir la ficha: el servidor no sobrescribe uno que cambió mientras tanto.
     expected_stock: null as number | null,
@@ -137,6 +140,10 @@ const startEdit = (products: Products): void => {
     form.promotion_discount = products.promotion_discount;
     form.state = products.state;
     form.image = null;
+    form.barcodes = (products.barcodes ?? []).map((b) => ({
+        barcode: b.barcode,
+        units_per_pack: b.units_per_pack,
+    }));
     // Show existing image as preview
     imagePreviewUrl.value = products.image ?? null;
 };
@@ -530,6 +537,65 @@ const remove = (products: Products): void => {
                             class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
                         />
                         <InputError :message="form.errors.higher_price" />
+                    </div>
+
+                    <!-- Códigos de barras -->
+                    <div class="space-y-2 md:col-span-2">
+                        <Label
+                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
+                            >Códigos de barras adicionales</Label
+                        >
+                        <p class="text-xs text-gray-500 dark:text-gray-400">
+                            El código principal ya se escanea. Agrega el EAN del
+                            pack (con sus unidades) o el del proveedor.
+                        </p>
+                        <div
+                            v-for="(barcode, index) in form.barcodes"
+                            :key="index"
+                            class="flex items-center gap-2"
+                        >
+                            <input
+                                v-model="barcode.barcode"
+                                type="text"
+                                inputmode="numeric"
+                                placeholder="7750182006088"
+                                :aria-label="`Código ${index + 1}`"
+                                class="flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                            />
+                            <input
+                                v-model.number="barcode.units_per_pack"
+                                type="number"
+                                min="1"
+                                :aria-label="`Unidades del código ${index + 1}`"
+                                class="w-24 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                            />
+                            <span class="text-xs text-gray-500">unid.</span>
+                            <button
+                                type="button"
+                                class="text-sm text-red-600 hover:underline"
+                                @click="form.barcodes.splice(index, 1)"
+                            >
+                                Quitar
+                            </button>
+                        </div>
+                        <button
+                            type="button"
+                            class="text-sm font-medium text-blue-600 hover:underline"
+                            @click="
+                                form.barcodes.push({
+                                    barcode: '',
+                                    units_per_pack: 1,
+                                })
+                            "
+                        >
+                            + Agregar código
+                        </button>
+                        <InputError
+                            v-for="(message, key) in form.errors"
+                            v-show="String(key).startsWith('barcodes')"
+                            :key="key"
+                            :message="message"
+                        />
                     </div>
 
                     <!-- Stock -->

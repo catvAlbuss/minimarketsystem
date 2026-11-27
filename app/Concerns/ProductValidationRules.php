@@ -2,6 +2,10 @@
 
 namespace App\Concerns;
 
+use App\Models\ProductBarcode;
+use App\Models\Products;
+use App\Support\Barcode;
+use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Validation\Rule;
 
@@ -38,6 +42,10 @@ trait ProductValidationRules
             'expiration_date' => ['required', 'date'],
             'promotion_discount' => ['required', 'integer', 'min:0', 'max:100'],
             'state' => ['required', 'in:active,inactive'],
+            // Códigos de barras adicionales (unidad, pack, proveedor), docs/04.
+            'barcodes' => ['nullable', 'array', 'max:10'],
+            'barcodes.*.barcode' => ['required', 'string', 'max:32', 'distinct', $this->barcodeRule()],
+            'barcodes.*.units_per_pack' => ['required', 'integer', 'min:1', 'max:1000'],
         ];
     }
 
@@ -45,5 +53,29 @@ trait ProductValidationRules
     public function stockBranchId(): int
     {
         return $this->operatingBranchId($this->input('branch_id'));
+    }
+
+    /**
+     * Código de barras válido (dígito verificador GS1 en los numéricos) y libre en el minimarket: ni de
+     * otro producto ni igual al código principal de otro producto.
+     */
+    protected function barcodeRule(): Closure
+    {
+        $productId = method_exists($this, 'product') && $this->route('product') !== null ? $this->product()->id : null;
+
+        return function (string $attribute, mixed $value, Closure $fail) use ($productId): void {
+            $code = Barcode::normalize((string) $value);
+            if (! Barcode::isValid($code)) {
+                $fail("El código «{$value}» no es válido: revisa los dígitos (EAN/UPC) o usa letras, números y guiones.");
+
+                return;
+            }
+
+            $taken = ProductBarcode::query()->where('barcode', $code)->when($productId, fn ($q) => $q->where('product_id', '!=', $productId))->exists()
+                || Products::withTrashed()->where('code', $code)->when($productId, fn ($q) => $q->whereKeyNot($productId))->exists();
+            if ($taken) {
+                $fail("El código «{$value}» ya pertenece a otro producto.");
+            }
+        };
     }
 }

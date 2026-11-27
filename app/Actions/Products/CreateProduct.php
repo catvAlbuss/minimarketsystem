@@ -44,13 +44,14 @@ final class CreateProduct
     {
         return DB::transaction(function () use ($data, $imagePath, $branchId): Products {
             $product = Products::create([
-                ...collect($data)->except(['stock', 'branch_id'])->all(),
+                ...collect($data)->except(['stock', 'branch_id', 'barcodes', 'expected_stock'])->all(),
                 'image' => $imagePath,
             ]);
 
             // El producto entra al catálogo del minimarket y lo maneja la sucursal en la que se da de alta
             // (con su fila de stock aunque sea 0); las demás lo reciben por compra o transferencia (ADR-010).
             InventoryStock::query()->create(['branch_id' => $branchId, 'product_id' => $product->id]);
+            $product->syncBarcodes($data['barcodes'] ?? []);
             if ((int) $data['stock'] > 0) {
                 $this->ledger->move($product->id, $branchId, (int) $data['stock'], StockMovement::INITIAL, null, 'Alta del producto');
             }

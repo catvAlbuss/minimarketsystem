@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Actions\Sales\CreatePosSale;
+use App\Catalog\ProductCodeResolver;
 use App\Concerns\HasBranchScope;
 use App\Http\Requests\Sales\StorePosSaleRequest;
 use App\Models\Branch;
@@ -14,6 +15,7 @@ use App\Models\User;
 use App\Reports\ReportPeriod;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -76,6 +78,37 @@ class SaleController extends Controller
             'branches' => $branches->values(),
             'current_branch_id' => $branchId,
             'filters' => ['search' => $search, 'category_id' => $categoryId],
+        ]);
+    }
+
+    /**
+     * Escaneo en caja (docs/04): resuelve el código (EAN de unidad o pack, o código del producto) a un
+     * producto que maneja la sucursal, con su precio final y su stock ahí. Respuesta liviana y por índice:
+     * la caja no recarga la página por cada lectura del lector.
+     */
+    public function scan(Request $request, ProductCodeResolver $resolver): JsonResponse
+    {
+        $data = $request->validate([
+            'code' => ['required', 'string', 'max:64'],
+            'branch_id' => ['nullable', 'integer'],
+        ]);
+        $branchId = $this->operatingBranchId($data['branch_id'] ?? null);
+
+        $match = $resolver->resolve($data['code']);
+        $product = $match === null ? null : Products::query()
+            ->select(['id', 'id_categories', 'code', 'name', 'description', 'unit_price', 'promotion_discount', 'image', 'state'])
+            ->with('category:id,name')
+            ->inBranch($branchId)
+            ->whereKey($match['product_id'])
+            ->first();
+
+        if ($product === null) {
+            return response()->json(['message' => "No hay un producto con el código «{$data['code']}» en esta sucursal."], 404);
+        }
+
+        return response()->json([
+            'product' => $product->append('final_price'),
+            'units_per_pack' => $match['units_per_pack'],
         ]);
     }
 

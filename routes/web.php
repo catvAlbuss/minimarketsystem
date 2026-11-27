@@ -51,6 +51,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
          */
 
         // ── Ventas ──────────────────────────────────────────────────────────
+        Route::get('sales/scan', [SaleController::class, 'scan'])->middleware('permission:create sales')->name('sales.scan');
         Route::get('sales/history', [SaleController::class, 'history'])->middleware('permission:view sales')->name('sales.history');
         Route::get('sales/{sale}/payment-capture', [SaleController::class, 'paymentCapture'])->middleware('permission:view sales')->name('sales.payment-capture');
         Route::middleware('permission:confirm sales')->group(function (): void {

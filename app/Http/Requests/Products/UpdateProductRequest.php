@@ -4,6 +4,7 @@ namespace App\Http\Requests\Products;
 
 use App\Concerns\ProductValidationRules;
 use App\Models\Products;
+use App\Support\Barcode;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
@@ -66,6 +67,16 @@ final class UpdateProductRequest extends FormRequest
             'promotion_discount' => (int) $this->input('promotion_discount'),
             'state' => (string) $this->input('state'),
         ];
+
+        if ($this->has('barcodes')) {
+            $currentCodes = $product->barcodes()->get(['barcode', 'units_per_pack'])
+                ->map(fn ($b) => $b->barcode.'x'.$b->units_per_pack)->sort()->values()->all();
+            $sentCodes = collect($this->input('barcodes', []))
+                ->map(fn ($b) => Barcode::normalize((string) ($b['barcode'] ?? '')).'x'.(int) ($b['units_per_pack'] ?? 1))->sort()->values()->all();
+            if ($currentCodes !== $sentCodes) {
+                return true;
+            }
+        }
 
         return $current !== $sent;
     }

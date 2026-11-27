@@ -4,6 +4,7 @@ import axios from 'axios';
 import { computed, ref, watch } from 'vue';
 import CustomerController from '@/actions/App/Http/Controllers/CustomerController';
 import SaleController from '@/actions/App/Http/Controllers/SaleController';
+import { useBarcodeScanner } from '@/composables/useBarcodeScanner';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { type BreadcrumbItem } from '@/types';
 
@@ -95,19 +96,62 @@ watch(searchQuery, () => {
  * Enter en el buscador (lo envía el lector de código de barras al terminar de leer): busca de
  * inmediato y, si el primer resultado tiene exactamente ese código, lo agrega al carrito.
  */
-const searchNow = () => {
+const scanMessage = ref('');
+
+/**
+ * Escaneo (lector USB o Enter en el buscador): el servidor resuelve el código (EAN de unidad o de pack,
+ * o código del producto) y la caja suma la cantidad. "6*código" multiplica (docs/04 §6). Si no es un
+ * código, se busca por nombre.
+ */
+const scanCode = async (input: string) => {
+    const match = input.trim().match(/^(\d{1,4})\*(.+)$/);
+    const multiplier = match ? Number(match[1]) : 1;
+    const code = (match ? match[2] : input).trim();
+    if (!code) return false;
+
+    try {
+        const response = await axios.get(
+            SaleController.scan.url({
+                query: { code, branch_id: activeBranchId.value ?? undefined },
+            }),
+            { headers: { Accept: 'application/json' } },
+        );
+        const added = addToCart(
+            response.data.product as Product,
+            multiplier * Number(response.data.units_per_pack ?? 1),
+        );
+        scanMessage.value = added
+            ? `✓ ${response.data.product.name}`
+            : scanMessage.value;
+
+        return true;
+    } catch (error: any) {
+        if (error.response?.status === 404) {
+            scanMessage.value = error.response.data.message;
+
+            return false;
+        }
+        throw error;
+    }
+};
+
+const searchNow = async () => {
     const scanned = searchQuery.value.trim();
     cancelPendingSearch();
     if (!scanned) return;
 
-    loadCatalog(() => {
-        const match = props.products[0];
-        if (match && match.code === scanned) {
-            addToCart(match);
-            searchQuery.value = ''; // listo para el siguiente escaneo
-        }
-    });
+    if (await scanCode(scanned)) {
+        searchQuery.value = ''; // listo para el siguiente escaneo
+        cancelPendingSearch();
+    } else {
+        loadCatalog(); // no es un código: búsqueda por nombre
+    }
 };
+
+// Lector USB con el foco en cualquier parte de la caja (no hace falta hacer clic en el buscador).
+useBarcodeScanner((code) => {
+    void scanCode(code);
+});
 
 const selectBranch = (id: number) => {
     activeBranchId.value = id;
@@ -164,22 +208,35 @@ const taxableBase = computed(
 const igvAmount = computed(() => grandTotal.value - taxableBase.value);
 
 // --- METHODS ---
-const addToCart = (product: Product) => {
-    if (product.stock <= 0) return alert('Producto sin stock');
+/** Suma unidades al carrito (1 al hacer clic; el pack o el multiplicador al escanear). */
+const addToCart = (product: Product, quantity = 1): boolean => {
+    if (product.stock <= 0) {
+        alert(`«${product.name}» no tiene stock en esta sucursal.`);
+
+        return false;
+    }
     const existing = cart.value.find((i) => i.id === product.id);
+    const total = (existing?.cart_quantity ?? 0) + quantity;
+    if (total > product.stock) {
+        alert(
+            `Solo hay ${product.stock} unidades de «${product.name}» en esta sucursal.`,
+        );
+
+        return false;
+    }
     if (existing) {
-        if (existing.cart_quantity >= product.stock)
-            return alert('Stock máximo alcanzado');
-        existing.cart_quantity++;
+        existing.cart_quantity = total;
         existing.cart_total =
             existing.cart_quantity * Number(existing.final_price);
     } else {
         cart.value.push({
             ...product,
-            cart_quantity: 1,
-            cart_total: Number(product.final_price),
+            cart_quantity: quantity,
+            cart_total: quantity * Number(product.final_price),
         });
     }
+
+    return true;
 };
 
 const removeFromCart = (index: number) => {
@@ -400,14 +457,23 @@ const submitSale = async () => {
                         </div>
                         <input
                             v-model="searchQuery"
+                            data-scan-target
                             type="search"
                             autofocus
                             aria-label="Buscar o escanear producto"
                             @keydown.enter.prevent="searchNow"
-                            placeholder="Buscar productos por nombre o código..."
+                            placeholder="Escanea o busca por nombre o código (6*código suma 6)"
                             class="block w-full rounded-xl border border-gray-300 bg-gray-50 py-3 pr-3 pl-10 leading-5 text-gray-900 placeholder-gray-500 transition-shadow focus:border-blue-500 focus:ring-blue-500 focus:outline-none sm:text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
                         />
                     </div>
+                    <p
+                        v-if="scanMessage"
+                        role="status"
+                        aria-live="polite"
+                        class="mt-2 text-sm text-gray-600 dark:text-gray-300"
+                    >
+                        {{ scanMessage }}
+                    </p>
                 </div>
 
                 <!-- Tabs de Sucursales (Solo si hay más de 1) -->

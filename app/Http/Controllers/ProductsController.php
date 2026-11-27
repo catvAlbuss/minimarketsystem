@@ -32,7 +32,7 @@ class ProductsController extends Controller
             : $this->currentBranchId();
 
         $products = Products::query()
-            ->with('category:id,name')
+            ->with(['category:id,name', 'barcodes:id,product_id,barcode,units_per_pack'])
             // El personal de sucursal ve lo que maneja su sucursal; un usuario global, todo el catálogo.
             ->when(! $this->isGlobalUser(), fn ($q) => $q->carriedBy((int) $stockBranchId))
             ->withBranchStock((int) $stockBranchId)
