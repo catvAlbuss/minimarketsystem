@@ -3,6 +3,7 @@
 namespace App\Actions\Sales;
 
 use App\Inventory\StockLedger;
+use App\Models\CashSession;
 use App\Models\Products;
 use App\Models\Sale;
 use App\Models\SaleDetail;
@@ -100,6 +101,8 @@ final class CreatePosSale
 
             $sale = Sale::create([
                 'branch_id' => $branchId,
+                // Turno de caja abierto del cajero en esta sucursal: la venta entra en su arqueo.
+                'cash_session_id' => CashSession::openFor($seller, $branchId)?->id,
                 'id_customers' => $data['id_customers'],
                 'id_users' => $seller->id,
                 'voucher_number' => 'VNT-'.Str::upper(Str::ulid()),

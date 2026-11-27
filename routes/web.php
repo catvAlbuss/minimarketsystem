@@ -3,6 +3,7 @@
 use App\Http\Controllers\BranchController;
 use App\Http\Controllers\BuyController;
 use App\Http\Controllers\BuyDetailController;
+use App\Http\Controllers\CashSessionController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
@@ -51,6 +52,12 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
          */
 
         // ── Ventas ──────────────────────────────────────────────────────────
+        // ── Caja: turnos con apertura y cierre (arqueo) ─────────────────────
+        Route::middleware('permission:create sales')->group(function (): void {
+            Route::get('cash', [CashSessionController::class, 'index'])->name('cash.index');
+            Route::post('cash/open', [CashSessionController::class, 'open'])->name('cash.open');
+            Route::post('cash/{session}/close', [CashSessionController::class, 'close'])->name('cash.close');
+        });
         Route::get('sales/scan', [SaleController::class, 'scan'])->middleware('permission:create sales')->name('sales.scan');
         Route::get('sales/history', [SaleController::class, 'history'])->middleware('permission:view sales')->name('sales.history');
         Route::get('sales/{sale}/payment-capture', [SaleController::class, 'paymentCapture'])->middleware('permission:view sales')->name('sales.payment-capture');

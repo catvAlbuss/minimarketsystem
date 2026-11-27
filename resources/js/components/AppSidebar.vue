@@ -17,6 +17,7 @@ import {
     Truck,
     UserCog,
     Users,
+    Wallet,
 } from 'lucide-vue-next';
 import { computed } from 'vue';
 
@@ -199,6 +200,12 @@ const navGroups: NavGroup[] = [
                 href: safeRouteUrl(() => sales.index.url()),
                 icon: TrendingUp,
                 permission: 'view sales',
+            },
+            {
+                title: 'Caja (apertura y cierre)',
+                href: '/cash',
+                icon: Wallet,
+                permission: 'create sales',
             },
             {
                 title: 'Historial de ventas',
