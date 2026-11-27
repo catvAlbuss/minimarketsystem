@@ -69,12 +69,25 @@ class CashSession extends Model
         ])->all();
     }
 
-    /** Efectivo que debería haber en la caja: fondo inicial + ventas en efectivo. */
-    public function expectedCash(?array $totals = null): float
+    /** Gastos pagados con el efectivo de esta caja (almuerzo, pasajes…). */
+    public function expensesTotal(): float
+    {
+        return round((float) $this->expenses()->sum('amount'), 2);
+    }
+
+    /** Efectivo que debería haber en la caja: fondo inicial + ventas en efectivo − gastos pagados de la caja. */
+    public function expectedCash(?array $totals = null, ?float $expenses = null): float
     {
         $totals ??= $this->totalsByPaymentMethod();
+        $expenses ??= $this->expensesTotal();
 
-        return round((float) $this->opening_amount + $totals['cash']['total'], 2);
+        return round((float) $this->opening_amount + $totals['cash']['total'] - $expenses, 2);
+    }
+
+    /** @return HasMany<Expense, $this> */
+    public function expenses(): HasMany
+    {
+        return $this->hasMany(Expense::class);
     }
 
     /** @return HasMany<Sale, $this> */

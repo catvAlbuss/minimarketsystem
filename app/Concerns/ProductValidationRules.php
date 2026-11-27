@@ -42,6 +42,11 @@ trait ProductValidationRules
             'expiration_date' => ['required', 'date'],
             'promotion_discount' => ['required', 'integer', 'min:0', 'max:100'],
             'state' => ['required', 'in:active,inactive'],
+            // Costo (para ganancias) y datos para la facturación electrónica (catálogos 07 y 03 de SUNAT).
+            'cost_price' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
+            'tax_affectation' => ['nullable', 'in:10,20,30'],
+            'unit_code' => ['nullable', 'in:NIU,KGM,LTR,ZZ'],
+            'icbper' => ['nullable', 'boolean'],
             // Códigos de barras adicionales (unidad, pack, proveedor), docs/04.
             'barcodes' => ['nullable', 'array', 'max:10'],
             'barcodes.*.barcode' => ['required', 'string', 'max:32', 'distinct', $this->barcodeRule()],

@@ -19,8 +19,11 @@ createInertiaApp({
             .use(plugin)
             .mount(el);
     },
+    // Barra de carga en el amarillo "ahora" del letrero de ruta; aparece solo si la espera se nota.
     progress: {
-        color: '#4B5563',
+        color: '#F2C230',
+        delay: 200,
+        showSpinner: false,
     },
 });
 

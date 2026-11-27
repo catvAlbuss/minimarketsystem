@@ -136,6 +136,8 @@ class BuyController extends Controller
             'items' => 'required|array|min:1',
             'items.*.id_products' => ['required', Rule::exists('products', 'id')->whereNull('deleted_at')],
             'items.*.quantity' => 'required|integer|min:1',
+            // Costo unitario de compra (sin él se usa el costo actual del producto): define la ganancia.
+            'items.*.unit_cost' => 'nullable|numeric|min:0|max:1000000',
             'payment_method' => 'nullable|in:cash,card,yape,plin',
             'branch_id' => 'nullable|integer',
         ]);
@@ -164,13 +166,15 @@ class BuyController extends Controller
 
             foreach ($data['items'] as $item) {
                 $product = Products::findOrFail($item['id_products']);
-                $subTotal = ($product->unit_price ?? 0) * $item['quantity'];
+                // Antes se usaba el precio de venta como costo de compra.
+                $unitCost = isset($item['unit_cost']) ? (float) $item['unit_cost'] : (float) $product->cost_price;
+                $subTotal = round($unitCost * $item['quantity'], 2);
                 $total += $subTotal;
 
                 $buy->buyDetails()->create([
                     'id_products' => $item['id_products'],
                     'quantity' => $item['quantity'],
-                    'unit_price' => $product->unit_price ?? 0,
+                    'unit_price' => $unitCost,
                     'sub_total' => $subTotal,
                 ]);
             }

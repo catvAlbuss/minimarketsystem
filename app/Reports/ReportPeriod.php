@@ -49,6 +49,16 @@ final readonly class ReportPeriod
         return new self(CarbonImmutable::today(), CarbonImmutable::today());
     }
 
+    public static function lastDays(int $days): self
+    {
+        return new self(CarbonImmutable::today()->subDays($days - 1), CarbonImmutable::today());
+    }
+
+    public static function between(CarbonImmutable $from, CarbonImmutable $to): self
+    {
+        return new self($from->startOfDay(), $to->startOfDay());
+    }
+
     public static function currentMonth(): self
     {
         return new self(CarbonImmutable::today()->startOfMonth(), CarbonImmutable::today());

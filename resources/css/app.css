@@ -8,10 +8,30 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-    --font-sans:
-        Instrument Sans, ui-sans-serif, system-ui, sans-serif,
-        'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
-        'Noto Color Emoji';
+    /* Letrero de ruta: Barlow nace de la señalética vial; la condensada titula como un letrero. */
+    --font-sans: 'Barlow', ui-sans-serif, system-ui, sans-serif;
+    --font-plate: 'Barlow Condensed', 'Barlow', ui-sans-serif, sans-serif;
+
+    /* Tintas de ruta: cada sede toma una, igual en chips, gráficos y transferencias. */
+    --color-route-red: var(--route-red);
+    --color-route-blue: var(--route-blue);
+    --color-route-green: var(--route-green);
+    --color-route-orange: var(--route-orange);
+    --color-route-purple: var(--route-purple);
+    --color-route-teal: var(--route-teal);
+    /* Reservado para "ahora" y lo que pide atención: nunca se asigna a una sede. */
+    --color-now: var(--now);
+    --color-now-foreground: var(--now-foreground);
+    --color-brand: var(--brand);
+    --color-brand-foreground: var(--brand-foreground);
+    --color-rail: var(--rail);
+    --color-rail-foreground: var(--rail-foreground);
+    --color-rail-muted: var(--rail-muted);
+    --color-success: var(--success);
+    --color-warning: var(--warning);
+    --color-ground: var(--ground);
+
+    --animate-rise: rise 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
 
     --radius-lg: var(--radius);
     --radius-md: calc(var(--radius) - 2px);
@@ -79,87 +99,141 @@
     }
 }
 
-@layer utilities {
-    body,
-    html {
-        --font-sans:
-            'Instrument Sans', ui-sans-serif, system-ui, sans-serif,
-            'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
-            'Noto Color Emoji';
+@font-face {
+    font-family: 'Barlow';
+    src: url('/fonts/barlow/barlow-400.woff2') format('woff2');
+    font-weight: 400;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Barlow';
+    src: url('/fonts/barlow/barlow-500.woff2') format('woff2');
+    font-weight: 500;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Barlow';
+    src: url('/fonts/barlow/barlow-600.woff2') format('woff2');
+    font-weight: 600;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Barlow';
+    src: url('/fonts/barlow/barlow-700.woff2') format('woff2');
+    font-weight: 700;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Barlow Condensed';
+    src: url('/fonts/barlow/barlow-condensed-600.woff2') format('woff2');
+    font-weight: 600;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Barlow Condensed';
+    src: url('/fonts/barlow/barlow-condensed-700.woff2') format('woff2');
+    font-weight: 700;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Barlow Condensed';
+    src: url('/fonts/barlow/barlow-condensed-800.woff2') format('woff2');
+    font-weight: 800;
+    font-display: swap;
+}
+
+@keyframes rise {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
     }
 }
 
+/*
+ * Letrero de ruta (docs/13, .impeccable/surfaces): fondo blanco frío para tiendas con luz de día,
+ * riel en asfalto, la marca del minimarket como --brand (cada tienda la cambia) y seis tintas de ruta.
+ */
 :root {
-    --background: hsl(0 0% 100%);
-    --foreground: hsl(0 0% 3.9%);
-    --card: hsl(0 0% 100%);
-    --card-foreground: hsl(0 0% 3.9%);
-    --popover: hsl(0 0% 100%);
-    --popover-foreground: hsl(0 0% 3.9%);
-    --primary: hsl(0 0% 9%);
-    --primary-foreground: hsl(0 0% 98%);
-    --secondary: hsl(0 0% 92.1%);
-    --secondary-foreground: hsl(0 0% 9%);
-    --muted: hsl(0 0% 96.1%);
-    --muted-foreground: hsl(0 0% 45.1%);
-    --accent: hsl(0 0% 96.1%);
-    --accent-foreground: hsl(0 0% 9%);
-    --destructive: hsl(0 84.2% 60.2%);
-    --destructive-foreground: hsl(0 0% 98%);
-    --border: hsl(0 0% 92.8%);
-    --input: hsl(0 0% 89.8%);
-    --ring: hsl(0 0% 3.9%);
-    --chart-1: hsl(12 76% 61%);
-    --chart-2: hsl(173 58% 39%);
-    --chart-3: hsl(197 37% 24%);
-    --chart-4: hsl(43 74% 66%);
-    --chart-5: hsl(27 87% 67%);
-    --radius: 0.5rem;
-    --sidebar-background: hsl(0 0% 98%);
-    --sidebar-foreground: hsl(240 5.3% 26.1%);
-    --sidebar-primary: hsl(0 0% 10%);
-    --sidebar-primary-foreground: hsl(0 0% 98%);
-    --sidebar-accent: hsl(0 0% 94%);
-    --sidebar-accent-foreground: hsl(0 0% 30%);
-    --sidebar-border: hsl(0 0% 91%);
-    --sidebar-ring: hsl(217.2 91.2% 59.8%);
-    --sidebar: hsl(0 0% 98%);
+    --brand: oklch(0.5 0.16 255);
+    --brand-foreground: oklch(0.99 0 0);
+
+    --ground: oklch(0.975 0.005 250);
+    --background: oklch(0.975 0.005 250);
+    --foreground: oklch(0.21 0.02 258);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.21 0.02 258);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.21 0.02 258);
+    --primary: var(--brand);
+    --primary-foreground: var(--brand-foreground);
+    --secondary: oklch(0.94 0.008 250);
+    --secondary-foreground: oklch(0.25 0.02 258);
+    --muted: oklch(0.95 0.006 250);
+    --muted-foreground: oklch(0.47 0.02 258);
+    --accent: oklch(0.94 0.012 250);
+    --accent-foreground: oklch(0.21 0.02 258);
+    --destructive: oklch(0.55 0.2 27);
+    --destructive-foreground: oklch(0.99 0 0);
+    --success: oklch(0.52 0.13 152);
+    --warning: oklch(0.62 0.15 70);
+    --border: oklch(0.9 0.008 250);
+    --input: oklch(0.86 0.01 250);
+    --ring: var(--brand);
+    --radius: 0.375rem;
+
+    --rail: oklch(0.22 0.025 258);
+    --rail-foreground: oklch(0.96 0.005 250);
+    --rail-muted: oklch(0.72 0.02 258);
+
+    --now: oklch(0.86 0.16 92);
+    --now-foreground: oklch(0.22 0.03 80);
+
+    --route-red: oklch(0.56 0.2 27);
+    --route-blue: oklch(0.5 0.16 255);
+    --route-green: oklch(0.55 0.14 152);
+    --route-orange: oklch(0.66 0.17 52);
+    --route-purple: oklch(0.5 0.17 305);
+    --route-teal: oklch(0.55 0.1 205);
+
+    --chart-1: var(--route-blue);
+    --chart-2: var(--route-green);
+    --chart-3: var(--route-orange);
+    --chart-4: var(--route-purple);
+    --chart-5: var(--route-red);
+
+    --sidebar-background: var(--rail);
+    --sidebar: var(--rail);
+    --sidebar-foreground: var(--rail-foreground);
+    --sidebar-primary: var(--brand);
+    --sidebar-primary-foreground: var(--brand-foreground);
+    --sidebar-accent: oklch(0.29 0.03 258);
+    --sidebar-accent-foreground: oklch(0.99 0 0);
+    --sidebar-border: oklch(0.3 0.025 258);
+    --sidebar-ring: var(--now);
 }
 
+/* Noche (tiendas que cierran tarde o pantallas en penumbra): asfalto de fondo, mismas tintas de ruta. */
 .dark {
-    --background: hsl(0 0% 3.9%);
-    --foreground: hsl(0 0% 98%);
-    --card: hsl(0 0% 3.9%);
-    --card-foreground: hsl(0 0% 98%);
-    --popover: hsl(0 0% 3.9%);
-    --popover-foreground: hsl(0 0% 98%);
-    --primary: hsl(0 0% 98%);
-    --primary-foreground: hsl(0 0% 9%);
-    --secondary: hsl(0 0% 14.9%);
-    --secondary-foreground: hsl(0 0% 98%);
-    --muted: hsl(0 0% 16.08%);
-    --muted-foreground: hsl(0 0% 63.9%);
-    --accent: hsl(0 0% 14.9%);
-    --accent-foreground: hsl(0 0% 98%);
-    --destructive: hsl(0 84% 60%);
-    --destructive-foreground: hsl(0 0% 98%);
-    --border: hsl(0 0% 14.9%);
-    --input: hsl(0 0% 14.9%);
-    --ring: hsl(0 0% 83.1%);
-    --chart-1: hsl(220 70% 50%);
-    --chart-2: hsl(160 60% 45%);
-    --chart-3: hsl(30 80% 55%);
-    --chart-4: hsl(280 65% 60%);
-    --chart-5: hsl(340 75% 55%);
-    --sidebar-background: hsl(0 0% 7%);
-    --sidebar-foreground: hsl(0 0% 95.9%);
-    --sidebar-primary: hsl(360, 100%, 100%);
-    --sidebar-primary-foreground: hsl(0 0% 100%);
-    --sidebar-accent: hsl(0 0% 15.9%);
-    --sidebar-accent-foreground: hsl(240 4.8% 95.9%);
-    --sidebar-border: hsl(0 0% 15.9%);
-    --sidebar-ring: hsl(217.2 91.2% 59.8%);
-    --sidebar: hsl(240 5.9% 10%);
+    --ground: oklch(0.18 0.02 258);
+    --background: oklch(0.18 0.02 258);
+    --foreground: oklch(0.95 0.006 250);
+    --card: oklch(0.22 0.022 258);
+    --card-foreground: oklch(0.95 0.006 250);
+    --popover: oklch(0.22 0.022 258);
+    --popover-foreground: oklch(0.95 0.006 250);
+    --secondary: oklch(0.27 0.022 258);
+    --secondary-foreground: oklch(0.95 0.006 250);
+    --muted: oklch(0.25 0.02 258);
+    --muted-foreground: oklch(0.72 0.02 258);
+    --accent: oklch(0.28 0.025 258);
+    --accent-foreground: oklch(0.97 0.005 250);
+    --border: oklch(0.31 0.022 258);
+    --input: oklch(0.36 0.022 258);
+    --rail: oklch(0.14 0.018 258);
+    --sidebar-background: var(--rail);
+    --sidebar: var(--rail);
+    --sidebar-accent: oklch(0.24 0.025 258);
+    --sidebar-border: oklch(0.24 0.02 258);
 }
 
 @layer base {
@@ -168,5 +242,133 @@
     }
     body {
         @apply bg-background text-foreground;
+        font-feature-settings: 'kern', 'liga';
+    }
+    ::selection {
+        background: color-mix(in oklch, var(--brand) 22%, transparent);
+        color: inherit;
+    }
+    input,
+    textarea {
+        caret-color: var(--brand);
+    }
+    :focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+    }
+    a {
+        text-underline-offset: 0.2em;
+    }
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: color-mix(in oklch, var(--foreground) 25%, transparent) transparent;
+    }
+    table,
+    .tabular {
+        font-variant-numeric: tabular-nums;
+    }
+}
+
+@layer components {
+    /* Título de área como letrero de ruta: condensada, mayúsculas, sobre su franja. */
+    .plate-title {
+        font-family: var(--font-plate);
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.02em;
+        line-height: 1;
+    }
+    /* Cifra de cartel: la cifra principal de un área se lee a dos metros. */
+    .figure-poster {
+        font-family: var(--font-plate);
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.01em;
+        line-height: 0.95;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }
+}
+
+/* SweetAlert2 con los tokens del letrero de ruta. */
+@layer components {
+    .hyper-alert {
+        border-radius: 0.75rem;
+        padding: 1.75rem 1.5rem 1.5rem;
+        background: var(--card);
+        color: var(--card-foreground);
+        box-shadow: 0 24px 48px -16px color-mix(in oklch, var(--rail) 45%, transparent);
+        font-family: var(--font-sans);
+        width: min(28rem, calc(100vw - 2rem));
+    }
+    .hyper-alert__title {
+        font-family: var(--font-plate);
+        font-weight: 700;
+        font-size: 1.6rem;
+        line-height: 1.1;
+        color: var(--foreground);
+        padding: 0.5rem 0 0;
+    }
+    .hyper-alert__text {
+        font-size: 1rem;
+        line-height: 1.45;
+        color: var(--muted-foreground);
+        margin-top: 0.5rem;
+    }
+    .hyper-alert__actions {
+        gap: 0.75rem;
+        width: 100%;
+        margin-top: 1.5rem;
+    }
+    .hyper-alert__btn {
+        min-height: 2.75rem;
+        padding: 0 1.25rem;
+        border-radius: 0.5rem;
+        font-weight: 600;
+        font-size: 1rem;
+        transition: background-color 150ms ease, transform 150ms ease;
+    }
+    .hyper-alert__btn:active {
+        transform: translateY(1px);
+    }
+    .hyper-alert__btn--primary {
+        background: var(--brand);
+        color: var(--brand-foreground);
+    }
+    .hyper-alert__btn--primary:hover {
+        background: color-mix(in oklch, var(--brand) 88%, black);
+    }
+    .hyper-alert__btn--danger {
+        background: var(--destructive);
+        color: var(--destructive-foreground);
+    }
+    .hyper-alert__btn--ghost {
+        background: var(--secondary);
+        color: var(--secondary-foreground);
+    }
+    .hyper-alert__icon {
+        margin-top: 0.25rem;
+        transform: scale(0.85);
+    }
+    .hyper-toast {
+        background: var(--rail) !important;
+        color: var(--rail-foreground) !important;
+        border-radius: 0.625rem !important;
+        font-family: var(--font-sans);
+    }
+    .hyper-toast__title {
+        color: var(--rail-foreground) !important;
+        font-weight: 600 !important;
+        font-size: 0.95rem !important;
+    }
+    .hyper-toast .swal2-timer-progress-bar {
+        background: var(--now);
     }
 }

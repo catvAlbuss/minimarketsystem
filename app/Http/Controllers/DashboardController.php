@@ -5,13 +5,15 @@ namespace App\Http\Controllers;
 use App\Concerns\HasBranchScope;
 use App\Models\Branch;
 use App\Models\Buy;
-use App\Models\Category;
+use App\Models\CashSession;
+use App\Models\Expense;
 use App\Models\InventoryStock;
 use App\Models\Products;
-use App\Models\Provider;
 use App\Models\Sale;
 use App\Models\SaleDetail;
+use App\Models\StockTransfer;
 use App\Models\User;
+use App\Reports\ProfitReport;
 use App\Reports\ReportPeriod;
 use App\Tenancy\TenantCache;
 use Illuminate\Database\Eloquent\Builder;
@@ -74,54 +76,139 @@ class DashboardController extends Controller
             ];
         });
 
-        // ── Role-specific data ───────────────────────────────────────────
-        $roleData = [];
-
-        // Cajero/Asistente: pending approvals count
-        if (in_array($role, ['cashier', 'asistente', 'cajero'])) {
-            $roleData['pending_sales'] = (clone $salesQ)->where('status', 'pending_activation')->count();
-            $roleData['pending_buys'] = (clone $buysQ)->where('payment_status', 'pending')->count();
-        }
-
-        // Logistic: inventory summary
-        if ($role === 'logistic') {
-            $roleData['categories_count'] = Category::count();
-            $roleData['providers_count'] = Provider::count();
-        }
-
-        // Admin+: staff performance preview
-        if ($user->can('view staff performance')) {
-            // select() ANTES de withCount: si no, withCount agrega users.* y get([...]) ignora la lista
-            // de columnas (se filtraban DNI, dirección y datos de planilla del personal).
-            // Los que más vendieron en los últimos 30 días (antes, en toda la historia).
-            $roleData['top_sellers'] = $this->salesByStaff($user, ReportPeriod::fromRequest(new Request), 5)
-                ->map(fn (array $row) => ['id' => $row['id'], 'name' => $row['name'], 'lastname' => $row['lastname'], 'sales_count' => $row['sales_count']]);
-        }
-
-        // ── Branches (global = all; scoped = only theirs) ───────────────
-        $branchesQ = Branch::select('id', 'name', 'address', 'state', 'opening_time', 'closing_time')
-            ->withCount(['inventoryStocks as products_count', 'users']);
-        if (! $isGlobal) {
-            $branchesQ->where('id', $branchId);
-        }
-        $branches = $branchesQ->get();
-
-        // ── Role label ──────────────────────────────────────────────────
-        $roleLabel = $user->getRoleNames()->first()
-            ?? $user->role
-            ?? 'sin rol';
+        // ── Panel según el rol (lo que a cada uno le importa ver primero) ─────
+        $view = $this->dashboardView($user);
+        $scopeKey = $isGlobal ? 'all' : (string) $branchId;
 
         return Inertia::render('Dashboard', [
+            'view' => $view,
             'stats' => $stats,
-            'roleData' => $roleData,
-            'branches' => $branches,
-            'userBranch' => $user->branch
-                ? ['id' => $user->branch->id, 'name' => $user->branch->name]
-                : null,
+            'executive' => $view === 'executive' ? $this->executiveData($isGlobal ? null : $branchId, $scopeKey) : null,
+            'cashier' => $view === 'cashier' ? $this->cashierData($user, (int) $branchId) : null,
+            'logistics' => $view === 'logistics' ? $this->logisticsData($isGlobal ? null : $branchId) : null,
+            'branches' => Branch::query()->orderBy('id')->get(['id', 'name', 'state']),
+            'userBranch' => $user->branch ? ['id' => $user->branch->id, 'name' => $user->branch->name] : null,
             'isGlobal' => $isGlobal,
-            'roleLabel' => $roleLabel,
-            'userRole' => $role,
+            'roleLabel' => self::ROLE_LABELS[$role] ?? $user->getRoleNames()->first() ?? $role,
+            'userName' => $user->name,
         ]);
+    }
+
+    public const ROLE_LABELS = [
+        'root' => 'Dueño',
+        'managment' => 'Gerencia',
+        'administrator_general' => 'Administración general',
+        'logistic_general' => 'Logística general',
+        'administrator' => 'Administración de sede',
+        'logistic' => 'Logística',
+        'cashier' => 'Caja',
+        'asistente' => 'Asistente',
+    ];
+
+    /**
+     * Gerencia y administración ven si el negocio es rentable; caja ve su turno; logística, el stock.
+     */
+    private function dashboardView(User $user): string
+    {
+        return match (true) {
+            in_array($user->role, ['logistic', 'logistic_general'], true) => 'logistics',
+            in_array($user->role, ['cashier', 'cajero', 'asistente'], true) => 'cashier',
+            $user->can('view reports') => 'executive',
+            default => 'cashier',
+        };
+    }
+
+    /**
+     * Rentabilidad: hoy, el mes contra el mes anterior (mismos días), los últimos 14 días, sedes, caja,
+     * personal, proveedores y gastos. Cacheado 60 s por alcance.
+     *
+     * @return array<string, mixed>
+     */
+    private function executiveData(?int $branchId, string $scopeKey): array
+    {
+        return app(TenantCache::class)->remember('dashboard', 'executive:'.$scopeKey, 60, function () use ($branchId): array {
+            $month = ReportPeriod::currentMonth();
+            $previous = ReportPeriod::between($month->from->subMonthNoOverflow(), $month->to->subMonthNoOverflow());
+            $monthReport = new ProfitReport($month, $branchId);
+            $cash = $monthReport->cash();
+
+            return [
+                'today' => (new ProfitReport(ReportPeriod::today(), $branchId))->summary(),
+                'month' => $monthReport->summary(),
+                'previous_month' => (new ProfitReport($previous, $branchId))->summary(),
+                'days' => (new ProfitReport(ReportPeriod::lastDays(14), $branchId))->byDay(),
+                'branches' => $monthReport->byBranch(),
+                'cash' => [...$cash, 'recent' => $cash['recent']->map(fn ($s) => [
+                    'id' => $s->id,
+                    'branch' => $s->branch?->name,
+                    'branch_id' => $s->branch_id,
+                    'cashier' => trim(($s->user?->name ?? '').' '.($s->user?->lastname ?? '')),
+                    'closed_at' => $s->closed_at,
+                    'difference' => (float) $s->difference,
+                ])->all()],
+                'staff' => $monthReport->staff(),
+                'providers' => $monthReport->providers(),
+                'expenses' => $monthReport->expensesByCategory(),
+                'expense_labels' => Expense::CATEGORIES,
+                'alerts' => [
+                    'pending_orders' => Sale::query()->where('status', 'pending_activation')->when($branchId, fn ($q) => $q->where('branch_id', $branchId))->count(),
+                    'out_of_stock' => InventoryStock::query()->where('quantity', '<=', 0)->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
+                        ->whereHas('product', fn ($q) => $q->where('state', 'active'))->count(),
+                ],
+                'period' => $month->toArray(),
+            ];
+        });
+    }
+
+    /**
+     * Caja: su turno (abierto o no), lo vendido hoy, pedidos online por confirmar en su sede.
+     *
+     * @return array<string, mixed>
+     */
+    private function cashierData(User $user, int $branchId): array
+    {
+        $session = CashSession::query()->open()->where('user_id', $user->id)->first();
+        $today = ReportPeriod::today()->apply(Sale::query()->where('id_users', $user->id)->whereNotIn('status', Sale::STOCK_RELEASED_STATUSES));
+        $totals = $session?->totalsByPaymentMethod();
+
+        return [
+            'session' => $session === null ? null : [
+                'id' => $session->id,
+                'opened_at' => $session->opened_at,
+                'opening_amount' => (float) $session->opening_amount,
+                'expected_cash' => $session->expectedCash($totals),
+                'totals' => $totals,
+                'expenses_total' => $session->expensesTotal(),
+            ],
+            'my_sales_today' => (clone $today)->count(),
+            'my_revenue_today' => round((float) (clone $today)->sum('total'), 2),
+            'pending_orders' => Sale::query()->where('status', 'pending_activation')->where('branch_id', $branchId)->count(),
+        ];
+    }
+
+    /**
+     * Logística: lo que falta, lo que está en camino entre sedes y las compras por recibir.
+     *
+     * @return array<string, mixed>
+     */
+    private function logisticsData(?int $branchId): array
+    {
+        return [
+            'low_stock' => InventoryStock::query()
+                ->join('products', 'products.id', '=', 'inventory_stocks.product_id')
+                ->whereNull('products.deleted_at')->where('products.state', 'active')
+                ->where('inventory_stocks.quantity', '<=', 5)
+                ->when($branchId, fn ($q) => $q->where('inventory_stocks.branch_id', $branchId))
+                ->orderBy('inventory_stocks.quantity')->orderBy('products.name')->limit(12)
+                ->get(['products.id', 'products.name', 'products.code', 'inventory_stocks.quantity', 'inventory_stocks.branch_id']),
+            'in_transit' => StockTransfer::query()->where('status', StockTransfer::SENT)
+                ->when($branchId, fn ($q) => $q->where(fn ($q) => $q->where('to_branch_id', $branchId)->orWhere('from_branch_id', $branchId)))
+                ->with(['fromBranch:id,name', 'toBranch:id,name'])->withCount('items')->latest('id')->limit(8)
+                ->get(['id', 'code', 'from_branch_id', 'to_branch_id', 'sent_at']),
+            'pending_buys' => Buy::query()->whereNull('received_at')->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
+                ->with('provider:id,company_name')->latest('id')->limit(8)
+                ->get(['id', 'voucher_number', 'id_provider', 'total', 'created_at']),
+        ];
     }
 
     /**

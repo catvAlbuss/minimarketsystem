@@ -4,18 +4,42 @@ namespace App\Actions\Purchases;
 
 use App\Inventory\StockLedger;
 use App\Models\Buy;
+use App\Models\InventoryStock;
+use App\Models\Products;
 use App\Models\StockMovement;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Recibe la mercadería de una compra: suma el stock de cada línea al kardex una sola vez
- * (antes marcar una compra como entregada no sumaba nada al inventario).
+ * Recibe la mercadería de una compra: actualiza el costo promedio de cada producto y suma su stock al
+ * kardex una sola vez (antes marcar una compra como entregada no sumaba nada al inventario).
  */
 final class ReceivePurchase
 {
     public function __construct(private readonly StockLedger $ledger)
     {
         //
+    }
+
+    /**
+     * Costo promedio ponderado del catálogo: (stock total × costo actual + unidades compradas × costo de
+     * compra) / stock resultante. Se calcula antes de sumar el stock, con las filas del producto bloqueadas.
+     */
+    private function updateAverageCosts(Buy $buy): void
+    {
+        $lines = $buy->buyDetails()->where('unit_price', '>', 0)
+            ->groupBy('id_products')
+            ->get(['id_products', DB::raw('SUM(quantity) AS quantity'), DB::raw('SUM(quantity * unit_price) AS cost')]);
+
+        foreach ($lines as $line) {
+            $product = Products::withTrashed()->whereKey($line->id_products)->lock(StockLedger::LOCK)->first();
+            if ($product === null) {
+                continue;
+            }
+            $onHand = max(0, (int) InventoryStock::query()->where('product_id', $product->id)->sum('quantity'));
+            $quantity = (int) $line->quantity;
+            $average = ($onHand * (float) $product->cost_price + (float) $line->cost) / max(1, $onHand + $quantity);
+            $product->forceFill(['cost_price' => round($average, 4)])->saveQuietly();
+        }
     }
 
     public function handle(Buy $buy): void
@@ -25,6 +49,8 @@ final class ReceivePurchase
             if ($locked->received_at !== null) {
                 return;
             }
+
+            $this->updateAverageCosts($locked);
 
             $this->ledger->moveMany(
                 (int) $locked->branch_id,

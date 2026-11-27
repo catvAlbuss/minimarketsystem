@@ -55,6 +55,10 @@ final class UpdateProductRequest extends FormRequest
             'expiration_date' => substr((string) $product->expiration_date, 0, 10),
             'promotion_discount' => (int) $product->promotion_discount,
             'state' => (string) $product->state,
+            'cost_price' => round((float) $product->cost_price, 4),
+            'tax_affectation' => (string) $product->tax_affectation,
+            'unit_code' => (string) $product->unit_code,
+            'icbper' => (bool) $product->icbper,
         ];
         $sent = [
             'id_categories' => (string) $this->input('id_categories'),
@@ -66,6 +70,10 @@ final class UpdateProductRequest extends FormRequest
             'expiration_date' => substr((string) $this->input('expiration_date'), 0, 10),
             'promotion_discount' => (int) $this->input('promotion_discount'),
             'state' => (string) $this->input('state'),
+            'cost_price' => round((float) ($this->input('cost_price') ?? $product->cost_price), 4),
+            'tax_affectation' => (string) ($this->input('tax_affectation') ?? $product->tax_affectation),
+            'unit_code' => (string) ($this->input('unit_code') ?? $product->unit_code),
+            'icbper' => $this->has('icbper') ? $this->boolean('icbper') : (bool) $product->icbper,
         ];
 
         if ($this->has('barcodes')) {

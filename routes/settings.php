@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\BrandingController;
 use App\Http\Controllers\Settings\PasswordController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\TwoFactorAuthenticationController;
@@ -28,4 +29,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::get('settings/two-factor', [TwoFactorAuthenticationController::class, 'show'])
         ->name('two-factor.show');
+
+    // Marca de la tienda (logo, color, portada): administración general del minimarket.
+    Route::get('settings/branding', [BrandingController::class, 'edit'])->name('branding.edit');
+    Route::post('settings/branding', [BrandingController::class, 'update'])->name('branding.update');
 });

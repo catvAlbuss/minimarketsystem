@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Concerns\HasBranchScope;
 use App\Models\CashSession;
+use App\Models\Expense;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,6 +28,7 @@ class CashSessionController extends Controller
         $user = $request->user();
         $current = CashSession::query()->open()->where('user_id', $user->id)->with('branch:id,name')->first();
         $totals = $current?->totalsByPaymentMethod();
+        $expenses = $current?->expenses()->latest('id')->get(['id', 'category', 'amount', 'description', 'spent_at']);
 
         return Inertia::render('cash/Index', [
             'current' => $current === null ? null : [
@@ -35,8 +37,11 @@ class CashSessionController extends Controller
                 'opened_at' => $current->opened_at,
                 'opening_amount' => (float) $current->opening_amount,
                 'totals' => $totals,
-                'expected_cash' => $current->expectedCash($totals),
+                'expenses' => $expenses,
+                'expenses_total' => round((float) $expenses->sum('amount'), 2),
+                'expected_cash' => $current->expectedCash($totals, round((float) $expenses->sum('amount'), 2)),
             ],
+            'expenseCategories' => Expense::CATEGORIES,
             // Turnos recientes de la sucursal (o de todas, para un usuario global).
             'history' => CashSession::query()
                 ->with(['user:id,name,lastname', 'branch:id,name'])
@@ -89,7 +94,9 @@ class CashSessionController extends Controller
             }
 
             $totals = $locked->totalsByPaymentMethod();
-            $expected = $locked->expectedCash($totals);
+            $expensesTotal = $locked->expensesTotal();
+            $expected = $locked->expectedCash($totals, $expensesTotal);
+            $totals['expenses'] = ['count' => $locked->expenses()->count(), 'total' => $expensesTotal];
             $locked->forceFill([
                 'closed_by' => $request->user()->id,
                 'closed_at' => now(),

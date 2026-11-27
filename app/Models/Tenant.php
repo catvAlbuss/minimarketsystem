@@ -16,7 +16,12 @@ class Tenant extends Model
 
     public const STATUS_SUSPENDED = 'suspended';
 
-    protected $fillable = ['slug', 'name', 'status'];
+    protected $fillable = ['slug', 'name', 'status', 'branding'];
+
+    protected function casts(): array
+    {
+        return ['branding' => 'array'];
+    }
 
     /** @return HasMany<TenantDomain, $this> */
     public function domains(): HasMany

@@ -39,6 +39,10 @@ class Products extends Model
         'expiration_date',
         'promotion_discount',
         'state',
+        'cost_price',
+        'tax_affectation',
+        'unit_code',
+        'icbper',
     ];
 
     /** Precio final al público: IGV incluido y promoción aplicada (App\Support\Pricing). */

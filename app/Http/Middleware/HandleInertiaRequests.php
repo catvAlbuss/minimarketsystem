@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Branding\Branding;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -43,7 +44,10 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'name' => config('app.name'),
             // Minimarket de este dominio (la marca completa llega con la Fase 5).
-            'tenant' => ($tenant = app(TenantContext::class)->get()) ? $tenant->only(['slug', 'name']) : null,
+            // Minimarket de este dominio con su marca (docs/03): el panel y la tienda online la usan.
+            'tenant' => ($tenant = app(TenantContext::class)->get())
+                ? [...$tenant->only(['slug', 'name']), 'branding' => Branding::of($tenant)->toArray()]
+                : null,
             'platformUser' => $request->user('platform')?->only(['id', 'name', 'email']),
             // Sesión de soporte de la plataforma ("entrar como"): la tienda ve el aviso.
             'impersonatedBy' => $request->hasSession() ? $request->session()->get('impersonated_by.name') : null,

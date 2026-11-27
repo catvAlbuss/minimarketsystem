@@ -17,6 +17,8 @@ class SaleDetail extends Model
         'quantity',
         'discount',
         'sub_total',
+        'product_name',
+        'unit_cost',
     ];
 
     /**
@@ -36,6 +38,9 @@ class SaleDetail extends Model
             'quantity' => $line['quantity'],
             'discount' => $line['discount'],
             'sub_total' => $line['sub_total'],
+            // Nombre y costo al momento de vender: el reporte de ganancias no cambia si luego se edita la ficha.
+            'product_name' => $line['product']->name,
+            'unit_cost' => (float) $line['product']->cost_price,
             'created_at' => $now,
             'updated_at' => $now,
         ], $lines));

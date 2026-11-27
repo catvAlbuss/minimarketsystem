@@ -23,13 +23,15 @@
     {{-- Inline style to set the HTML background color based on our theme in app.css --}}
     <style>
         html {
-            background-color: oklch(1 0 0);
+            background-color: oklch(0.975 0.005 250);
         }
 
         html.dark {
-            background-color: oklch(0.145 0 0);
+            background-color: oklch(0.18 0.02 258);
         }
     </style>
+    {{-- Marca del minimarket (docs/03): html:root gana a :root de app.css sin depender del orden. --}}
+    <style id="tenant-theme">{!! str_replace(':root', 'html:root', \App\Branding\Branding::of(app(\App\Tenancy\TenantContext::class)->get())->css()) !!}</style>
 
     <title data-inertia>{{ config('app.name', 'Laravel') }}</title>
 
@@ -37,8 +39,8 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
-    <link rel="preconnect" href="https://fonts.bunny.net">
-    <link href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600" rel="stylesheet" />
+    <link rel="preload" href="/fonts/barlow/barlow-500.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/fonts/barlow/barlow-condensed-700.woff2" as="font" type="font/woff2" crossorigin>
 
 
     @vite(['resources/js/app.ts', "resources/js/pages/{$page['component']}.vue"])

@@ -68,6 +68,10 @@ final class UpdateProduct
                 'expiration_date' => $data['expiration_date'],
                 'promotion_discount' => $data['promotion_discount'],
                 'state' => $data['state'],
+                'cost_price' => $data['cost_price'] ?? $product->cost_price,
+                'tax_affectation' => $data['tax_affectation'] ?? $product->tax_affectation,
+                'unit_code' => $data['unit_code'] ?? $product->unit_code,
+                'icbper' => $data['icbper'] ?? $product->icbper,
             ]);
             if (array_key_exists('barcodes', $data)) {
                 $product->syncBarcodes($data['barcodes'] ?? []);
