@@ -1,65 +1,87 @@
 <script setup lang="ts">
-import { Head, router, useForm } from '@inertiajs/vue3';
+import { Head, router } from '@inertiajs/vue3';
 import axios from 'axios';
-import { computed, ref, watch } from 'vue';
-import CustomerController from '@/actions/App/Http/Controllers/CustomerController';
+import {
+    CircleCheck,
+    PackageSearch,
+    RotateCw,
+    ScanBarcode,
+    Store,
+    TriangleAlert,
+    X,
+} from 'lucide-vue-next';
+import {
+    computed,
+    nextTick,
+    onBeforeUnmount,
+    onMounted,
+    ref,
+    watch,
+} from 'vue';
 import SaleController from '@/actions/App/Http/Controllers/SaleController';
 import CameraScanner from '@/components/CameraScanner.vue';
+import BranchChip from '@/components/hyper/BranchChip.vue';
+import RoutePlate from '@/components/hyper/RoutePlate.vue';
+import PosCheckoutDialog from '@/components/pos/PosCheckoutDialog.vue';
+import PosKey from '@/components/pos/PosKey.vue';
+import PosProductTile from '@/components/pos/PosProductTile.vue';
+import PosTicket from '@/components/pos/PosTicket.vue';
+import PosTicketDrawer from '@/components/pos/PosTicketDrawer.vue';
+import {
+    toneText,
+    type PosCartItem,
+    type PosCustomer,
+    type PosProduct,
+} from '@/components/pos/types';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useAlerts } from '@/composables/useAlerts';
 import { useBarcodeScanner } from '@/composables/useBarcodeScanner';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { routeInk } from '@/lib/routeColors';
 import { type BreadcrumbItem } from '@/types';
 
 const breadcrumbs: BreadcrumbItem[] = [
-    { title: 'Ventas', href: '/sales' },
-    { title: 'Punto de Venta', href: '/sales' },
+    { title: 'Vender', href: SaleController.index.url() },
 ];
 
-type Product = {
-    id: number;
-    code: string;
-    name: string;
-    description: string;
-    unit_price: number;
-    // Precio al público: IGV incluido y promoción aplicada (lo calcula el servidor).
-    final_price: number;
-    promotion_discount: number;
-    stock: number;
-    category?: { id: number; name: string };
-};
-
-type Customer = {
-    id: number;
-    dni: string;
-    name: string;
-    last_name: string;
-};
-
 const props = defineProps<{
-    products: Product[];
+    products: PosProduct[];
     categories: { id: number; name: string }[];
     branches: { id: number; name: string }[];
     current_branch_id: number | null;
-    customers: Customer[];
+    customers: PosCustomer[];
     // Hay más coincidencias que las mostradas: se llega a ellas buscando o escaneando.
     products_has_more: boolean;
     filters: { search: string; category_id: number | null };
 }>();
 
-// Copia local: los clientes creados o buscados en caja se agregan aquí, sin mutar la prop.
-const customerList = ref<Customer[]>([...props.customers]);
+const alerts = useAlerts();
 
-// --- STATE ---
+// --- Sede ---
+const activeBranchId = ref(props.current_branch_id);
+const branchIds = computed(() => props.branches.map((b) => b.id));
+const inkOf = (id: number) => routeInk(id, branchIds.value);
+const activeBranch = computed(
+    () => props.branches.find((b) => b.id === activeBranchId.value) ?? null,
+);
+const activeInk = computed(() =>
+    activeBranch.value ? inkOf(activeBranch.value.id) : 'var(--brand)',
+);
+const hasBranch = computed(
+    () => props.branches.length > 0 && activeBranchId.value !== null,
+);
+
+// --- Catálogo ---
 // La búsqueda, la sucursal y la categoría se filtran en el servidor (SaleController@index): la caja
 // recibe a lo sumo una página de productos, sin importar el tamaño del catálogo.
 const searchQuery = ref(props.filters.search);
-const activeBranchId = ref(props.current_branch_id);
 const activeCategoryId = ref<number | null>(props.filters.category_id);
-const isLoadingCatalog = ref(false);
+const searchInput = ref<HTMLInputElement | null>(null);
 
-const availableCategories = computed(() => props.categories);
-const filteredProducts = computed(() => props.products);
+/** "search": se escribe (la grilla se atenúa); "swap": cambia sede o categoría (esqueleto); "error". */
+const catalogState = ref<'idle' | 'search' | 'swap' | 'error'>('idle');
 
-const loadCatalog = (onLoaded?: () => void) => {
+const loadCatalog = (kind: 'search' | 'swap' = 'search') => {
     router.get(
         SaleController.index.url(),
         {
@@ -78,9 +100,19 @@ const loadCatalog = (onLoaded?: () => void) => {
             preserveState: true,
             preserveScroll: true,
             replace: true,
-            onStart: () => (isLoadingCatalog.value = true),
-            onFinish: () => (isLoadingCatalog.value = false),
-            onSuccess: () => onLoaded?.(),
+            onStart: () => (catalogState.value = kind),
+            onSuccess: () => (catalogState.value = 'idle'),
+            onCancel: () => (catalogState.value = 'idle'),
+            onHttpException: () => {
+                catalogState.value = 'error';
+
+                return false;
+            },
+            onNetworkError: () => {
+                catalogState.value = 'error';
+
+                return false;
+            },
         },
     );
 };
@@ -90,15 +122,129 @@ let pendingSearch: ReturnType<typeof setTimeout> | undefined;
 const cancelPendingSearch = () => clearTimeout(pendingSearch);
 watch(searchQuery, () => {
     cancelPendingSearch();
-    pendingSearch = setTimeout(() => loadCatalog(), 250);
+    pendingSearch = setTimeout(() => loadCatalog('search'), 250);
 });
 
-/**
- * Enter en el buscador (lo envía el lector de código de barras al terminar de leer): busca de
- * inmediato y, si el primer resultado tiene exactamente ese código, lo agrega al carrito.
- */
-const scanMessage = ref('');
+const selectCategory = (id: number | null) => {
+    activeCategoryId.value = id;
+    loadCatalog('swap');
+};
 
+const selectBranch = async (id: number) => {
+    if (id === activeBranchId.value) return;
+    // El stock es de cada sucursal: el ticket de otra sucursal no aplica.
+    if (
+        cart.value.length > 0 &&
+        !(await alerts.confirm(
+            '¿Cambiar de sede?',
+            'El ticket actual se vacía: el stock es de cada sede.',
+            { confirmText: 'Cambiar y vaciar' },
+        ))
+    ) {
+        return;
+    }
+    activeBranchId.value = id;
+    activeCategoryId.value = null;
+    cart.value = [];
+    loadCatalog('swap');
+};
+
+// --- Ticket ---
+const cart = ref<PosCartItem[]>([]);
+const lastAddedId = ref<number | null>(null);
+const lastAddedTick = ref(0);
+const inCart = computed(
+    () => new Map(cart.value.map((item) => [item.id, item.cart_quantity])),
+);
+
+// Precios con IGV incluido (norma peruana): el IGV se desglosa, no se suma encima.
+const IGV_RATE = 0.18;
+const grandTotal = computed(() =>
+    cart.value.reduce((sum, item) => sum + item.cart_total, 0),
+);
+const taxableBase = computed(
+    () => Math.round((grandTotal.value / (1 + IGV_RATE)) * 100) / 100,
+);
+const igvAmount = computed(() => grandTotal.value - taxableBase.value);
+
+/** Último aviso del escáner: se lee junto al buscador (y lo anuncia el lector de pantalla). */
+const scanStatus = ref<{ tone: 'ok' | 'warn'; text: string } | null>(null);
+
+const warn = (text: string) => {
+    scanStatus.value = { tone: 'warn', text };
+    void alerts.toast(text, 'warning');
+};
+
+/** Suma unidades al ticket (1 al tocar; el pack o el multiplicador al escanear). */
+const addToCart = (product: PosProduct, quantity = 1): boolean => {
+    if (product.stock <= 0) {
+        warn(`«${product.name}» está agotado en esta sede.`);
+
+        return false;
+    }
+    const index = cart.value.findIndex((i) => i.id === product.id);
+    const existing = index >= 0 ? cart.value[index] : null;
+    const total = (existing?.cart_quantity ?? 0) + quantity;
+    if (total > product.stock) {
+        warn(`Solo hay ${product.stock} de «${product.name}» en esta sede.`);
+
+        return false;
+    }
+
+    const line: PosCartItem = {
+        ...(existing ?? product),
+        // Stock y precio más recientes que mandó el servidor.
+        stock: product.stock,
+        final_price: product.final_price,
+        cart_quantity: total,
+        cart_total: total * Number(product.final_price),
+    };
+    // Lo último que entra va arriba: se ve sin desplazar la lista.
+    if (index >= 0) cart.value.splice(index, 1);
+    cart.value.unshift(line);
+
+    lastAddedId.value = product.id;
+    lastAddedTick.value++;
+    scanStatus.value = {
+        tone: 'ok',
+        text: `${quantity > 1 ? `${quantity} × ` : ''}${product.name}`,
+    };
+    void alerts.toast(
+        quantity > 1 ? `${quantity} × ${product.name}` : product.name,
+    );
+
+    return true;
+};
+
+const setQuantity = (id: number, quantity: number) => {
+    const item = cart.value.find((i) => i.id === id);
+    if (!item) return;
+    const qty = Math.min(Math.max(1, Math.floor(quantity)), item.stock);
+    item.cart_quantity = qty;
+    item.cart_total = qty * Number(item.final_price);
+};
+
+const removeFromCart = (id: number) => {
+    cart.value = cart.value.filter((i) => i.id !== id);
+};
+
+const clearCart = async () => {
+    if (
+        await alerts.confirm(
+            '¿Vaciar el ticket?',
+            'Se quitan todos los productos.',
+            {
+                confirmText: 'Vaciar',
+                danger: true,
+            },
+        )
+    ) {
+        cart.value = [];
+        focusSearch();
+    }
+};
+
+// --- Escáner ---
 /**
  * Escaneo (lector USB o Enter en el buscador): el servidor resuelve el código (EAN de unidad o de pack,
  * o código del producto) y la caja suma la cantidad. "6*código" multiplica (docs/04 §6). Si no es un
@@ -117,22 +263,24 @@ const scanCode = async (input: string) => {
             }),
             { headers: { Accept: 'application/json' } },
         );
-        const added = addToCart(
-            response.data.product as Product,
+        addToCart(
+            response.data.product as PosProduct,
             multiplier * Number(response.data.units_per_pack ?? 1),
         );
-        scanMessage.value = added
-            ? `✓ ${response.data.product.name}`
-            : scanMessage.value;
 
         return true;
-    } catch (error: any) {
-        if (error.response?.status === 404) {
-            scanMessage.value = error.response.data.message;
+    } catch (error: unknown) {
+        if (axios.isAxiosError(error) && error.response?.status === 404) {
+            scanStatus.value = {
+                tone: 'warn',
+                text: error.response.data.message,
+            };
 
             return false;
         }
-        throw error;
+        warn('No se pudo leer el código. Revisa la conexión.');
+
+        return true;
     }
 };
 
@@ -145,1117 +293,441 @@ const searchNow = async () => {
         searchQuery.value = ''; // listo para el siguiente escaneo
         cancelPendingSearch();
     } else {
-        loadCatalog(); // no es un código: búsqueda por nombre
+        loadCatalog('search'); // no es un código: búsqueda por nombre
     }
 };
 
-const onCameraScan = (code: string) => {
+const showCheckout = ref(false);
+const showTicketDrawer = ref(false);
+
+const onScan = (code: string) => {
+    if (showCheckout.value) {
+        void alerts.toast('Termina el cobro para seguir escaneando', 'info');
+
+        return;
+    }
     void scanCode(code);
 };
 
 // Lector USB con el foco en cualquier parte de la caja (no hace falta hacer clic en el buscador).
-useBarcodeScanner((code) => {
-    void scanCode(code);
-});
+useBarcodeScanner(onScan);
 
-const selectBranch = (id: number) => {
-    activeBranchId.value = id;
-    activeCategoryId.value = null;
-    // El stock es de cada sucursal: el carrito de otra sucursal no aplica.
-    cart.value = [];
-    loadCatalog();
-};
+const isFinePointer = () => window.matchMedia('(pointer: fine)').matches;
 
-const selectCategory = (id: number | null) => {
-    activeCategoryId.value = id;
-    loadCatalog();
-};
-
-type CartItem = Product & {
-    cart_quantity: number;
-    cart_total: number;
-};
-const cart = ref<CartItem[]>([]);
-
-// --- MODAL & CHECKOUT ---
-const showCheckoutModal = ref(false);
-const customerDni = ref('');
-const selectedCustomer = ref<Customer | null>(null);
-const isSearchingCustomer = ref(false);
-const customerError = ref('');
-const isManualCustomer = ref(false);
-const isSavingCustomer = ref(false);
-const manualCustomerData = ref({
-    name: '',
-    last_name: '',
-    address: '',
-});
-
-const paymentForm = useForm({
-    id_customers: '',
-    igv: 0.18,
-    total: 0,
-    payment_method: 'cash' as 'cash' | 'card' | 'yape' | 'plin',
-    voucher: 'ticket' as 'ticket' | 'invoice',
-    document: '',
-    items: [] as any[],
-});
-
-// --- COMPUTEDS ---
-// Precios con IGV incluido (norma peruana): el IGV se desglosa, no se suma encima.
-const IGV_RATE = 0.18;
-const grandTotal = computed(() =>
-    cart.value.reduce((sum, item) => sum + item.cart_total, 0),
-);
-const taxableBase = computed(
-    () => Math.round((grandTotal.value / (1 + IGV_RATE)) * 100) / 100,
-);
-const igvAmount = computed(() => grandTotal.value - taxableBase.value);
-
-// --- METHODS ---
-/** Suma unidades al carrito (1 al hacer clic; el pack o el multiplicador al escanear). */
-const addToCart = (product: Product, quantity = 1): boolean => {
-    if (product.stock <= 0) {
-        alert(`«${product.name}» no tiene stock en esta sucursal.`);
-
-        return false;
+/** En la PC el cursor vuelve al buscador; en el celular no, para no abrir el teclado solo. */
+const focusSearch = () => {
+    if (isFinePointer()) {
+        void nextTick(() => searchInput.value?.focus());
     }
-    const existing = cart.value.find((i) => i.id === product.id);
-    const total = (existing?.cart_quantity ?? 0) + quantity;
-    if (total > product.stock) {
-        alert(
-            `Solo hay ${product.stock} unidades de «${product.name}» en esta sucursal.`,
-        );
-
-        return false;
-    }
-    if (existing) {
-        existing.cart_quantity = total;
-        existing.cart_total =
-            existing.cart_quantity * Number(existing.final_price);
-    } else {
-        cart.value.push({
-            ...product,
-            cart_quantity: quantity,
-            cart_total: quantity * Number(product.final_price),
-        });
-    }
-
-    return true;
 };
 
-const removeFromCart = (index: number) => {
-    cart.value.splice(index, 1);
+const onTileAdd = (product: PosProduct) => {
+    addToCart(product);
+    focusSearch();
 };
 
-const updateQuantity = (index: number, newQty: any) => {
-    let qty = parseInt(newQty);
-    if (isNaN(qty) || qty < 1) qty = 1;
-
-    const item = cart.value[index];
-    if (qty > item.stock) qty = item.stock;
-
-    item.cart_quantity = qty;
-    item.cart_total = qty * Number(item.final_price);
+const clearSearch = () => {
+    searchQuery.value = '';
+    searchInput.value?.focus();
 };
 
+// --- Cobro ---
 const openCheckout = () => {
-    if (cart.value.length === 0) return alert('El carrito está vacío');
-    showCheckoutModal.value = true;
-};
+    if (cart.value.length === 0) {
+        warn('El ticket está vacío: escanea un producto.');
 
-const closeCheckout = () => {
-    showCheckoutModal.value = false;
-    paymentForm.reset();
-};
-
-const searchCustomer = async () => {
-    if (!customerDni.value) return;
-
-    customerError.value = '';
-    isManualCustomer.value = false;
-
-    // Check local customers first (in the props)
-    const dbCustomer = customerList.value.find(
-        (c) => c.dni === customerDni.value,
-    );
-    if (dbCustomer) {
-        selectedCustomer.value = dbCustomer;
         return;
     }
-
-    // Call our backend API
-    isSearchingCustomer.value = true;
-    try {
-        // POST con CSRF: la búsqueda puede registrar al cliente (S-M8).
-        const response = await axios.post(
-            CustomerController.lookup.url(),
-            { document: customerDni.value },
-            { headers: { Accept: 'application/json' } },
-        );
-
-        if (response.data.success) {
-            selectedCustomer.value = response.data;
-            // Optionally add the new customer to the local array to avoid refetching
-            if (!customerList.value.find((c) => c.dni === response.data.dni)) {
-                customerList.value.push(response.data);
-            }
-        } else {
-            customerError.value =
-                response.data.message ||
-                'No se encontró el documento en API Perú. Ingrese los datos manualmente.';
-            isManualCustomer.value = true;
-            selectedCustomer.value = null;
-        }
-    } catch (e: any) {
-        console.error(e);
-        customerError.value =
-            e.response?.data?.message ||
-            'Error de conexión. Ingrese los datos manualmente.';
-        isManualCustomer.value = true;
-        selectedCustomer.value = null;
-    } finally {
-        isSearchingCustomer.value = false;
-    }
+    showTicketDrawer.value = false;
+    showCheckout.value = true;
 };
 
-const saveManualCustomer = async () => {
-    if (!manualCustomerData.value.name) {
-        return alert('El nombre o razón social es obligatorio');
-    }
+watch(showCheckout, (isOpen) => {
+    if (!isOpen) focusSearch();
+});
 
-    isSavingCustomer.value = true;
-    try {
-        const payload = {
-            dni: customerDni.value,
-            name: manualCustomerData.value.name,
-            last_name: manualCustomerData.value.last_name || '-',
-            birthday: new Date().toISOString().split('T')[0],
-            email: `${customerDni.value}@cliente.com`,
-            phone: '000000000',
-            address: manualCustomerData.value.address || 'S/N',
-            score: 0,
-            state: 'active',
-        };
-
-        const response = await axios.post('/customers', payload, {
-            headers: { Accept: 'application/json' },
-        });
-
-        if (response.data.success) {
-            selectedCustomer.value = response.data.customer;
-            customerList.value.push(response.data.customer);
-            isManualCustomer.value = false;
-            customerError.value = '';
-        }
-    } catch (e: any) {
-        console.error(e);
-        alert(
-            'Error al guardar el cliente: ' +
-                (e.response?.data?.message || e.message),
-        );
-    } finally {
-        isSavingCustomer.value = false;
-    }
+const onSold = (saleId: number) => {
+    // Comprobante para imprimir en otra pestaña.
+    window.open(`/sales/${saleId}/print`, '_blank');
+    void alerts.toast(`Venta registrada: S/ ${grandTotal.value.toFixed(2)}`);
+    cart.value = [];
+    lastAddedId.value = null;
+    scanStatus.value = null;
 };
 
-const isProcessingSale = ref(false);
+const onSaleSettled = () => {
+    // La tienda online vende del mismo inventario: tras cada venta (o error de stock) se refresca el
+    // stock mostrado en caja, sin recargar la página.
+    router.reload({ only: ['products'] });
+};
 
-const submitSale = async () => {
-    if (!selectedCustomer.value && paymentForm.voucher === 'invoice') {
-        return alert('Debe validar un cliente con RUC para emitir Factura.');
-    }
-
-    // Bind generic customer if none selected (Consumidor Final)
-    const finalCustomerId =
-        selectedCustomer.value?.id && selectedCustomer.value.id !== -1
-            ? selectedCustomer.value.id
-            : customerList.value[0]?.id || null;
-
-    if (!finalCustomerId)
-        return alert(
-            'Error fatal: No se encontró ningún cliente en BD para asignar venta anónima.',
-        );
-
-    const payload = {
-        id_customers: finalCustomerId.toString(),
-        igv: IGV_RATE,
-        payment_method: paymentForm.payment_method,
-        voucher: paymentForm.voucher,
-        document: paymentForm.document,
-        // Sucursal de la venta: el servidor la fija para el personal de sucursal; un usuario global elige.
-        branch_id: activeBranchId.value,
-        items: cart.value.map((item) => ({
-            id: item.id,
-            quantity: item.cart_quantity,
-        })),
-    };
-
-    isProcessingSale.value = true;
-
-    try {
-        const response = await axios.post(SaleController.store.url(), payload, {
-            headers: {
-                Accept: 'application/json',
-            },
-        });
-
-        if (response.data.success) {
-            // Open PDF ticket in new window
-            window.open(`/sales/${response.data.sale_id}/print`, '_blank');
-
-            showCheckoutModal.value = false;
-            cart.value = [];
-            paymentForm.reset();
-            selectedCustomer.value = null;
-            customerDni.value = '';
-            customerError.value = '';
-            isManualCustomer.value = false;
-        }
-    } catch (error: any) {
-        console.error(error);
-        alert(
-            'Ocurrió un error al procesar la venta: ' +
-                (error.response?.data?.message || error.message),
-        );
-    } finally {
-        isProcessingSale.value = false;
-        // La tienda online vende del mismo inventario: tras cada venta (o error de stock) se refresca
-        // el stock mostrado en caja, sin recargar la página.
-        router.reload({ only: ['products'] });
+// --- Atajos ---
+const onShortcut = (event: KeyboardEvent) => {
+    if (showCheckout.value) return;
+    if (event.key === 'F2') {
+        event.preventDefault();
+        searchInput.value?.focus();
+        searchInput.value?.select();
+    } else if (event.key === 'F9') {
+        event.preventDefault();
+        openCheckout();
     }
 };
+onMounted(() => {
+    window.addEventListener('keydown', onShortcut);
+    // autofocus no actúa al llegar por navegación de Inertia: el cursor espera el primer escaneo.
+    focusSearch();
+});
+onBeforeUnmount(() => {
+    window.removeEventListener('keydown', onShortcut);
+    cancelPendingSearch();
+});
+
+const skeletonTiles = 12;
 </script>
 
 <template>
-    <Head title="Punto de Venta" />
+    <Head title="Vender" />
 
     <AppLayout :breadcrumbs="breadcrumbs">
-        <main
-            class="flex h-[calc(100vh-4rem)] flex-col border-t bg-gray-50 lg:flex-row dark:border-gray-800 dark:bg-gray-900"
+        <!-- Sin sede: no se puede vender -->
+        <div
+            v-if="!hasBranch"
+            class="mx-auto flex max-w-xl flex-col items-center gap-3 py-20 text-center"
         >
-            <!-- Izquierda: Listado de Productos -->
-            <section
-                class="flex flex-1 flex-col overflow-hidden border-r border-gray-200 dark:border-gray-700"
+            <span
+                class="grid size-16 place-items-center rounded-full bg-muted text-muted-foreground"
             >
-                <!-- Buscador -->
-                <div
-                    class="border-b border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800"
-                >
-                    <div class="relative">
-                        <div
-                            class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3"
-                        >
-                            <svg
-                                class="h-5 w-5 text-gray-400"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                                />
-                            </svg>
-                        </div>
-                        <input
-                            v-model="searchQuery"
-                            data-scan-target
-                            type="search"
-                            autofocus
-                            aria-label="Buscar o escanear producto"
-                            @keydown.enter.prevent="searchNow"
-                            placeholder="Escanea o busca por nombre o código (6*código suma 6)"
-                            class="block w-full rounded-xl border border-gray-300 bg-gray-50 py-3 pr-3 pl-10 leading-5 text-gray-900 placeholder-gray-500 transition-shadow focus:border-blue-500 focus:ring-blue-500 focus:outline-none sm:text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
-                        />
-                    </div>
+                <Store aria-hidden="true" class="size-8" />
+            </span>
+            <h1 class="plate-title text-3xl">Sin sede asignada</h1>
+            <p class="text-base text-muted-foreground">
+                Para vender necesitas una sede activa. Pide al administrador que
+                te asigne una.
+            </p>
+        </div>
+
+        <div
+            v-else
+            class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start lg:pb-0 xl:grid-cols-[minmax(0,1fr)_27rem]"
+        >
+            <!-- Catálogo -->
+            <section aria-label="Productos" class="min-w-0 space-y-4">
+                <RoutePlate title="Vender" as="h1" :ink="activeInk">
                     <p
-                        v-if="scanMessage"
-                        role="status"
-                        aria-live="polite"
-                        class="mt-2 text-sm text-gray-600 dark:text-gray-300"
+                        class="hidden items-center gap-3 text-sm text-muted-foreground lg:flex"
                     >
-                        {{ scanMessage }}
+                        <span class="flex items-center gap-1.5"
+                            ><PosKey>F2</PosKey> Buscar</span
+                        >
+                        <span class="flex items-center gap-1.5"
+                            ><PosKey>F9</PosKey> Cobrar</span
+                        >
                     </p>
-                    <CameraScanner class="mt-2" @scan="onCameraScan" />
-                </div>
+                </RoutePlate>
 
-                <!-- Tabs de Sucursales (Solo si hay más de 1) -->
+                <!-- Sede (solo si hay varias) -->
                 <div
-                    v-if="props.branches.length > 1"
-                    class="border-b border-gray-200 bg-white px-4 pt-2 dark:border-gray-700 dark:bg-gray-800"
+                    v-if="branches.length > 1"
+                    role="radiogroup"
+                    aria-label="Sede de la venta"
+                    class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
                 >
-                    <div class="hide-scrollbar flex space-x-4 overflow-x-auto">
-                        <button
-                            v-for="branch in props.branches"
-                            :key="branch.id"
-                            @click="selectBranch(branch.id)"
-                            class="border-b-2 px-1 py-2.5 text-sm font-medium whitespace-nowrap transition-colors"
-                            :class="
-                                activeBranchId === branch.id
-                                    ? 'border-blue-500 text-blue-600 dark:text-blue-400'
-                                    : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
-                            "
-                        >
-                            {{ branch.name }}
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Tabs de Categorías -->
-                <div
-                    class="border-b border-gray-200 bg-gray-100 p-3 dark:border-gray-700 dark:bg-gray-900"
-                >
-                    <div class="hide-scrollbar flex gap-2 overflow-x-auto">
-                        <button
-                            @click="selectCategory(null)"
-                            class="rounded-full px-4 py-1.5 text-sm font-semibold whitespace-nowrap shadow-sm transition-all"
-                            :class="
-                                activeCategoryId === null
-                                    ? 'bg-blue-600 text-white shadow-blue-500/30'
-                                    : 'bg-white text-gray-600 hover:bg-gray-50 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700'
-                            "
-                        >
-                            Todas las Categorías
-                        </button>
-                        <button
-                            v-for="cat in availableCategories"
-                            :key="cat.id"
-                            @click="selectCategory(cat.id)"
-                            class="rounded-full px-4 py-1.5 text-sm font-semibold whitespace-nowrap shadow-sm transition-all"
-                            :class="
-                                activeCategoryId === cat.id
-                                    ? 'bg-blue-600 text-white shadow-blue-500/30'
-                                    : 'bg-white text-gray-600 hover:bg-gray-50 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700'
-                            "
-                        >
-                            {{ cat.name }}
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Grilla de productos -->
-                <div
-                    class="flex-1 overflow-y-auto bg-gray-50/50 p-4 dark:bg-gray-900"
-                >
-                    <p
-                        v-if="props.products_has_more"
-                        class="mb-3 text-xs text-gray-500 dark:text-gray-400"
-                    >
-                        Se muestran los primeros {{ filteredProducts.length }}
-                        productos. Busca por nombre o escanea un código para
-                        encontrar el resto.
-                    </p>
-                    <div
-                        v-if="filteredProducts.length === 0"
-                        class="py-10 text-center text-gray-500 dark:text-gray-400"
-                    >
-                        No se encontraron productos
-                    </div>
-                    <div
-                        class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4"
-                    >
-                        <div
-                            v-for="p in filteredProducts"
-                            :key="p.id"
-                            @click="addToCart(p)"
-                            class="group relative flex cursor-pointer flex-col justify-between rounded-xl border border-gray-200 bg-white p-4 transition-all hover:border-blue-500 hover:shadow-md dark:border-gray-700 dark:bg-gray-800 dark:hover:border-blue-500"
-                        >
-                            <div>
-                                <h3
-                                    class="line-clamp-2 leading-tight font-bold text-gray-900 group-hover:text-blue-600 dark:text-white dark:group-hover:text-blue-400"
-                                >
-                                    {{ p.name }}
-                                </h3>
-                                <p
-                                    class="mt-1 line-clamp-1 text-xs text-gray-500 dark:text-gray-400"
-                                >
-                                    {{ p.category?.name || 'Varios' }} |
-                                    {{ p.code }}
-                                </p>
-                            </div>
-                            <div class="mt-4 flex items-end justify-between">
-                                <div>
-                                    <p
-                                        class="text-lg font-black text-blue-600 dark:text-blue-400"
-                                    >
-                                        S/
-                                        {{ Number(p.final_price).toFixed(2) }}
-                                    </p>
-                                    <p
-                                        v-if="p.promotion_discount > 0"
-                                        class="text-xs text-gray-500 line-through"
-                                    >
-                                        S/ {{ Number(p.unit_price).toFixed(2) }}
-                                    </p>
-                                </div>
-                                <div class="text-right">
-                                    <span
-                                        class="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-bold"
-                                        :class="
-                                            p.stock > 10
-                                                ? 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400'
-                                                : 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400'
-                                        "
-                                    >
-                                        {{ p.stock }} uni.
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Derecha: Caja / Ticket -->
-            <section
-                class="shadow-l z-10 flex h-full w-full flex-col bg-white lg:w-[420px] dark:bg-gray-800"
-            >
-                <div
-                    class="border-b border-gray-200 bg-gray-50 p-5 dark:border-gray-700 dark:bg-gray-800"
-                >
-                    <h2
-                        class="flex items-center justify-between text-xl font-bold text-gray-900 dark:text-white"
-                    >
-                        <span>Resumen Venta</span>
-                        <span
-                            class="rounded-full bg-gray-200 px-3 py-1 text-sm font-semibold text-gray-700 dark:bg-gray-700 dark:text-gray-300"
-                        >
-                            {{ cart.length }} items
-                        </span>
-                    </h2>
-                </div>
-
-                <!-- Lista del Carrito -->
-                <div class="w-full flex-1 space-y-3 overflow-y-auto p-4">
-                    <div
-                        v-if="cart.length === 0"
-                        class="flex h-full flex-col items-center justify-center space-y-4 text-gray-400 dark:text-gray-500"
-                    >
-                        <svg
-                            class="h-16 w-16"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                        >
-                            <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                stroke-width="1.5"
-                                d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"
-                            />
-                        </svg>
-                        <p class="text-lg font-medium">Caja Registradora</p>
-                        <p class="text-sm">
-                            Agrega productos para registrar una venta
-                        </p>
-                    </div>
-
-                    <div
-                        v-for="(item, idx) in cart"
-                        :key="item.id"
-                        class="flex flex-col gap-2 rounded-xl border border-gray-100 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-900/50"
-                    >
-                        <div class="flex items-start justify-between">
-                            <div class="flex-1 pr-2">
-                                <h4
-                                    class="line-clamp-1 leading-tight font-bold text-gray-900 dark:text-gray-100"
-                                >
-                                    {{ item.name }}
-                                </h4>
-                                <p class="mt-0.5 text-xs text-gray-500">
-                                    S/ {{ Number(item.final_price).toFixed(2) }}
-                                    <span
-                                        v-if="item.promotion_discount > 0"
-                                        class="ml-1 font-semibold text-emerald-600"
-                                        >-{{ item.promotion_discount }}%</span
-                                    >
-                                </p>
-                            </div>
-                            <button
-                                @click="removeFromCart(idx)"
-                                class="p-1 text-red-500 hover:text-red-700"
-                                title="Quitar"
-                            >
-                                <svg
-                                    class="h-5 w-5"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M6 18L18 6M6 6l12 12"
-                                    ></path>
-                                </svg>
-                            </button>
-                        </div>
-                        <div class="mt-1 flex items-center justify-between">
-                            <div
-                                class="flex items-center overflow-hidden rounded-lg border border-gray-300 bg-white dark:border-gray-600 dark:bg-gray-800"
-                            >
-                                <button
-                                    @click="
-                                        updateQuantity(
-                                            idx,
-                                            item.cart_quantity - 1,
-                                        )
-                                    "
-                                    class="px-3 py-1 font-bold text-gray-600 transition-colors hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
-                                >
-                                    -
-                                </button>
-                                <input
-                                    type="number"
-                                    v-model.number="item.cart_quantity"
-                                    @input="
-                                        updateQuantity(
-                                            idx,
-                                            ($event.target as HTMLInputElement)
-                                                .value,
-                                        )
-                                    "
-                                    class="w-12 border-none bg-transparent p-0 text-center text-sm font-semibold focus:ring-0 dark:text-white"
-                                />
-                                <button
-                                    @click="
-                                        updateQuantity(
-                                            idx,
-                                            item.cart_quantity + 1,
-                                        )
-                                    "
-                                    class="px-3 py-1 font-bold text-gray-600 transition-colors hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
-                                >
-                                    +
-                                </button>
-                            </div>
-                            <div
-                                class="font-bold text-gray-900 dark:text-white"
-                            >
-                                S/ {{ Number(item.cart_total).toFixed(2) }}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Footer Summary (Fixed) -->
-                <div
-                    class="relative z-20 border-t border-gray-200 bg-white p-5 shadow-lg dark:border-gray-700 dark:bg-gray-800"
-                >
-                    <div class="mb-2 flex items-center justify-between">
-                        <span class="text-sm text-gray-600 dark:text-gray-400"
-                            >Op. gravada</span
-                        >
-                        <span
-                            class="font-semibold text-gray-900 tabular-nums dark:text-white"
-                            >S/ {{ taxableBase.toFixed(2) }}</span
-                        >
-                    </div>
-                    <div class="mb-3 flex items-center justify-between">
-                        <span class="text-sm text-gray-600 dark:text-gray-400"
-                            >IGV (18%) incluido</span
-                        >
-                        <span
-                            class="font-semibold text-gray-900 tabular-nums dark:text-white"
-                            >S/ {{ igvAmount.toFixed(2) }}</span
-                        >
-                    </div>
-
-                    <div
-                        class="mb-5 flex items-center justify-between border-t border-gray-200 pt-3 dark:border-gray-700"
-                    >
-                        <span
-                            class="text-lg font-black text-gray-900 dark:text-white"
-                            >Total a Cobrar</span
-                        >
-                        <span
-                            class="text-2xl font-black text-blue-600 dark:text-blue-400"
-                            >S/ {{ grandTotal.toFixed(2) }}</span
-                        >
-                    </div>
-
                     <button
-                        @click="openCheckout"
-                        :disabled="cart.length === 0"
-                        class="flex w-full items-center justify-center rounded-xl border border-transparent bg-blue-600 px-4 py-4 text-lg font-bold text-white shadow-lg transition-all hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                        v-for="branch in branches"
+                        :key="branch.id"
+                        type="button"
+                        role="radio"
+                        :aria-checked="activeBranchId === branch.id"
+                        class="flex min-h-11 shrink-0 items-center rounded-lg border-2 bg-card px-1.5 transition-colors"
+                        :class="
+                            activeBranchId === branch.id
+                                ? ''
+                                : 'border-transparent hover:border-border'
+                        "
+                        :style="
+                            activeBranchId === branch.id
+                                ? { borderColor: inkOf(branch.id) }
+                                : undefined
+                        "
+                        @click="selectBranch(branch.id)"
                     >
-                        Procesar Checkout
+                        <BranchChip
+                            :name="branch.name"
+                            :ink="inkOf(branch.id)"
+                        />
                     </button>
                 </div>
-            </section>
-        </main>
 
-        <!-- CHECKOUT MODAL EXTERNAL -->
-        <div
-            v-if="showCheckoutModal"
-            class="fixed inset-0 z-[100] overflow-y-auto"
-            aria-labelledby="modal-title"
-            role="dialog"
-            aria-modal="true"
-        >
-            <div
-                class="flex min-h-screen items-end justify-center px-4 pt-4 pb-20 text-center sm:block sm:p-0"
-            >
+                <!-- Buscador / escáner: siempre a mano, también al desplazar -->
                 <div
-                    class="bg-opacity-75 fixed inset-0 bg-gray-900 backdrop-blur-sm transition-opacity"
-                    @click="closeCheckout"
-                ></div>
-
-                <span
-                    class="hidden sm:inline-block sm:h-screen sm:align-middle"
-                    aria-hidden="true"
-                    >&#8203;</span
+                    class="sticky top-14 z-20 -mx-3 space-y-2 bg-background/95 px-3 py-2 backdrop-blur-sm sm:-mx-6 sm:px-6 lg:-mx-1 lg:px-1"
                 >
-
-                <div
-                    class="inline-block w-full transform overflow-hidden rounded-2xl bg-white text-left align-bottom shadow-2xl transition-all sm:my-8 sm:max-w-xl sm:align-middle dark:bg-gray-800"
-                >
-                    <div
-                        class="custom-scrollbar relative max-h-[85vh] overflow-y-auto border-b bg-white px-4 pt-5 pb-4 sm:p-6 sm:pb-4 dark:border-gray-700 dark:bg-gray-800"
-                    >
-                        <!-- Botón cerrar X -->
-                        <button
-                            @click="closeCheckout"
-                            class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 focus:outline-none dark:hover:text-gray-300"
-                        >
-                            <svg
-                                class="h-6 w-6"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M6 18L18 6M6 6l12 12"
-                                />
-                            </svg>
-                        </button>
-
-                        <div class="sm:flex sm:items-start">
+                    <div class="flex gap-2">
+                        <div class="relative min-w-0 flex-1">
+                            <ScanBarcode
+                                aria-hidden="true"
+                                class="pointer-events-none absolute top-1/2 left-4 size-6 -translate-y-1/2 text-muted-foreground"
+                            />
+                            <input
+                                ref="searchInput"
+                                v-model="searchQuery"
+                                data-scan-target
+                                type="search"
+                                autofocus
+                                autocomplete="off"
+                                enterkeyhint="search"
+                                aria-label="Escanear o buscar producto"
+                                aria-describedby="pos-scan-help"
+                                placeholder="Escanea o escribe el producto"
+                                class="h-16 w-full rounded-lg border-2 border-input bg-card pr-24 pl-13 text-xl font-medium text-foreground shadow-[0_2px_8px_-4px_color-mix(in_oklch,var(--rail)_25%,transparent)] placeholder:text-muted-foreground focus-visible:border-brand focus-visible:ring-4 focus-visible:ring-brand/20 focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
+                                @keydown.enter.prevent="searchNow"
+                                @keydown.esc="clearSearch"
+                            />
                             <div
-                                class="mt-3 w-full text-center sm:mt-0 sm:ml-4 sm:text-left"
+                                class="absolute inset-y-0 right-2 flex items-center gap-1"
                             >
-                                <h3
-                                    class="mb-6 text-2xl leading-6 font-bold text-gray-900 dark:text-white"
-                                    id="modal-title"
+                                <button
+                                    v-if="searchQuery"
+                                    type="button"
+                                    class="grid size-11 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                                    aria-label="Borrar búsqueda"
+                                    @click="clearSearch"
                                 >
-                                    Checkout Venta
-                                </h3>
-
-                                <!-- Paso 1: Cliente -->
-                                <div
-                                    class="mb-6 rounded-xl border border-gray-100 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900/50"
+                                    <X aria-hidden="true" class="size-5" />
+                                </button>
+                                <PosKey
+                                    v-else
+                                    class="mr-2 hidden lg:inline-flex"
+                                    >F2</PosKey
                                 >
-                                    <h4
-                                        class="mb-3 text-sm font-semibold tracking-wider text-gray-700 uppercase dark:text-gray-200"
-                                    >
-                                        1. Datos del Cliente
-                                    </h4>
-
-                                    <div class="flex gap-2">
-                                        <input
-                                            v-model="customerDni"
-                                            type="text"
-                                            placeholder="DNI / RUC del cliente"
-                                            class="flex-1 rounded-lg border-gray-300 bg-white px-3 py-2 text-gray-900 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-                                            @keyup.enter="searchCustomer"
-                                        />
-                                        <button
-                                            @click="searchCustomer"
-                                            :disabled="isSearchingCustomer"
-                                            class="inline-flex justify-center rounded-lg border border-transparent bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-indigo-700 focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 focus:outline-none disabled:opacity-50"
-                                        >
-                                            {{
-                                                isSearchingCustomer
-                                                    ? 'Conectando...'
-                                                    : 'Buscar (RENIEC)'
-                                            }}
-                                        </button>
-                                    </div>
-                                    <div
-                                        v-if="customerError"
-                                        class="mt-2 text-sm font-medium text-red-600 dark:text-red-400"
-                                    >
-                                        {{ customerError }}
-                                    </div>
-
-                                    <!-- Manual Entry Form -->
-                                    <div
-                                        v-if="
-                                            isManualCustomer &&
-                                            !selectedCustomer
-                                        "
-                                        class="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-900/20"
-                                    >
-                                        <h5
-                                            class="mb-3 text-sm font-bold text-blue-800 dark:text-blue-300"
-                                        >
-                                            Registro Manual de Cliente
-                                        </h5>
-                                        <div class="space-y-3">
-                                            <input
-                                                v-model="
-                                                    manualCustomerData.name
-                                                "
-                                                type="text"
-                                                placeholder="Nombres o Razón Social"
-                                                class="block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm sm:text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-                                            />
-                                            <input
-                                                v-if="customerDni.length !== 11"
-                                                v-model="
-                                                    manualCustomerData.last_name
-                                                "
-                                                type="text"
-                                                placeholder="Apellidos"
-                                                class="block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm sm:text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-                                            />
-                                            <input
-                                                v-model="
-                                                    manualCustomerData.address
-                                                "
-                                                type="text"
-                                                placeholder="Dirección (Opcional)"
-                                                class="block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm sm:text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-                                            />
-
-                                            <button
-                                                @click="saveManualCustomer"
-                                                :disabled="isSavingCustomer"
-                                                type="button"
-                                                class="mt-2 inline-flex w-full justify-center rounded-md border border-transparent bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-blue-700"
-                                            >
-                                                {{
-                                                    isSavingCustomer
-                                                        ? 'Guardando...'
-                                                        : 'Guardar y Seleccionar Cliente'
-                                                }}
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    <div
-                                        v-if="selectedCustomer"
-                                        class="mt-3 flex items-center rounded-lg border border-green-200 bg-green-50 p-3 text-green-700 dark:border-green-800 dark:bg-green-900/30 dark:text-green-400"
-                                    >
-                                        <svg
-                                            class="mr-2 h-5 w-5"
-                                            fill="none"
-                                            stroke="currentColor"
-                                            viewBox="0 0 24 24"
-                                        >
-                                            <path
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                                stroke-width="2"
-                                                d="M5 13l4 4L19 7"
-                                            ></path>
-                                        </svg>
-                                        <span class="text-sm font-medium"
-                                            >{{ selectedCustomer.name }}
-                                            {{
-                                                selectedCustomer.last_name
-                                            }}</span
-                                        >
-                                    </div>
-                                </div>
-
-                                <!-- Paso 2: Pago -->
-                                <div
-                                    class="mb-6 rounded-xl border border-gray-100 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900/50"
-                                >
-                                    <h4
-                                        class="mb-3 flex justify-between text-sm font-semibold tracking-wider text-gray-700 uppercase dark:text-gray-200"
-                                    >
-                                        <span>2. Método de Pago</span>
-                                        <span
-                                            class="font-black text-blue-600 dark:text-blue-400"
-                                            >S/
-                                            {{ grandTotal.toFixed(2) }}</span
-                                        >
-                                    </h4>
-
-                                    <div class="mb-4 grid grid-cols-2 gap-3">
-                                        <label
-                                            class="relative flex cursor-pointer rounded-lg border bg-white p-3 shadow-sm focus:outline-none dark:bg-gray-800"
-                                            :class="
-                                                paymentForm.payment_method ===
-                                                'cash'
-                                                    ? 'border-blue-500 ring-1 ring-blue-500 dark:border-blue-400 dark:ring-blue-400'
-                                                    : 'border-gray-300 dark:border-gray-600'
-                                            "
-                                        >
-                                            <input
-                                                type="radio"
-                                                name="payment_method"
-                                                value="cash"
-                                                v-model="
-                                                    paymentForm.payment_method
-                                                "
-                                                class="sr-only"
-                                                aria-labelledby="cash-label"
-                                            />
-                                            <span class="flex flex-1">
-                                                <span class="flex flex-col">
-                                                    <span
-                                                        id="cash-label"
-                                                        class="block text-sm font-medium text-gray-900 dark:text-white"
-                                                        >💵 Efectivo</span
-                                                    >
-                                                </span>
-                                            </span>
-                                            <svg
-                                                v-if="
-                                                    paymentForm.payment_method ===
-                                                    'cash'
-                                                "
-                                                class="h-5 w-5 text-blue-600 dark:text-blue-400"
-                                                viewBox="0 0 20 20"
-                                                fill="currentColor"
-                                            >
-                                                <path
-                                                    fill-rule="evenodd"
-                                                    d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-                                                    clip-rule="evenodd"
-                                                />
-                                            </svg>
-                                        </label>
-
-                                        <label
-                                            class="relative flex cursor-pointer rounded-lg border bg-white p-3 shadow-sm focus:outline-none dark:bg-gray-800"
-                                            :class="
-                                                paymentForm.payment_method ===
-                                                'card'
-                                                    ? 'border-blue-500 ring-1 ring-blue-500 dark:border-blue-400 dark:ring-blue-400'
-                                                    : 'border-gray-300 dark:border-gray-600'
-                                            "
-                                        >
-                                            <input
-                                                type="radio"
-                                                name="payment_method"
-                                                value="card"
-                                                v-model="
-                                                    paymentForm.payment_method
-                                                "
-                                                class="sr-only"
-                                                aria-labelledby="card-label"
-                                            />
-                                            <span class="flex flex-1">
-                                                <span class="flex flex-col">
-                                                    <span
-                                                        id="card-label"
-                                                        class="block text-sm font-medium text-gray-900 dark:text-white"
-                                                        >💳 Tarjeta (POS)</span
-                                                    >
-                                                </span>
-                                            </span>
-                                            <svg
-                                                v-if="
-                                                    paymentForm.payment_method ===
-                                                    'card'
-                                                "
-                                                class="h-5 w-5 text-blue-600 dark:text-blue-400"
-                                                viewBox="0 0 20 20"
-                                                fill="currentColor"
-                                            >
-                                                <path
-                                                    fill-rule="evenodd"
-                                                    d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-                                                    clip-rule="evenodd"
-                                                />
-                                            </svg>
-                                        </label>
-
-                                        <label
-                                            class="relative flex cursor-pointer rounded-lg border bg-white p-3 shadow-sm focus:outline-none dark:bg-gray-800"
-                                            :class="
-                                                paymentForm.payment_method ===
-                                                'yape'
-                                                    ? 'border-purple-500 ring-1 ring-purple-500 dark:border-purple-400 dark:ring-purple-400'
-                                                    : 'border-gray-300 dark:border-gray-600'
-                                            "
-                                        >
-                                            <input
-                                                type="radio"
-                                                name="payment_method"
-                                                value="yape"
-                                                v-model="
-                                                    paymentForm.payment_method
-                                                "
-                                                class="sr-only"
-                                                aria-labelledby="yape-label"
-                                            />
-                                            <span class="flex flex-1">
-                                                <span class="flex flex-col">
-                                                    <span
-                                                        id="yape-label"
-                                                        class="block text-sm font-medium text-purple-700 dark:text-purple-400"
-                                                        >🟢 Yape</span
-                                                    >
-                                                </span>
-                                            </span>
-                                            <svg
-                                                v-if="
-                                                    paymentForm.payment_method ===
-                                                    'yape'
-                                                "
-                                                class="h-5 w-5 text-purple-600 dark:text-purple-400"
-                                                viewBox="0 0 20 20"
-                                                fill="currentColor"
-                                            >
-                                                <path
-                                                    fill-rule="evenodd"
-                                                    d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-                                                    clip-rule="evenodd"
-                                                />
-                                            </svg>
-                                        </label>
-
-                                        <label
-                                            class="relative flex cursor-pointer rounded-lg border bg-white p-3 shadow-sm focus:outline-none dark:bg-gray-800"
-                                            :class="
-                                                paymentForm.payment_method ===
-                                                'plin'
-                                                    ? 'border-pink-500 ring-1 ring-pink-500 dark:border-pink-400 dark:ring-pink-400'
-                                                    : 'border-gray-300 dark:border-gray-600'
-                                            "
-                                        >
-                                            <input
-                                                type="radio"
-                                                name="payment_method"
-                                                value="plin"
-                                                v-model="
-                                                    paymentForm.payment_method
-                                                "
-                                                class="sr-only"
-                                                aria-labelledby="plin-label"
-                                            />
-                                            <span class="flex flex-1">
-                                                <span class="flex flex-col">
-                                                    <span
-                                                        id="plin-label"
-                                                        class="block text-sm font-medium text-pink-700 dark:text-pink-400"
-                                                        >🔵 Plin</span
-                                                    >
-                                                </span>
-                                            </span>
-                                            <svg
-                                                v-if="
-                                                    paymentForm.payment_method ===
-                                                    'plin'
-                                                "
-                                                class="h-5 w-5 text-pink-600 dark:text-pink-400"
-                                                viewBox="0 0 20 20"
-                                                fill="currentColor"
-                                            >
-                                                <path
-                                                    fill-rule="evenodd"
-                                                    d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-                                                    clip-rule="evenodd"
-                                                />
-                                            </svg>
-                                        </label>
-                                    </div>
-
-                                    <!-- QR Code Placeholder para Yape o Plin -->
-                                    <div
-                                        v-if="
-                                            paymentForm.payment_method ===
-                                                'yape' ||
-                                            paymentForm.payment_method ===
-                                                'plin'
-                                        "
-                                        class="flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-gray-300 bg-white p-4 dark:border-gray-600 dark:bg-gray-800"
-                                    >
-                                        <div
-                                            class="mb-3 flex h-32 w-32 items-center justify-center rounded-xl bg-gray-200 shadow-inner dark:bg-gray-700"
-                                        >
-                                            <span
-                                                class="text-center text-xs font-bold text-gray-500 dark:text-gray-400"
-                                                >QR Code<br />(Placeholder)</span
-                                            >
-                                            <!-- En prod: <img src="/images/qr-yape.png" /> -->
-                                        </div>
-                                        <p
-                                            class="text-sm font-bold text-gray-700 dark:text-gray-300"
-                                        >
-                                            Escanea para pagar S/
-                                            {{ grandTotal.toFixed(2) }}
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <!-- Paso 3: Comprobante -->
-                                <div
-                                    class="rounded-xl border border-gray-100 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900/50"
-                                >
-                                    <h4
-                                        class="mb-3 text-sm font-semibold tracking-wider text-gray-700 uppercase dark:text-gray-200"
-                                    >
-                                        3. Emisión
-                                    </h4>
-                                    <div class="flex gap-4">
-                                        <label class="flex items-center">
-                                            <input
-                                                type="radio"
-                                                value="ticket"
-                                                v-model="paymentForm.voucher"
-                                                class="h-4 w-4 border-gray-300 text-blue-600 focus:ring-blue-500"
-                                            />
-                                            <span
-                                                class="ml-2 text-sm text-gray-700 dark:text-gray-300"
-                                                >Boleta de Venta</span
-                                            >
-                                        </label>
-                                        <label class="flex items-center">
-                                            <input
-                                                type="radio"
-                                                value="invoice"
-                                                v-model="paymentForm.voucher"
-                                                class="h-4 w-4 border-gray-300 text-blue-600 focus:ring-blue-500"
-                                            />
-                                            <span
-                                                class="ml-2 text-sm text-gray-700 dark:text-gray-300"
-                                                >Factura</span
-                                            >
-                                        </label>
-                                    </div>
-                                </div>
                             </div>
                         </div>
+                        <CameraScanner @scan="onScan" />
+                    </div>
 
-                        <div
-                            class="mt-6 border-t bg-gray-50 pt-4 sm:flex sm:flex-row-reverse dark:border-gray-700 dark:bg-gray-800/80"
+                    <div
+                        class="flex min-h-6 flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm"
+                    >
+                        <p
+                            role="status"
+                            aria-live="polite"
+                            class="flex min-w-0 items-center gap-1.5 font-medium"
+                            :class="
+                                scanStatus?.tone === 'warn'
+                                    ? toneText.warning
+                                    : 'text-foreground'
+                            "
                         >
-                            <button
-                                type="button"
-                                @click="submitSale"
-                                :disabled="isProcessingSale"
-                                class="inline-flex w-full justify-center rounded-xl border border-transparent bg-blue-600 px-6 py-3 text-base font-bold text-white shadow-md transition-all hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:outline-none disabled:opacity-50 sm:ml-3 sm:w-auto sm:text-sm"
-                            >
-                                {{
-                                    isProcessingSale
-                                        ? 'Procesando...'
-                                        : 'Confirmar Venta'
-                                }}
-                            </button>
-                            <button
-                                type="button"
-                                @click="closeCheckout"
-                                class="mt-3 inline-flex w-full justify-center rounded-xl border border-gray-300 bg-white px-6 py-3 text-base font-medium text-gray-700 shadow-sm hover:bg-gray-50 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:outline-none sm:mt-0 sm:ml-3 sm:w-auto sm:text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
-                            >
-                                Cancelar
-                            </button>
+                            <template v-if="scanStatus">
+                                <TriangleAlert
+                                    v-if="scanStatus.tone === 'warn'"
+                                    aria-hidden="true"
+                                    class="size-4 shrink-0"
+                                />
+                                <CircleCheck
+                                    v-else
+                                    aria-hidden="true"
+                                    class="size-4 shrink-0"
+                                    :class="toneText.success"
+                                />
+                                <span class="truncate">{{
+                                    scanStatus.text
+                                }}</span>
+                            </template>
+                        </p>
+                        <p id="pos-scan-help" class="text-muted-foreground">
+                            <span class="font-semibold text-foreground">6*</span
+                            >código suma 6 unidades
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Categorías -->
+                <div
+                    role="radiogroup"
+                    aria-label="Categoría"
+                    class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
+                >
+                    <button
+                        v-for="cat in [
+                            { id: null, name: 'Todo' },
+                            ...categories,
+                        ]"
+                        :key="cat.id ?? 'all'"
+                        type="button"
+                        role="radio"
+                        :aria-checked="activeCategoryId === cat.id"
+                        class="min-h-11 shrink-0 rounded-full border px-4 text-base font-semibold whitespace-nowrap transition-colors"
+                        :class="
+                            activeCategoryId === cat.id
+                                ? 'border-foreground bg-foreground text-background'
+                                : 'border-border bg-card text-foreground hover:border-foreground/40'
+                        "
+                        @click="selectCategory(cat.id)"
+                    >
+                        {{ cat.name }}
+                    </button>
+                </div>
+
+                <!-- Rango de la lista (léxico: la lista dice qué muestra) -->
+                <p
+                    v-if="catalogState !== 'error' && products.length > 0"
+                    class="text-sm text-muted-foreground tabular-nums"
+                >
+                    {{
+                        products_has_more
+                            ? `Primeros ${products.length} productos. Escribe o escanea para encontrar el resto.`
+                            : `${products.length} ${products.length === 1 ? 'producto' : 'productos'}`
+                    }}
+                </p>
+
+                <!-- Error -->
+                <div
+                    v-if="catalogState === 'error'"
+                    role="alert"
+                    class="flex flex-col items-center gap-3 rounded-lg border border-border bg-card px-6 py-12 text-center"
+                >
+                    <TriangleAlert
+                        aria-hidden="true"
+                        class="size-8"
+                        :class="toneText.destructive"
+                    />
+                    <p class="text-lg font-semibold">
+                        No se pudo cargar la lista
+                    </p>
+                    <p class="text-sm text-muted-foreground">
+                        Revisa la conexión. El escáner sigue funcionando.
+                    </p>
+                    <button
+                        type="button"
+                        class="mt-1 inline-flex min-h-11 items-center gap-2 rounded-md bg-foreground px-5 font-semibold text-background hover:opacity-90"
+                        @click="loadCatalog('swap')"
+                    >
+                        <RotateCw aria-hidden="true" class="size-4" />
+                        Reintentar
+                    </button>
+                </div>
+
+                <!-- Cargando (cambio de sede o categoría) -->
+                <div
+                    v-else-if="catalogState === 'swap'"
+                    class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
+                    aria-busy="true"
+                    aria-label="Cargando productos"
+                >
+                    <div
+                        v-for="n in skeletonTiles"
+                        :key="n"
+                        class="flex min-h-44 flex-col overflow-hidden rounded-lg border border-border bg-card"
+                    >
+                        <Skeleton class="h-20 rounded-none bg-muted" />
+                        <div class="flex flex-1 flex-col gap-2 p-3">
+                            <Skeleton class="h-4 w-4/5 bg-muted" />
+                            <Skeleton class="h-4 w-1/2 bg-muted" />
+                            <Skeleton class="mt-auto h-7 w-2/3 bg-muted" />
                         </div>
                     </div>
                 </div>
-            </div>
+
+                <!-- Sin resultados -->
+                <div
+                    v-else-if="products.length === 0"
+                    class="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border px-6 py-14 text-center"
+                >
+                    <PackageSearch
+                        aria-hidden="true"
+                        class="size-10 text-muted-foreground"
+                    />
+                    <p class="text-lg font-semibold">
+                        {{
+                            searchQuery
+                                ? `Nada con «${searchQuery}»`
+                                : 'No hay productos en esta categoría'
+                        }}
+                    </p>
+                    <p class="max-w-[42ch] text-sm text-muted-foreground">
+                        Prueba con otra palabra, escanea el código o mira todas
+                        las categorías.
+                    </p>
+                    <button
+                        v-if="searchQuery || activeCategoryId !== null"
+                        type="button"
+                        class="mt-1 min-h-11 rounded-md border border-border bg-card px-5 font-semibold hover:bg-accent"
+                        @click="
+                            searchQuery = '';
+                            selectCategory(null);
+                        "
+                    >
+                        Ver todo
+                    </button>
+                </div>
+
+                <!-- Grilla -->
+                <div
+                    v-else
+                    class="grid grid-cols-2 gap-3 transition-opacity duration-200 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
+                    :class="catalogState === 'search' && 'opacity-60'"
+                    :aria-busy="catalogState === 'search'"
+                >
+                    <PosProductTile
+                        v-for="product in products"
+                        :key="product.id"
+                        :product="product"
+                        :in-cart="inCart.get(product.id) ?? 0"
+                        @add="onTileAdd"
+                    />
+                </div>
+            </section>
+
+            <!-- Ticket en escritorio: fijo a la derecha, con alto propio -->
+            <aside
+                class="hidden overflow-hidden rounded-lg border border-border shadow-[0_8px_24px_-16px_color-mix(in_oklch,var(--rail)_40%,transparent)] lg:sticky lg:top-[5.25rem] lg:block lg:h-[calc(100svh-7rem)]"
+            >
+                <PosTicket
+                    :items="cart"
+                    :total="grandTotal"
+                    :taxable-base="taxableBase"
+                    :igv="igvAmount"
+                    :last-added-id="lastAddedId"
+                    :last-added-tick="lastAddedTick"
+                    @quantity="setQuantity"
+                    @remove="removeFromCart"
+                    @clear="clearCart"
+                    @checkout="openCheckout"
+                />
+            </aside>
+
+            <!-- Ticket en celular y tablet: barra inferior que sube como panel -->
+            <PosTicketDrawer
+                v-model:open="showTicketDrawer"
+                :count="cart.length"
+                :total="grandTotal"
+                @checkout="openCheckout"
+            >
+                <PosTicket
+                    :items="cart"
+                    :total="grandTotal"
+                    :taxable-base="taxableBase"
+                    :igv="igvAmount"
+                    :last-added-id="lastAddedId"
+                    :last-added-tick="lastAddedTick"
+                    @quantity="setQuantity"
+                    @remove="removeFromCart"
+                    @clear="clearCart"
+                    @checkout="openCheckout"
+                />
+            </PosTicketDrawer>
         </div>
+
+        <PosCheckoutDialog
+            v-model:open="showCheckout"
+            :items="cart"
+            :total="grandTotal"
+            :branch-id="activeBranchId"
+            :customers="customers"
+            @sold="onSold"
+            @settled="onSaleSettled"
+        />
     </AppLayout>
 </template>

@@ -4,6 +4,19 @@ import Swal from 'sweetalert2';
  * Alertas del panel con SweetAlert2, vestidas con los tokens del letrero de ruta (sin el estilo
  * propio de la librería). Textos cortos: el título dice qué pasó y el botón, qué hace.
  */
+// SweetAlert2 no combina customClass del mixin con el de cada llamada (asignación superficial):
+// cada llamada que cambia una clase debe enviar el objeto completo.
+const classes = {
+    popup: 'hyper-alert',
+    title: 'hyper-alert__title',
+    htmlContainer: 'hyper-alert__text',
+    actions: 'hyper-alert__actions',
+    confirmButton: 'hyper-alert__btn hyper-alert__btn--primary',
+    denyButton: 'hyper-alert__btn hyper-alert__btn--danger',
+    cancelButton: 'hyper-alert__btn hyper-alert__btn--ghost',
+    icon: 'hyper-alert__icon',
+};
+
 const base = Swal.mixin({
     buttonsStyling: false,
     reverseButtons: true,
@@ -45,10 +58,11 @@ export function useAlerts() {
             cancelButtonText: 'Cancelar',
             customClass: options.danger
                 ? {
+                      ...classes,
                       confirmButton:
                           'hyper-alert__btn hyper-alert__btn--danger',
                   }
-                : undefined,
+                : classes,
         });
 
         return result.isConfirmed;
@@ -66,7 +80,12 @@ export function useAlerts() {
         });
 
     const notice = (title: string, text = '') =>
-        base.fire({ title, text, icon: 'info', confirmButtonText: 'Entendido' });
+        base.fire({
+            title,
+            text,
+            icon: 'info',
+            confirmButtonText: 'Entendido',
+        });
 
     /** Aviso breve en la esquina (venta registrada, producto agregado). */
     const toast = (

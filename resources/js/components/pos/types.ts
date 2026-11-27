@@ -1,0 +1,51 @@
+/** Tipos compartidos de la caja (punto de venta). Los precios y el stock los decide el servidor. */
+export type PosProduct = {
+    id: number;
+    code: string;
+    name: string;
+    description: string;
+    image?: string | null;
+    unit_price: number;
+    /** Precio al público: IGV incluido y promoción aplicada (lo calcula el servidor). */
+    final_price: number;
+    promotion_discount: number;
+    stock: number;
+    category?: { id: number; name: string };
+};
+
+export type PosCartItem = PosProduct & {
+    cart_quantity: number;
+    cart_total: number;
+};
+
+export type PosCustomer = {
+    id: number;
+    dni: string;
+    name: string;
+    last_name: string;
+};
+
+export type PaymentMethod = 'cash' | 'card' | 'yape' | 'plin';
+
+/** Pocas unidades: se avisa con color y texto antes de que se agote. */
+export const LOW_STOCK = 5;
+
+const money = new Intl.NumberFormat('es-PE', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+});
+
+/** "S/ 12.50": el símbolo separado de la cifra para que la cifra se lea grande. */
+export const amount = (value: number | string): string =>
+    money.format(Number(value) || 0);
+
+/**
+ * Texto en tono de estado con contraste AA en claro y en oscuro: el tono se mezcla con el color del
+ * texto (más oscuro de día, más claro de noche) en lugar de usarse puro sobre el fondo.
+ */
+export const toneText = {
+    success: 'text-[color-mix(in_oklch,var(--success)_72%,var(--foreground))]',
+    warning: 'text-[color-mix(in_oklch,var(--warning)_62%,var(--foreground))]',
+    destructive:
+        'text-[color-mix(in_oklch,var(--destructive)_78%,var(--foreground))]',
+} as const;

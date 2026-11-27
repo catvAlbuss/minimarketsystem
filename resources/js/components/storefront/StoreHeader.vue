@@ -1,0 +1,310 @@
+<script setup lang="ts">
+import { ImageOff, Search, ShoppingCart, UserRound, X } from 'lucide-vue-next';
+import { computed, ref, watch } from 'vue';
+import type { Product } from '@/composables/useStorefront';
+import { soles } from './format';
+
+/**
+ * Encabezado de la tienda en el color de su marca: logo y nombre, buscador protagonista con
+ * sugerencias (imagen y precio) y carrito con contador. Todo se maneja con teclado.
+ */
+const props = defineProps<{
+    name: string;
+    logoUrl: string | null;
+    search: string;
+    results: Product[];
+    resultsTotal: number;
+    loading: boolean;
+    cartCount: number;
+    /** Cambia cada vez que se agrega algo: hace rebotar el contador. */
+    cartBump: number;
+    account: { href: string; label: string };
+}>();
+
+const emit = defineEmits<{
+    'update:search': [value: string];
+    submit: [];
+    pick: [product: Product];
+    'open-cart': [];
+}>();
+
+const input = ref<HTMLInputElement | null>(null);
+const focused = ref(false);
+const activeIndex = ref(-1);
+const logoFailed = ref(false);
+
+const suggestions = computed(() =>
+    props.search.trim().length >= 2 && !props.loading
+        ? props.results.slice(0, 5)
+        : [],
+);
+const showSuggestions = computed(
+    () => focused.value && suggestions.value.length > 0,
+);
+const optionId = (i: number) => `search-option-${i}`;
+
+watch(suggestions, () => {
+    activeIndex.value = -1;
+});
+
+const close = () => {
+    focused.value = false;
+    activeIndex.value = -1;
+};
+
+const onBlur = () => {
+    // Deja terminar el clic sobre una sugerencia antes de cerrar.
+    window.setTimeout(close, 120);
+};
+
+const pick = (product: Product) => {
+    emit('pick', product);
+    close();
+    input.value?.blur();
+};
+
+const submit = () => {
+    emit('submit');
+    close();
+    input.value?.blur();
+};
+
+const onKeydown = (event: KeyboardEvent) => {
+    const total = suggestions.value.length;
+    if (event.key === 'ArrowDown' && total > 0) {
+        event.preventDefault();
+        focused.value = true;
+        activeIndex.value = (activeIndex.value + 1) % total;
+    } else if (event.key === 'ArrowUp' && total > 0) {
+        event.preventDefault();
+        activeIndex.value =
+            activeIndex.value <= 0 ? total - 1 : activeIndex.value - 1;
+    } else if (event.key === 'Enter') {
+        event.preventDefault();
+        const chosen = suggestions.value[activeIndex.value];
+        if (chosen) pick(chosen);
+        else submit();
+    } else if (event.key === 'Escape') {
+        if (showSuggestions.value) close();
+        else emit('update:search', '');
+    }
+};
+
+defineExpose({
+    focusSearch: () => {
+        input.value?.focus();
+        input.value?.scrollIntoView({ block: 'nearest' });
+    },
+});
+
+const headerControl =
+    'focus-visible:outline-brand-foreground focus-visible:outline-2 focus-visible:outline-offset-2';
+</script>
+
+<template>
+    <header class="sticky top-0 z-30 bg-brand text-brand-foreground">
+        <div
+            class="mx-auto grid max-w-screen-2xl grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2.5 px-4 py-2.5 sm:px-6 md:grid-cols-[auto_1fr_auto] md:gap-x-6 md:py-3"
+        >
+            <a
+                href="/"
+                :class="headerControl"
+                class="flex min-h-11 min-w-0 items-center gap-2.5 rounded-md"
+            >
+                <span
+                    v-if="logoUrl && !logoFailed"
+                    class="flex h-11 max-w-32 shrink-0 items-center rounded-md bg-card p-1"
+                >
+                    <img
+                        :src="logoUrl"
+                        :alt="`Logo de ${name}`"
+                        class="h-full w-auto object-contain"
+                        @error="logoFailed = true"
+                    />
+                </span>
+                <span
+                    :title="name"
+                    class="plate-title truncate text-2xl leading-none md:text-[1.75rem]"
+                    >{{ name }}</span
+                >
+            </a>
+
+            <div
+                class="relative col-span-2 row-start-2 md:col-span-1 md:row-start-1"
+            >
+                <label for="store-search" class="sr-only"
+                    >Buscar productos en {{ name }}</label
+                >
+                <Search
+                    class="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden="true"
+                />
+                <input
+                    id="store-search"
+                    ref="input"
+                    :value="search"
+                    type="search"
+                    enterkeyhint="search"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="¿Qué necesitas hoy?"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-controls="search-suggestions"
+                    :aria-expanded="showSuggestions"
+                    :aria-activedescendant="
+                        activeIndex >= 0 ? optionId(activeIndex) : undefined
+                    "
+                    class="search-input h-12 w-full rounded-md border-0 bg-card pr-12 pl-11 text-base text-card-foreground shadow-[0_1px_2px_color-mix(in_oklch,var(--foreground)_20%,transparent)] outline-none placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-foreground"
+                    @input="
+                        emit(
+                            'update:search',
+                            ($event.target as HTMLInputElement).value,
+                        )
+                    "
+                    @focus="focused = true"
+                    @blur="onBlur"
+                    @keydown="onKeydown"
+                />
+                <button
+                    v-if="search"
+                    type="button"
+                    class="absolute top-0.5 right-0.5 flex size-11 items-center justify-center rounded-md text-muted-foreground hover:text-card-foreground"
+                    aria-label="Borrar búsqueda"
+                    @click="
+                        emit('update:search', '');
+                        input?.focus();
+                    "
+                >
+                    <X class="size-5" aria-hidden="true" />
+                </button>
+
+                <Transition name="drop">
+                    <div
+                        v-if="showSuggestions"
+                        class="absolute inset-x-0 top-full z-40 mt-1.5 overflow-hidden rounded-md border border-border bg-popover text-popover-foreground shadow-[0_16px_32px_-12px_color-mix(in_oklch,var(--foreground)_35%,transparent)]"
+                    >
+                        <ul
+                            id="search-suggestions"
+                            role="listbox"
+                            :aria-label="`Sugerencias para ${search}`"
+                        >
+                            <li
+                                v-for="(product, i) in suggestions"
+                                :id="optionId(i)"
+                                :key="product.id"
+                                role="option"
+                                :aria-selected="i === activeIndex"
+                                class="flex cursor-pointer items-center gap-3 px-3 py-2"
+                                :class="
+                                    i === activeIndex
+                                        ? 'bg-secondary'
+                                        : 'hover:bg-secondary'
+                                "
+                                @mousedown.prevent="pick(product)"
+                            >
+                                <span
+                                    class="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-secondary dark:bg-foreground/90"
+                                >
+                                    <img
+                                        v-if="product.image"
+                                        :src="product.image"
+                                        alt=""
+                                        loading="lazy"
+                                        class="h-full w-full object-contain mix-blend-multiply dark:mix-blend-normal"
+                                    />
+                                    <ImageOff
+                                        v-else
+                                        class="size-4 text-muted-foreground dark:text-background/70"
+                                        aria-hidden="true"
+                                    />
+                                </span>
+                                <span
+                                    class="min-w-0 flex-1 truncate text-sm"
+                                    :title="product.name"
+                                    >{{ product.name }}</span
+                                >
+                                <span
+                                    class="shrink-0 text-sm font-semibold tabular-nums"
+                                    >{{ soles(product.final_price) }}</span
+                                >
+                            </li>
+                        </ul>
+                        <button
+                            type="button"
+                            class="flex min-h-11 w-full items-center border-t border-border px-3 text-sm font-semibold underline-offset-4 hover:underline"
+                            @mousedown.prevent="submit"
+                        >
+                            Ver los {{ resultsTotal.toLocaleString('es-PE') }}
+                            resultados
+                        </button>
+                    </div>
+                </Transition>
+            </div>
+
+            <div class="flex items-center gap-1 sm:gap-2">
+                <a
+                    :href="account.href"
+                    :class="headerControl"
+                    class="hidden min-h-11 items-center gap-2 rounded-md px-3 text-sm font-semibold hover:bg-brand-foreground/10 md:flex"
+                >
+                    <UserRound class="size-5" aria-hidden="true" />
+                    {{ account.label }}
+                </a>
+                <button
+                    type="button"
+                    :class="headerControl"
+                    class="relative flex min-h-11 items-center gap-2 rounded-md px-2.5 text-sm font-semibold hover:bg-brand-foreground/10"
+                    :aria-label="`Ver carrito, ${cartCount} ${cartCount === 1 ? 'producto' : 'productos'}`"
+                    @click="emit('open-cart')"
+                >
+                    <span class="relative">
+                        <ShoppingCart class="size-6" aria-hidden="true" />
+                        <span
+                            v-if="cartCount > 0"
+                            :key="cartBump"
+                            class="badge-bump absolute -top-2 -right-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-foreground px-1 text-[0.6875rem] font-bold text-brand tabular-nums"
+                            aria-hidden="true"
+                            >{{ cartCount > 99 ? '99+' : cartCount }}</span
+                        >
+                    </span>
+                    <span class="hidden lg:inline">Carrito</span>
+                </button>
+            </div>
+        </div>
+    </header>
+</template>
+
+<style scoped>
+.search-input::-webkit-search-cancel-button {
+    display: none;
+}
+
+.badge-bump {
+    animation: bump 380ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes bump {
+    0% {
+        transform: scale(0.6);
+    }
+    50% {
+        transform: scale(1.2);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+
+.drop-enter-active,
+.drop-leave-active {
+    transition:
+        opacity 150ms ease-out,
+        transform 150ms ease-out;
+}
+.drop-enter-from,
+.drop-leave-to {
+    opacity: 0;
+    transform: translateY(-4px);
+}
+</style>

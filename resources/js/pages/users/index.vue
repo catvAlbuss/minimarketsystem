@@ -1,14 +1,37 @@
 <script setup lang="ts">
 import { Head, useForm } from '@inertiajs/vue3';
-import { ref, computed } from 'vue';
+import { Pencil, Plus, SearchX, Trash2, UsersRound } from 'lucide-vue-next';
+import { computed, ref, watch } from 'vue';
 import UserController from '@/actions/App/Http/Controllers/UserController';
-
-import InputError from '@/components/InputError.vue';
+import BranchChip from '@/components/hyper/BranchChip.vue';
+import RoutePlate from '@/components/hyper/RoutePlate.vue';
+import {
+    controlClass,
+    dangerRowActionClass,
+    primaryButtonClass,
+    rowActionClass,
+    secondaryButtonClass,
+} from '@/components/people/controls';
+import EmptyRows from '@/components/people/EmptyRows.vue';
+import FigureStrip from '@/components/people/FigureStrip.vue';
+import FormField from '@/components/people/FormField.vue';
+import FormSection from '@/components/people/FormSection.vue';
+import FormSheet from '@/components/people/FormSheet.vue';
+import Initials from '@/components/people/Initials.vue';
+import SearchBox from '@/components/people/SearchBox.vue';
+import StatePill from '@/components/people/StatePill.vue';
+import { useAlerts } from '@/composables/useAlerts';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { formatInteger } from '@/lib/format';
+import { routeInk } from '@/lib/routeColors';
 import { type BreadcrumbItem } from '@/types';
 
-type Users = {
+type Branch = { id: number; name: string };
+
+type StaffUser = {
     id: number;
+    branch_id: number | null;
+    branch: Branch | null;
     name: string;
     lastname: string;
     dni: number;
@@ -27,50 +50,93 @@ type Users = {
 };
 
 type Props = {
-    users: Users[];
+    users: StaffUser[];
+    branches: Branch[];
 };
 
 const props = defineProps<Props>();
 const users = computed(() => props.users);
+const alerts = useAlerts();
 
-const breadcrumbs: BreadcrumbItem[] = [{ title: 'Usuarios', href: '/' }];
+const breadcrumbs: BreadcrumbItem[] = [
+    { title: 'Personal', href: UserController.index.url() },
+];
 
-// ── Estado UI ──
-const editingId = ref<number | null>(null);
-const showModal = ref(false);
+const ROLES: Record<string, string> = {
+    root: 'Root',
+    managment: 'Gerencia',
+    administrator_general: 'Administración general',
+    logistic_general: 'Logística general',
+    administrator: 'Administrador de sede',
+    logistic: 'Logística',
+    cashier: 'Cajero',
+    asistente: 'Asistente',
+    cliente: 'Cliente',
+};
+const roleLabel = (role: string) => ROLES[role] ?? role;
+const ADMIN_ROLES = [
+    'root',
+    'managment',
+    'administrator_general',
+    'administrator',
+];
+
+const branchIds = computed(() => props.branches.map((b) => b.id));
+const inkOf = (branchId: number | null) =>
+    branchId === null
+        ? 'var(--muted-foreground)'
+        : routeInk(branchId, branchIds.value);
+
+// ── Cifras ──
+const figures = computed(() => [
+    { label: 'Personas', value: formatInteger(users.value.length) },
+    {
+        label: 'Activas',
+        value: formatInteger(
+            users.value.filter((u) => u.state === 'active').length,
+        ),
+        tone: 'success' as const,
+    },
+    {
+        label: 'Con permisos de administración',
+        value: formatInteger(
+            users.value.filter((u) => ADMIN_ROLES.includes(u.role)).length,
+        ),
+    },
+]);
+
+// ── Búsqueda y filtro por rol (la lista ya está en la página) ──
 const searchQuery = ref('');
-const isEditing = computed(() => editingId.value !== null);
+const roleFilter = ref('');
+const rolesInUse = computed(() =>
+    Object.keys(ROLES).filter((role) =>
+        users.value.some((u) => u.role === role),
+    ),
+);
+const filtered = computed(() => {
+    const q = searchQuery.value.trim().toLowerCase();
 
-const usuariosFiltrados = computed(() => {
-    const q = searchQuery.value.toLowerCase();
-    if (!q) return users.value;
     return users.value.filter(
         (u) =>
-            u.name.toLowerCase().includes(q) ||
-            u.lastname.toLowerCase().includes(q) ||
-            u.email.toLowerCase().includes(q) ||
-            String(u.dni).includes(q),
+            (roleFilter.value === '' || u.role === roleFilter.value) &&
+            (!q ||
+                u.name.toLowerCase().includes(q) ||
+                u.lastname.toLowerCase().includes(q) ||
+                u.email.toLowerCase().includes(q) ||
+                String(u.dni).includes(q)),
     );
 });
-
-// ── KPIs ──
-const totalUsuarios = computed(() => users.value.length);
-const usuariosActivos = computed(
-    () => users.value.filter((u) => u.state === 'active').length,
-);
-const admins = computed(
-    () =>
-        users.value.filter((u) =>
-            [
-                'root',
-                'managment',
-                'administrator_general',
-                'administrator',
-            ].includes(u.role),
-        ).length,
+const rangeLabel = computed(() =>
+    filtered.value.length === users.value.length
+        ? `Mostrando las ${users.value.length} personas`
+        : `${filtered.value.length} de ${users.value.length} personas`,
 );
 
-// ── Formulario ──
+// ── Formulario en panel lateral ──
+const sheetOpen = ref(false);
+const editingId = ref<number | null>(null);
+const isEditing = computed(() => editingId.value !== null);
+
 const form = useForm({
     name: '',
     lastname: '',
@@ -85,39 +151,38 @@ const form = useForm({
     retention: '',
     entry_to_payroll: '',
     role: '',
-    state: '',
+    state: 'active',
+    branch_id: (props.branches.length === 1 ? props.branches[0].id : null) as
+        | number
+        | null,
     email: '',
     password: '',
     password_confirmation: '',
 });
 
 const deleteForm = useForm({});
+const deleteError = computed(
+    () => (deleteForm.errors as Record<string, string | undefined>).delete,
+);
 
 const resetForm = (): void => {
     editingId.value = null;
     form.reset();
-    showModal.value = false;
+    form.clearErrors();
 };
 
-const submit = (): void => {
-    const option = {
-        preserveScroll: true,
-        onSuccess: () => resetForm(),
-    };
-    if (isEditing.value && editingId.value !== null) {
-        form.put(UserController.update.url(editingId.value), option);
-        return;
+watch(sheetOpen, (open) => {
+    if (!open) {
+        resetForm();
     }
-    form.post(UserController.store.url(), option);
+});
+
+const startCreate = (): void => {
+    resetForm();
+    sheetOpen.value = true;
 };
 
-const prepararNuevo = (): void => {
-    editingId.value = null;
-    form.reset();
-    showModal.value = true;
-};
-
-const startEdit = (user: Users): void => {
+const startEdit = (user: StaffUser): void => {
     editingId.value = user.id;
     form.clearErrors();
     form.name = user.name;
@@ -137,1081 +202,643 @@ const startEdit = (user: Users): void => {
     form.entry_to_payroll = user.entry_to_payroll;
     form.role = user.role;
     form.state = user.state;
-    showModal.value = true;
+    form.branch_id = user.branch_id;
+    sheetOpen.value = true;
 };
 
-const remove = (user: Users): void => {
-    if (!confirm(`¿Eliminar al usuario "${user.name} ${user.lastname}"?`))
+const submit = (): void => {
+    const wasEditing = isEditing.value;
+    const options = {
+        preserveScroll: true,
+        onSuccess: () => {
+            sheetOpen.value = false;
+            alerts.toast(
+                wasEditing ? 'Datos actualizados' : 'Persona agregada',
+            );
+        },
+    };
+    if (isEditing.value && editingId.value !== null) {
+        form.put(UserController.update.url(editingId.value), options);
         return;
+    }
+    form.post(UserController.store.url(), options);
+};
+
+const remove = async (user: StaffUser): Promise<void> => {
+    const confirmed = await alerts.confirm(
+        `¿Quitar a ${user.name} ${user.lastname}?`,
+        'Ya no podrá entrar al sistema. Sus ventas registradas se conservan.',
+        { confirmText: 'Sí, quitar', danger: true },
+    );
+    if (!confirmed) {
+        return;
+    }
     deleteForm.delete(UserController.destroy.url(user.id), {
         preserveScroll: true,
+        onSuccess: () => alerts.toast('Persona quitada del personal'),
     });
 };
 
-const roleLabel = (role: string) =>
-    ({
-        root: 'Root',
-        managment: 'Gerencia',
-        administrator_general: 'Admin. General',
-        logistic_general: 'Logística General',
-        administrator: 'Administrador',
-        logistic: 'Logística',
-        cashier: 'Cajero',
-        asistente: 'Asistente',
-        cliente: 'Cliente',
-    })[role] ?? role;
-
-const roleBadgeClass = (role: string) => {
-    const map: Record<string, string> = {
-        root: 'bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400',
-        managment:
-            'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400',
-        administrator_general:
-            'bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-400',
-        logistic_general:
-            'bg-cyan-100 dark:bg-cyan-900/30 text-cyan-700 dark:text-cyan-400',
-        administrator:
-            'bg-sky-100 dark:bg-sky-900/30 text-sky-700 dark:text-sky-400',
-        logistic:
-            'bg-teal-100 dark:bg-teal-900/30 text-teal-700 dark:text-teal-400',
-        cashier:
-            'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400',
-        asistente:
-            'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400',
-    };
-    return (
-        map[role] ??
-        'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400'
-    );
-};
+const fullName = (user: StaffUser) => `${user.name} ${user.lastname}`.trim();
 </script>
 
 <template>
-    <Head title="Usuarios" />
+    <Head title="Personal" />
 
     <AppLayout :breadcrumbs="breadcrumbs">
-        <div
-            class="min-h-screen space-y-6 bg-gray-50 p-6 md:p-8 dark:bg-gray-900"
-        >
-            <div class="space-y-6 p-4">
-                <!-- (Código comentado original) -->
-                <!-- <section
-                    class="rounded-xl border border-sidebar-border/70 bg-background p-4"
-                >
-                    <h1 class="text-xl font-semibold">
-                        {{ isEditing ? 'Editar usuario' : 'Nuevo usuario' }}
-                    </h1>
-                    <p class="mt-1 text-sm text-muted-foreground">
-                        Gestiona usuarios, rol y personal desde esta misma
-                        vista.
-                    </p>
-                    <form
-                        class="mt-4 grid gap-4 md:grid-cols-2"
-                        @submit.prevent="submit"
-                    >
-                        <div class="grid gap-2">
-                            <Label for="name">Nombre</Label>
-                            <Input
-                                id="name"
-                                class="text-white"
-                                v-model="form.name"
-                                type="text"
-                                required
-                                placeholder="Ej: Jorge"
-                            />
-                            <InputError :message="form.errors.name" />
-                        </div>
-                        <div class="grid gap-2">
-                            <Label for="lastname">Apellido</Label>
-                            <Input
-                                id="lastname"
-                                v-model="form.lastname"
-                                type="text"
-                                required
-                                placeholder="Ej: Almeida"
-                            />
-
-                            <InputError :message="form.errors.name" />
-                        </div>
-                        <div class="grid gap-2">
-                            <Label for="dni">DNI</Label>
-                            <Input
-                                id="dni"
-                                v-model="form.dni"
-                                type="text"
-                                required
-                            />
-                            <InputError :message="form.errors.name" />
-
-                            <InputError :message="form.errors.lastname" />
-                        </div>
-                        <div class="grid gap-2">
-                            <Label for="dni">DNI</Label>
-                            <Input
-                                :disabled="isEditing"
-                                id="dni"
-                                v-model="form.dni"
-                                type="text"
-                                required
-                            />
-                            <InputError :message="form.errors.dni" />
-                        </div>
-                        <div class="grid gap-2">
-                            <Label for="phone">Celular</Label>
-                            <Input
-                                id="phone"
-                                v-model="form.phone"
-                                type="text"
-                                required
-                            />
-
-                            <InputError :message="form.errors.name" />
-
-                            <InputError :message="form.errors.phone" />
-                        </div>
-                        <div class="grid gap-2">
-                            <Label for="address">Direccion</Label>
-                            <Input
-                                id="address"
-                                v-model="form.address"
-                                type="text"
-                                required
-                                placeholder="Ej: Jr. 28 Julio"
-                            />
-                            <InputError :message="form.errors.address" />
-                        </div>
-                        <div class="grid gap-2">
-                            <Label for="email">Correo</Label>
-
-                            <Input
-                                id="email"
-                                v-model="form.email"
-                                type="email"
-                                required
-                                placeholder="Ej: example@gmail.com"
-                            />
-
-                            <Input
-                                :disabled="isEditing"
-                                id="email"
-                                v-model="form.email"
-                                type="email"
-                                required
-                                placeholder="Ej: example@gmail.com"
-                            />
-
-                            <InputError :message="form.errors.email" />
-                        </div>
-                    </form>
-                </section> -->
-                <!-- ── Header ── -->
-                <div
-                    class="flex flex-col justify-between gap-4 rounded-xl border border-gray-200 bg-white px-6 py-5 shadow-sm sm:flex-row sm:items-center dark:border-gray-700 dark:bg-gray-800"
-                >
-                    <div>
-                        <h1
-                            class="text-2xl font-bold tracking-tight text-gray-900 dark:text-white"
-                        >
-                            Gestión de Usuarios
-                        </h1>
-                        <p
-                            class="mt-0.5 text-sm text-gray-500 dark:text-gray-400"
-                        >
-                            Administra roles, accesos y personal del sistema
-                        </p>
-                    </div>
-                    <button
-                        @click="prepararNuevo"
-                        class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 transition-all hover:scale-105 hover:bg-blue-700 hover:shadow-blue-600/50 focus:ring-2 focus:ring-blue-500/50 focus:outline-none dark:bg-blue-500 dark:shadow-blue-500/30 dark:hover:bg-blue-600 dark:hover:shadow-blue-500/50"
-                    >
-                        <svg
-                            class="h-4 w-4"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke-width="2.5"
-                            stroke="currentColor"
-                        >
-                            <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                d="M12 4.5v15m7.5-7.5h-15"
-                            />
-                        </svg>
-                        Nuevo Usuario
-                    </button>
-                </div>
-
-                <!-- ── KPIs ── -->
-                <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                    <div
-                        class="flex items-center gap-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-700 dark:bg-gray-800"
-                    >
-                        <div
-                            class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-blue-50 dark:bg-blue-900/30"
-                        >
-                            <svg
-                                class="h-6 w-6 text-blue-600 dark:text-blue-400"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke-width="1.8"
-                                stroke="currentColor"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z"
-                                />
-                            </svg>
-                        </div>
-                        <div>
-                            <p
-                                class="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400"
-                            >
-                                Total Usuarios
-                            </p>
-                            <p
-                                class="mt-0.5 text-3xl font-bold text-gray-900 dark:text-white"
-                            >
-                                {{ totalUsuarios }}
-                            </p>
-                        </div>
-                    </div>
-                    <div
-                        class="flex items-center gap-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-700 dark:bg-gray-800"
-                    >
-                        <div
-                            class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-green-50 dark:bg-green-900/30"
-                        >
-                            <svg
-                                class="h-6 w-6 text-green-600 dark:text-green-400"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke-width="1.8"
-                                stroke="currentColor"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
-                                />
-                            </svg>
-                        </div>
-                        <div>
-                            <p
-                                class="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400"
-                            >
-                                Activos
-                            </p>
-                            <p
-                                class="mt-0.5 text-3xl font-bold text-green-600 dark:text-green-400"
-                            >
-                                {{ usuariosActivos }}
-                            </p>
-                        </div>
-                    </div>
-                    <div
-                        class="flex items-center gap-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-700 dark:bg-gray-800"
-                    >
-                        <div
-                            class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-indigo-50 dark:bg-indigo-900/30"
-                        >
-                            <svg
-                                class="h-6 w-6 text-indigo-600 dark:text-indigo-400"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke-width="1.8"
-                                stroke="currentColor"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    d="M9 12.75 11.25 15 15 9.75m-3-7.036A11.959 11.959 0 0 1 3.598 6 11.99 11.99 0 0 0 3 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285Z"
-                                />
-                            </svg>
-                        </div>
-                        <div>
-                            <p
-                                class="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400"
-                            >
-                                Administradores
-                            </p>
-                            <p
-                                class="mt-0.5 text-3xl font-bold text-indigo-600 dark:text-indigo-400"
-                            >
-                                {{ admins }}
-                            </p>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- ── Búsqueda + Tabla ── -->
-                <div
-                    class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800"
-                >
-                    <!-- Barra de búsqueda -->
-                    <div
-                        class="border-b border-gray-200 px-6 py-4 dark:border-gray-700"
-                    >
-                        <div class="relative max-w-sm">
-                            <svg
-                                class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-gray-400 dark:text-gray-500"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke-width="2"
-                                stroke="currentColor"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    d="m21 21-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0Z"
-                                />
-                            </svg>
-                            <input
-                                v-model="searchQuery"
-                                type="text"
-                                placeholder="Buscar por nombre, email o DNI..."
-                                class="w-full rounded-lg border border-gray-300 bg-gray-50 py-2 pr-8 pl-9 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:bg-gray-800 dark:focus:ring-blue-400/20"
-                            />
-                            <button
-                                v-if="searchQuery"
-                                @click="searchQuery = ''"
-                                class="absolute top-1/2 right-2.5 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
-                            >
-                                <svg
-                                    class="h-3.5 w-3.5"
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                    stroke-width="2.5"
-                                    stroke="currentColor"
-                                >
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        d="M6 18 18 6M6 6l12 12"
-                                    />
-                                </svg>
-                            </button>
-                        </div>
-                        <!-- mensaje del Search -->
-                        <p
-                            class="mt-1.5 text-xs text-gray-500 dark:text-gray-400"
-                        >
-                            <template v-if="searchQuery">
-                                <span
-                                    class="font-medium text-blue-600 dark:text-blue-400"
-                                    >{{ usuariosFiltrados.length }}</span
-                                >
-                                resultado{{
-                                    usuariosFiltrados.length !== 1 ? 's' : ''
-                                }}
-                                para "<span
-                                    class="font-medium text-gray-700 dark:text-gray-300"
-                                    >{{ searchQuery }}</span
-                                >"
-                            </template>
-                            <template v-else>
-                                {{ users.length }} usuario{{
-                                    users.length !== 1 ? 's' : ''
-                                }}
-                                registrado{{ users.length !== 1 ? 's' : '' }}
-                            </template>
-                        </p>
-                    </div>
-
-                    <!-- Tabla -->
-                    <div class="overflow-x-auto">
-                        <table class="w-full text-sm">
-                            <thead
-                                class="border-b border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/50"
-                            >
-                                <tr>
-                                    <th
-                                        class="px-5 py-3 text-left text-xs font-semibold tracking-wide text-gray-600 uppercase dark:text-gray-400"
-                                    >
-                                        Usuario
-                                    </th>
-                                    <th
-                                        class="px-5 py-3 text-left text-xs font-semibold tracking-wide text-gray-600 uppercase dark:text-gray-400"
-                                    >
-                                        Correo
-                                    </th>
-                                    <th
-                                        class="px-5 py-3 text-left text-xs font-semibold tracking-wide text-gray-600 uppercase dark:text-gray-400"
-                                    >
-                                        DNI
-                                    </th>
-                                    <th
-                                        class="px-5 py-3 text-left text-xs font-semibold tracking-wide text-gray-600 uppercase dark:text-gray-400"
-                                    >
-                                        Teléfono
-                                    </th>
-                                    <th
-                                        class="px-5 py-3 text-left text-xs font-semibold tracking-wide text-gray-600 uppercase dark:text-gray-400"
-                                    >
-                                        Rol
-                                    </th>
-                                    <th
-                                        class="px-5 py-3 text-left text-xs font-semibold tracking-wide text-gray-600 uppercase dark:text-gray-400"
-                                    >
-                                        Estado
-                                    </th>
-                                    <th
-                                        class="px-5 py-3 text-left text-xs font-semibold tracking-wide text-gray-600 uppercase dark:text-gray-400"
-                                    >
-                                        Acciones
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody
-                                class="divide-y divide-gray-100 dark:divide-gray-700"
-                            >
-                                <tr v-if="usuariosFiltrados.length === 0">
-                                    <td
-                                        colspan="7"
-                                        class="px-5 py-10 text-center text-gray-500 dark:text-gray-400"
-                                    >
-                                        <svg
-                                            class="mx-auto mb-2 h-10 w-10 text-gray-300 dark:text-gray-600"
-                                            fill="none"
-                                            viewBox="0 0 24 24"
-                                            stroke-width="1.5"
-                                            stroke="currentColor"
-                                        >
-                                            <path
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                                d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z"
-                                            />
-                                        </svg>
-                                        <p class="text-sm font-medium">
-                                            No hay usuarios registrados
-                                        </p>
-                                    </td>
-                                </tr>
-                                <tr
-                                    v-for="user in usuariosFiltrados"
-                                    :key="user.id"
-                                    class="group transition-colors hover:bg-blue-50/30 dark:hover:bg-blue-900/20"
-                                >
-                                    <td class="px-5 py-3.5">
-                                        <div class="flex items-center gap-3">
-                                            <div
-                                                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white dark:bg-blue-500"
-                                            >
-                                                {{
-                                                    user.name
-                                                        .charAt(0)
-                                                        .toUpperCase()
-                                                }}{{
-                                                    user.lastname
-                                                        .charAt(0)
-                                                        .toUpperCase()
-                                                }}
-                                            </div>
-                                            <div>
-                                                <p
-                                                    class="text-sm leading-tight font-semibold text-gray-900 dark:text-white"
-                                                >
-                                                    {{ user.name }}
-                                                    {{ user.lastname }}
-                                                </p>
-                                                <p
-                                                    class="mt-0.5 text-xs text-gray-500 dark:text-gray-400"
-                                                >
-                                                    ID #{{ user.id }}
-                                                </p>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td
-                                        class="px-5 py-3.5 text-sm text-gray-600 dark:text-gray-400"
-                                    >
-                                        {{ user.email }}
-                                    </td>
-                                    <td
-                                        class="px-5 py-3.5 font-mono text-sm text-gray-600 dark:text-gray-400"
-                                    >
-                                        {{ user.dni }}
-                                    </td>
-                                    <td
-                                        class="px-5 py-3.5 text-sm text-gray-600 dark:text-gray-400"
-                                    >
-                                        {{ user.phone }}
-                                    </td>
-                                    <td class="px-5 py-3.5">
-                                        <span
-                                            class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold"
-                                            :class="roleBadgeClass(user.role)"
-                                        >
-                                            {{ roleLabel(user.role) }}
-                                        </span>
-                                    </td>
-                                    <td class="px-5 py-3.5">
-                                        <span
-                                            class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold"
-                                            :class="
-                                                user.state === 'active'
-                                                    ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
-                                                    : 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400'
-                                            "
-                                        >
-                                            <span
-                                                class="h-1.5 w-1.5 rounded-full"
-                                                :class="
-                                                    user.state === 'active'
-                                                        ? 'bg-green-500 dark:bg-green-400'
-                                                        : 'bg-gray-400 dark:bg-gray-500'
-                                                "
-                                            ></span>
-                                            {{
-                                                user.state === 'active'
-                                                    ? 'Activo'
-                                                    : 'Inactivo'
-                                            }}
-                                        </span>
-                                    </td>
-                                    <td class="px-5 py-3.5">
-                                        <div
-                                            class="flex items-center gap-2 opacity-70 transition-opacity group-hover:opacity-100"
-                                        >
-                                            <button
-                                                @click="startEdit(user)"
-                                                :disabled="
-                                                    form.processing ||
-                                                    deleteForm.processing
-                                                "
-                                                class="flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-all hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
-                                            >
-                                                <svg
-                                                    class="h-3.5 w-3.5"
-                                                    fill="none"
-                                                    viewBox="0 0 24 24"
-                                                    stroke-width="2"
-                                                    stroke="currentColor"
-                                                >
-                                                    <path
-                                                        stroke-linecap="round"
-                                                        stroke-linejoin="round"
-                                                        d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125"
-                                                    />
-                                                </svg>
-                                                Editar
-                                            </button>
-                                            <button
-                                                @click="remove(user)"
-                                                :disabled="
-                                                    form.processing ||
-                                                    deleteForm.processing
-                                                "
-                                                class="flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-1.5 text-xs font-medium text-red-600 transition-all hover:bg-red-100 disabled:opacity-50 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50"
-                                            >
-                                                <svg
-                                                    class="h-3.5 w-3.5"
-                                                    fill="none"
-                                                    viewBox="0 0 24 24"
-                                                    stroke-width="2"
-                                                    stroke="currentColor"
-                                                >
-                                                    <path
-                                                        stroke-linecap="round"
-                                                        stroke-linejoin="round"
-                                                        d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"
-                                                    />
-                                                </svg>
-                                                Eliminar
-                                            </button>
-                                        </div>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </AppLayout>
-
-    <!-- ══════════════════════════════════════════════════
-         MODAL: Nuevo / Editar Usuario
-    ══════════════════════════════════════════════════ -->
-    <Teleport to="body">
-        <div
-            v-if="showModal"
-            class="fixed inset-0 z-[70] flex items-center justify-center p-4"
-        >
-            <!-- Backdrop -->
-            <div
-                class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm dark:bg-gray-950/80"
-                @click="resetForm"
-            ></div>
-
-            <!-- Panel -->
-            <div
-                class="relative z-10 flex max-h-[92vh] w-full max-w-4xl flex-col rounded-2xl bg-white shadow-2xl dark:bg-gray-800"
+        <div class="space-y-6">
+            <RoutePlate
+                as="h1"
+                title="Personal"
+                subtitle="Quién trabaja contigo, en qué sede y qué puede hacer en el sistema."
             >
-                <!-- Header -->
-                <div
-                    class="flex shrink-0 items-center justify-between border-b border-gray-200 px-7 py-5 dark:border-gray-700"
+                <button
+                    type="button"
+                    :class="primaryButtonClass"
+                    @click="startCreate"
                 >
-                    <div>
-                        <h3
-                            class="text-xl font-bold text-gray-900 dark:text-white"
-                        >
-                            {{
-                                isEditing
-                                    ? 'Editar Usuario'
-                                    : 'Registrar Nuevo Usuario'
-                            }}
-                        </h3>
-                        <p
-                            class="mt-0.5 text-sm text-gray-500 dark:text-gray-400"
-                        >
-                            {{
-                                isEditing
-                                    ? 'Modifica los datos del usuario seleccionado'
-                                    : 'Completa los campos para crear un nuevo acceso al sistema'
-                            }}
-                        </p>
-                    </div>
-                    <button
-                        @click="resetForm"
-                        class="rounded-lg p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-gray-700 dark:hover:text-gray-300"
+                    <Plus class="size-5" aria-hidden="true" />
+                    Agregar persona
+                </button>
+            </RoutePlate>
+
+            <FigureStrip :figures="figures" />
+
+            <p
+                v-if="deleteError"
+                role="alert"
+                class="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-base font-medium text-destructive"
+            >
+                {{ deleteError }}
+            </p>
+
+            <section
+                aria-labelledby="users-list-title"
+                class="animate-rise overflow-hidden rounded-lg border border-border bg-card"
+            >
+                <div
+                    class="flex flex-col gap-3 border-b border-border p-4 lg:flex-row lg:items-center lg:justify-between"
+                >
+                    <div
+                        class="flex w-full flex-col gap-3 sm:flex-row lg:max-w-2xl"
                     >
-                        <svg
-                            class="h-5 w-5"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke-width="2"
-                            stroke="currentColor"
+                        <SearchBox
+                            v-model="searchQuery"
+                            label="Buscar persona"
+                            placeholder="Nombre, correo o DNI"
+                        />
+                        <label class="sr-only" for="role-filter"
+                            >Filtrar por rol</label
                         >
-                            <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                d="M6 18 18 6M6 6l12 12"
-                            />
-                        </svg>
-                    </button>
+                        <select
+                            id="role-filter"
+                            v-model="roleFilter"
+                            :class="[controlClass, 'sm:w-56']"
+                        >
+                            <option value="">Todos los roles</option>
+                            <option
+                                v-for="role in rolesInUse"
+                                :key="role"
+                                :value="role"
+                            >
+                                {{ roleLabel(role) }}
+                            </option>
+                        </select>
+                    </div>
+                    <h2
+                        id="users-list-title"
+                        class="text-sm text-muted-foreground tabular-nums"
+                        aria-live="polite"
+                    >
+                        {{ rangeLabel }}
+                    </h2>
                 </div>
 
-                <!-- Body -->
-                <form
-                    @submit.prevent="submit"
-                    class="space-y-6 overflow-y-auto px-7 py-6"
+                <EmptyRows
+                    v-if="users.length === 0"
+                    :icon="UsersRound"
+                    title="Aún no hay personal"
+                    text="Agrega a tus cajeros y encargados para que cada uno entre con su cuenta."
                 >
-                    <!-- Sección: Datos Personales -->
-                    <div>
-                        <div class="mb-4 flex items-center gap-2">
-                            <div
-                                class="h-5 w-1 rounded-full bg-blue-600 dark:bg-blue-500"
-                            ></div>
-                            <h4
-                                class="text-sm font-bold tracking-wide text-gray-700 uppercase dark:text-gray-300"
+                    <button
+                        type="button"
+                        :class="primaryButtonClass"
+                        @click="startCreate"
+                    >
+                        <Plus class="size-5" aria-hidden="true" />
+                        Agregar a la primera persona
+                    </button>
+                </EmptyRows>
+
+                <EmptyRows
+                    v-else-if="filtered.length === 0"
+                    :icon="SearchX"
+                    title="Nadie coincide"
+                    text="Cambia la búsqueda o elige «Todos los roles»."
+                >
+                    <button
+                        type="button"
+                        :class="secondaryButtonClass"
+                        @click="
+                            searchQuery = '';
+                            roleFilter = '';
+                        "
+                    >
+                        Ver a todos
+                    </button>
+                </EmptyRows>
+
+                <template v-else>
+                    <table class="hidden w-full text-base md:table">
+                        <thead
+                            class="border-b border-border bg-muted/50 text-left text-sm text-muted-foreground"
+                        >
+                            <tr>
+                                <th scope="col" class="px-4 py-3 font-semibold">
+                                    Persona
+                                </th>
+                                <th scope="col" class="px-4 py-3 font-semibold">
+                                    Rol
+                                </th>
+                                <th scope="col" class="px-4 py-3 font-semibold">
+                                    Sede
+                                </th>
+                                <th
+                                    scope="col"
+                                    class="hidden px-4 py-3 font-semibold lg:table-cell"
+                                >
+                                    DNI · Celular
+                                </th>
+                                <th scope="col" class="px-4 py-3 font-semibold">
+                                    Estado
+                                </th>
+                                <th scope="col" class="px-4 py-3">
+                                    <span class="sr-only">Acciones</span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-border">
+                            <tr
+                                v-for="user in filtered"
+                                :key="user.id"
+                                class="hover:bg-muted/40"
                             >
-                                Datos Personales
-                            </h4>
-                        </div>
-                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                    >Nombre *</label
-                                >
-                                <input
-                                    v-model="form.name"
-                                    type="text"
-                                    required
-                                    placeholder="Ej: Jorge"
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                />
-                                <InputError :message="form.errors.name" />
-                            </div>
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                    >Apellido *</label
-                                >
-                                <input
-                                    v-model="form.lastname"
-                                    type="text"
-                                    required
-                                    placeholder="Ej: Almeida"
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                />
-                                <InputError :message="form.errors.lastname" />
-                            </div>
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                >
-                                    DNI *
-                                    <span
-                                        v-if="isEditing"
-                                        class="ml-1 text-xs font-normal text-gray-500 dark:text-gray-400"
-                                        >(no editable)</span
-                                    >
-                                </label>
-                                <input
-                                    v-model="form.dni"
-                                    type="text"
-                                    :disabled="isEditing"
-                                    required
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500 dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20 dark:disabled:bg-gray-800 dark:disabled:text-gray-400"
-                                    placeholder="12345678"
-                                />
-                                <InputError :message="form.errors.dni" />
-                            </div>
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                    >Celular *</label
-                                >
-                                <input
-                                    v-model="form.phone"
-                                    type="text"
-                                    required
-                                    placeholder="987654321"
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                />
-                                <InputError :message="form.errors.phone" />
-                            </div>
-                            <div class="sm:col-span-2">
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                    >Dirección *</label
-                                >
-                                <input
-                                    v-model="form.address"
-                                    type="text"
-                                    required
-                                    placeholder="Ej: Jr. 28 de Julio 123"
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                />
-                                <InputError :message="form.errors.address" />
-                            </div>
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                    >N° de Hijos</label
-                                >
-                                <input
-                                    v-model="form.children"
-                                    type="number"
-                                    min="0"
-                                    placeholder="0"
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                />
-                                <InputError :message="form.errors.children" />
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Divider -->
-                    <hr class="border-gray-200 dark:border-gray-700" />
-
-                    <!-- Sección: Datos Laborales -->
-                    <div>
-                        <div class="mb-4 flex items-center gap-2">
-                            <div
-                                class="h-5 w-1 rounded-full bg-indigo-500 dark:bg-indigo-400"
-                            ></div>
-                            <h4
-                                class="text-sm font-bold tracking-wide text-gray-700 uppercase dark:text-gray-300"
-                            >
-                                Datos Laborales
-                            </h4>
-                        </div>
-                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                    >Afiliado *</label
-                                >
-                                <select
-                                    v-model="form.affiliate"
-                                    required
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                >
-                                    <option value="" disabled>
-                                        Seleccionar...
-                                    </option>
-                                    <option value="ONP">ONP</option>
-                                    <option value="AFP">AFP</option>
-                                </select>
-                                <InputError :message="form.errors.affiliate" />
-                            </div>
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                    >Asegurado *</label
-                                >
-                                <select
-                                    v-model="form.insured"
-                                    required
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                >
-                                    <option value="" disabled>
-                                        Seleccionar...
-                                    </option>
-                                    <option value="EsSalud">EsSalud</option>
-                                    <option value="SIS">SIS</option>
-                                </select>
-                                <InputError :message="form.errors.insured" />
-                            </div>
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                    >Modalidad de Trabajo *</label
-                                >
-                                <select
-                                    v-model="form.work_modality"
-                                    required
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                >
-                                    <option value="" disabled>
-                                        Seleccionar...
-                                    </option>
-                                    <option value="fullTime">Full Time</option>
-                                    <option value="partTime">Part Time</option>
-                                </select>
-                                <InputError
-                                    :message="form.errors.work_modality"
-                                />
-                            </div>
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                >
-                                    Fecha de Ingreso
-                                    <span
-                                        v-if="isEditing"
-                                        class="ml-1 text-xs font-normal text-gray-500 dark:text-gray-400"
-                                        >(opcional)</span
-                                    >
-                                </label>
-                                <input
-                                    v-model="form.entry_date"
-                                    type="date"
-                                    :required="!isEditing"
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                />
-                                <InputError :message="form.errors.entry_date" />
-                            </div>
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                    >Retención *</label
-                                >
-                                <select
-                                    v-model="form.retention"
-                                    required
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                >
-                                    <option value="" disabled>
-                                        Seleccionar...
-                                    </option>
-                                    <option value="yes">Sí</option>
-                                    <option value="no">No</option>
-                                </select>
-                                <InputError :message="form.errors.retention" />
-                            </div>
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                    >Ingreso a Planilla *</label
-                                >
-                                <select
-                                    v-model="form.entry_to_payroll"
-                                    required
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                >
-                                    <option value="" disabled>
-                                        Seleccionar...
-                                    </option>
-                                    <option value="yes">Sí</option>
-                                    <option value="no">No</option>
-                                </select>
-                                <InputError
-                                    :message="form.errors.entry_to_payroll"
-                                />
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Divider -->
-                    <hr class="border-gray-200 dark:border-gray-700" />
-
-                    <!-- Sección: Acceso al Sistema -->
-                    <div>
-                        <div class="mb-4 flex items-center gap-2">
-                            <div
-                                class="h-5 w-1 rounded-full bg-green-500 dark:bg-green-400"
-                            ></div>
-                            <h4
-                                class="text-sm font-bold tracking-wide text-gray-700 uppercase dark:text-gray-300"
-                            >
-                                Acceso al Sistema
-                            </h4>
-                        </div>
-                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <div class="sm:col-span-2">
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                >
-                                    Correo Electrónico *
-                                    <span
-                                        v-if="isEditing"
-                                        class="ml-1 text-xs font-normal text-gray-500 dark:text-gray-400"
-                                        >(no editable)</span
-                                    >
-                                </label>
-                                <input
-                                    v-model="form.email"
-                                    type="email"
-                                    :disabled="isEditing"
-                                    required
-                                    placeholder="Ej: usuario@empresa.com"
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500 dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20 dark:disabled:bg-gray-800 dark:disabled:text-gray-400"
-                                />
-                                <InputError :message="form.errors.email" />
-                            </div>
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                    >Rol *</label
-                                >
-                                <select
-                                    v-model="form.role"
-                                    required
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                >
-                                    <option value="" disabled>
-                                        Seleccionar rol...
-                                    </option>
-                                    <option value="root">Root</option>
-                                    <option value="managment">Gerencia</option>
-                                    <option value="administrator_general">
-                                        Administrador General
-                                    </option>
-                                    <option value="logistic_general">
-                                        Logística General
-                                    </option>
-                                    <option value="administrator">
-                                        Administrador
-                                    </option>
-                                    <option value="logistic">Logística</option>
-                                    <option value="cashier">Cajero</option>
-                                    <option value="asistente">Asistente</option>
-                                    <option value="cliente">Cliente</option>
-                                </select>
-                                <InputError :message="form.errors.role" />
-                            </div>
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                    >Estado *</label
-                                >
-                                <select
-                                    v-model="form.state"
-                                    required
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                >
-                                    <option value="" disabled>
-                                        Seleccionar estado...
-                                    </option>
-                                    <option value="active">Activo</option>
-                                    <option value="inactive">Inactivo</option>
-                                </select>
-                                <InputError :message="form.errors.state" />
-                            </div>
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                >
-                                    Contraseña
-                                    <span
-                                        v-if="isEditing"
-                                        class="ml-1 text-xs font-normal text-gray-500 dark:text-gray-400"
-                                        >(opcional en edición)</span
-                                    >
+                                <td class="px-4 py-2.5">
+                                    <div class="flex items-center gap-3">
+                                        <Initials
+                                            :name="fullName(user)"
+                                            :ink="inkOf(user.branch_id)"
+                                        />
+                                        <div class="min-w-0">
+                                            <p
+                                                class="truncate font-semibold text-foreground"
+                                            >
+                                                {{ fullName(user) }}
+                                            </p>
+                                            <p
+                                                class="max-w-64 truncate text-sm text-muted-foreground"
+                                            >
+                                                {{ user.email }}
+                                            </p>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td class="px-4 py-2.5 text-sm font-medium">
+                                    {{ roleLabel(user.role) }}
+                                </td>
+                                <td class="px-4 py-2.5">
+                                    <BranchChip
+                                        v-if="user.branch"
+                                        :name="user.branch.name"
+                                        :ink="inkOf(user.branch_id)"
+                                    />
                                     <span
                                         v-else
-                                        class="ml-0.5 text-red-500 dark:text-red-400"
-                                        >*</span
+                                        class="text-sm text-muted-foreground"
+                                        >Todas las sedes</span
                                     >
-                                </label>
-                                <input
-                                    v-model="form.password"
-                                    type="password"
-                                    :required="!isEditing"
-                                    placeholder="Mínimo 8 caracteres"
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                />
-                                <InputError :message="form.errors.password" />
-                            </div>
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                                </td>
+                                <td
+                                    class="hidden px-4 py-2.5 text-sm tabular-nums lg:table-cell"
                                 >
-                                    Confirmar Contraseña
-                                    <span
-                                        v-if="!isEditing"
-                                        class="ml-0.5 text-red-500 dark:text-red-400"
-                                        >*</span
+                                    <span class="block">{{ user.dni }}</span>
+                                    <a
+                                        :href="`tel:${user.phone}`"
+                                        class="text-muted-foreground hover:underline"
+                                        >{{ user.phone }}</a
                                     >
-                                </label>
-                                <input
-                                    v-model="form.password_confirmation"
-                                    type="password"
-                                    :required="!isEditing"
-                                    placeholder="Repite la contraseña"
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                />
-                            </div>
-                        </div>
-                    </div>
-                </form>
+                                </td>
+                                <td class="px-4 py-2.5">
+                                    <StatePill :state="user.state" />
+                                </td>
+                                <td class="px-2 py-1.5">
+                                    <div class="flex justify-end gap-1">
+                                        <button
+                                            type="button"
+                                            :class="rowActionClass"
+                                            @click="startEdit(user)"
+                                        >
+                                            <Pencil
+                                                class="size-4"
+                                                aria-hidden="true"
+                                            />
+                                            Editar
+                                            <span class="sr-only">{{
+                                                fullName(user)
+                                            }}</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            :class="dangerRowActionClass"
+                                            :disabled="deleteForm.processing"
+                                            @click="remove(user)"
+                                        >
+                                            <Trash2
+                                                class="size-4"
+                                                aria-hidden="true"
+                                            />
+                                            <span class="sr-only"
+                                                >Quitar
+                                                {{ fullName(user) }}</span
+                                            >
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
 
-                <!-- Footer -->
-                <div
-                    class="flex shrink-0 flex-col gap-3 rounded-b-2xl border-t border-gray-200 bg-gray-50 px-7 py-5 sm:flex-row-reverse dark:border-gray-700 dark:bg-gray-900"
-                >
-                    <button
-                        type="button"
-                        @click="submit"
-                        :disabled="form.processing || deleteForm.processing"
-                        class="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 transition-all hover:scale-105 hover:bg-blue-700 hover:shadow-blue-600/50 focus:ring-2 focus:ring-blue-500/50 focus:outline-none disabled:opacity-50 sm:w-auto dark:bg-blue-500 dark:shadow-blue-500/30 dark:hover:bg-blue-600 dark:hover:shadow-blue-500/50"
-                    >
-                        <svg
-                            v-if="form.processing"
-                            class="h-4 w-4 animate-spin"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                        >
-                            <circle
-                                class="opacity-25"
-                                cx="12"
-                                cy="12"
-                                r="10"
-                                stroke="currentColor"
-                                stroke-width="4"
-                            />
-                            <path
-                                class="opacity-75"
-                                fill="currentColor"
-                                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-                            />
-                        </svg>
-                        {{ isEditing ? 'Actualizar Usuario' : 'Crear Usuario' }}
-                    </button>
-                    <button
-                        type="button"
-                        @click="resetForm"
-                        class="w-full rounded-lg border border-gray-300 bg-white px-6 py-2.5 text-sm font-semibold text-gray-700 transition-all hover:bg-gray-50 sm:w-auto dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
-                    >
-                        Cancelar
-                    </button>
-                </div>
-            </div>
+                    <ul class="divide-y divide-border md:hidden">
+                        <li v-for="user in filtered" :key="user.id" class="p-4">
+                            <div class="flex items-start gap-3">
+                                <Initials
+                                    :name="fullName(user)"
+                                    :ink="inkOf(user.branch_id)"
+                                />
+                                <div class="min-w-0 flex-1">
+                                    <p
+                                        class="font-semibold break-words text-foreground"
+                                    >
+                                        {{ fullName(user) }}
+                                    </p>
+                                    <p class="text-sm text-muted-foreground">
+                                        {{ roleLabel(user.role) }}
+                                    </p>
+                                    <div
+                                        class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5"
+                                    >
+                                        <BranchChip
+                                            v-if="user.branch"
+                                            :name="user.branch.name"
+                                            :ink="inkOf(user.branch_id)"
+                                        />
+                                        <StatePill :state="user.state" />
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="mt-3 grid grid-cols-2 gap-2">
+                                <button
+                                    type="button"
+                                    class="justify-center border border-input"
+                                    :class="rowActionClass"
+                                    @click="startEdit(user)"
+                                >
+                                    <Pencil class="size-4" aria-hidden="true" />
+                                    Editar
+                                </button>
+                                <button
+                                    type="button"
+                                    class="justify-center border border-destructive/30"
+                                    :class="dangerRowActionClass"
+                                    :disabled="deleteForm.processing"
+                                    @click="remove(user)"
+                                >
+                                    <Trash2 class="size-4" aria-hidden="true" />
+                                    Quitar
+                                </button>
+                            </div>
+                        </li>
+                    </ul>
+                </template>
+            </section>
         </div>
-    </Teleport>
+
+        <FormSheet
+            v-model:open="sheetOpen"
+            wide
+            :title="isEditing ? 'Editar persona' : 'Agregar persona'"
+            :description="
+                isEditing
+                    ? 'Deja la contraseña vacía si no quieres cambiarla.'
+                    : 'Con su correo y contraseña podrá entrar al sistema.'
+            "
+            :submit-label="isEditing ? 'Guardar cambios' : 'Agregar persona'"
+            :processing="form.processing"
+            @submit="submit"
+        >
+            <FormSection title="Datos personales">
+                <FormField
+                    id="u-name"
+                    label="Nombres"
+                    :error="form.errors.name"
+                >
+                    <input
+                        id="u-name"
+                        v-model="form.name"
+                        type="text"
+                        required
+                        placeholder="Ej.: Jorge"
+                        :class="controlClass"
+                        :aria-invalid="!!form.errors.name || undefined"
+                    />
+                </FormField>
+                <FormField
+                    id="u-lastname"
+                    label="Apellidos"
+                    :error="form.errors.lastname"
+                >
+                    <input
+                        id="u-lastname"
+                        v-model="form.lastname"
+                        type="text"
+                        required
+                        placeholder="Ej.: Almeida Torres"
+                        :class="controlClass"
+                        :aria-invalid="!!form.errors.lastname || undefined"
+                    />
+                </FormField>
+                <FormField
+                    id="u-dni"
+                    label="DNI"
+                    :hint="isEditing ? undefined : '8 dígitos'"
+                    :locked="isEditing"
+                    :error="form.errors.dni"
+                >
+                    <input
+                        id="u-dni"
+                        v-model="form.dni"
+                        type="text"
+                        inputmode="numeric"
+                        maxlength="8"
+                        required
+                        :disabled="isEditing"
+                        :class="[controlClass, 'tabular-nums']"
+                        :aria-invalid="!!form.errors.dni || undefined"
+                    />
+                </FormField>
+                <FormField
+                    id="u-phone"
+                    label="Celular"
+                    hint="9 dígitos"
+                    :error="form.errors.phone"
+                >
+                    <input
+                        id="u-phone"
+                        v-model="form.phone"
+                        type="tel"
+                        inputmode="numeric"
+                        maxlength="9"
+                        required
+                        :class="[controlClass, 'tabular-nums']"
+                        :aria-invalid="!!form.errors.phone || undefined"
+                    />
+                </FormField>
+                <FormField
+                    id="u-address"
+                    label="Dirección"
+                    :error="form.errors.address"
+                >
+                    <input
+                        id="u-address"
+                        v-model="form.address"
+                        type="text"
+                        required
+                        placeholder="Ej.: Jr. 28 de Julio 120"
+                        :class="controlClass"
+                        :aria-invalid="!!form.errors.address || undefined"
+                    />
+                </FormField>
+                <FormField
+                    id="u-children"
+                    label="Número de hijos"
+                    :error="form.errors.children"
+                >
+                    <input
+                        id="u-children"
+                        v-model="form.children"
+                        type="number"
+                        min="0"
+                        placeholder="0"
+                        :class="[controlClass, 'text-right tabular-nums']"
+                        :aria-invalid="!!form.errors.children || undefined"
+                    />
+                </FormField>
+            </FormSection>
+
+            <FormSection title="Trabajo">
+                <FormField id="u-role" label="Rol" :error="form.errors.role">
+                    <select
+                        id="u-role"
+                        v-model="form.role"
+                        required
+                        :class="controlClass"
+                        :aria-invalid="!!form.errors.role || undefined"
+                    >
+                        <option value="" disabled>Elige un rol</option>
+                        <option
+                            v-for="(label, value) in ROLES"
+                            :key="value"
+                            :value="value"
+                        >
+                            {{ label }}
+                        </option>
+                    </select>
+                </FormField>
+                <FormField
+                    v-if="branches.length > 1"
+                    id="u-branch"
+                    label="Sede"
+                    hint="Déjalo en «Todas» para gerencia y administración general."
+                    :error="form.errors.branch_id"
+                >
+                    <select
+                        id="u-branch"
+                        v-model="form.branch_id"
+                        :class="controlClass"
+                    >
+                        <option :value="null">Todas las sedes</option>
+                        <option
+                            v-for="branch in branches"
+                            :key="branch.id"
+                            :value="branch.id"
+                        >
+                            {{ branch.name }}
+                        </option>
+                    </select>
+                </FormField>
+                <FormField
+                    id="u-modality"
+                    label="Jornada"
+                    :error="form.errors.work_modality"
+                >
+                    <select
+                        id="u-modality"
+                        v-model="form.work_modality"
+                        required
+                        :class="controlClass"
+                    >
+                        <option value="" disabled>Elige una</option>
+                        <option value="fullTime">Tiempo completo</option>
+                        <option value="partTime">Medio tiempo</option>
+                    </select>
+                </FormField>
+                <FormField
+                    id="u-entry"
+                    label="Fecha de ingreso"
+                    :optional="isEditing"
+                    :error="form.errors.entry_date"
+                >
+                    <input
+                        id="u-entry"
+                        v-model="form.entry_date"
+                        type="date"
+                        :required="!isEditing"
+                        :class="controlClass"
+                    />
+                </FormField>
+                <FormField
+                    id="u-affiliate"
+                    label="Sistema de pensiones"
+                    :error="form.errors.affiliate"
+                >
+                    <select
+                        id="u-affiliate"
+                        v-model="form.affiliate"
+                        required
+                        :class="controlClass"
+                    >
+                        <option value="" disabled>Elige uno</option>
+                        <option value="ONP">ONP</option>
+                        <option value="AFP">AFP</option>
+                    </select>
+                </FormField>
+                <FormField
+                    id="u-insured"
+                    label="Seguro de salud"
+                    :error="form.errors.insured"
+                >
+                    <select
+                        id="u-insured"
+                        v-model="form.insured"
+                        required
+                        :class="controlClass"
+                    >
+                        <option value="" disabled>Elige uno</option>
+                        <option value="EsSalud">EsSalud</option>
+                        <option value="SIS">SIS</option>
+                    </select>
+                </FormField>
+                <FormField
+                    id="u-retention"
+                    label="¿Tiene retención?"
+                    :error="form.errors.retention"
+                >
+                    <select
+                        id="u-retention"
+                        v-model="form.retention"
+                        required
+                        :class="controlClass"
+                    >
+                        <option value="" disabled>Elige</option>
+                        <option value="yes">Sí</option>
+                        <option value="no">No</option>
+                    </select>
+                </FormField>
+                <FormField
+                    id="u-payroll"
+                    label="¿Está en planilla?"
+                    :error="form.errors.entry_to_payroll"
+                >
+                    <select
+                        id="u-payroll"
+                        v-model="form.entry_to_payroll"
+                        required
+                        :class="controlClass"
+                    >
+                        <option value="" disabled>Elige</option>
+                        <option value="yes">Sí</option>
+                        <option value="no">No</option>
+                    </select>
+                </FormField>
+                <FormField
+                    id="u-state"
+                    label="Estado"
+                    :error="form.errors.state"
+                >
+                    <select
+                        id="u-state"
+                        v-model="form.state"
+                        required
+                        :class="controlClass"
+                    >
+                        <option value="active">Activo</option>
+                        <option value="inactive">Inactivo</option>
+                    </select>
+                </FormField>
+            </FormSection>
+
+            <FormSection title="Acceso al sistema">
+                <FormField
+                    id="u-email"
+                    class="sm:col-span-2"
+                    label="Correo"
+                    :locked="isEditing"
+                    :error="form.errors.email"
+                >
+                    <input
+                        id="u-email"
+                        v-model="form.email"
+                        type="email"
+                        required
+                        :disabled="isEditing"
+                        autocomplete="off"
+                        placeholder="Ej.: jorge@mitienda.pe"
+                        :class="controlClass"
+                        :aria-invalid="!!form.errors.email || undefined"
+                    />
+                </FormField>
+                <FormField
+                    id="u-password"
+                    label="Contraseña"
+                    :optional="isEditing"
+                    hint="Mínimo 8 caracteres"
+                    :error="form.errors.password"
+                >
+                    <input
+                        id="u-password"
+                        v-model="form.password"
+                        type="password"
+                        :required="!isEditing"
+                        autocomplete="new-password"
+                        :class="controlClass"
+                        :aria-invalid="!!form.errors.password || undefined"
+                    />
+                </FormField>
+                <FormField
+                    id="u-password-confirm"
+                    label="Repite la contraseña"
+                    :optional="isEditing"
+                >
+                    <input
+                        id="u-password-confirm"
+                        v-model="form.password_confirmation"
+                        type="password"
+                        :required="!isEditing"
+                        autocomplete="new-password"
+                        :class="controlClass"
+                    />
+                </FormField>
+            </FormSection>
+        </FormSheet>
+    </AppLayout>
 </template>

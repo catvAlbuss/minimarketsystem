@@ -77,7 +77,9 @@ onMounted(() => {
                 <button
                     type="button"
                     class="ml-auto grid size-11 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
-                    :aria-label="isDark ? 'Usar modo claro' : 'Usar modo oscuro'"
+                    :aria-label="
+                        isDark ? 'Usar modo claro' : 'Usar modo oscuro'
+                    "
                     @click="toggleDark"
                 >
                     <Sun v-if="isDark" class="size-5" />

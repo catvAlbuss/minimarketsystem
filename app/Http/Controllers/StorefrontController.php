@@ -225,7 +225,7 @@ class StorefrontController extends Controller
         ], 201);
     }
 
-    /** @return array{online: bool, public_key: string|null, test_mode: bool, checkout_js: string} */
+    /** @return array{online: bool, public_key: string|null, test_mode: bool, simulated: bool, checkout_js: string} */
     private function onlinePayments(): array
     {
         $gateway = PaymentGatewaySetting::query()->where('provider', 'culqi')->first();
@@ -235,6 +235,8 @@ class StorefrontController extends Controller
             'online' => $usable,
             'public_key' => $usable ? $gateway->public_key : null,
             'test_mode' => $usable && $gateway->isTestMode(),
+            // Local sin cuenta de Culqi: el navegador simula el token (PAYMENTS_DRIVER=fake).
+            'simulated' => $usable && config('services.payments_driver') === 'fake' && ! app()->isProduction(),
             'checkout_js' => (string) config('services.culqi.checkout_js'),
         ];
     }

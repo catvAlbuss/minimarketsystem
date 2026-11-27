@@ -109,8 +109,11 @@
 
 ## Fase 5 — Branding y storefront por minimarket
 
-- [ ] `BrandingService`, pantallas de Apariencia y Portada con vista previa ([03](03-branding-por-tenant.md)).
-- [ ] Rediseño del storefront como tema base parametrizable (agente `ux-ui-designer` + skills de diseño).
+- [x] Marca por minimarket (`App\Branding\Branding`): color con contraste WCAG asegurado, logo, portada, lema, WhatsApp y horario; CSS en el servidor sin parpadeo; pantalla con vista previa ✅ (2026-11-27).
+- [x] Dirección visual **"Letrero de ruta"** (PRODUCT.md, `.impeccable/surfaces`): Barlow alojada, riel asfalto con la marca, tintas de ruta por sede, amarillo "ahora", cifras de cartel, SweetAlert2 propio; menú por tarea, ancho completo y responsive ✅.
+- [x] Inicio por rol: gerencia/administración (rentabilidad, sedes, caja, personal, gastos, proveedores), caja (turno como ruta del día) y logística ✅.
+- [x] Rediseño de caja (POS por teclado y escáner, cobro con vuelto, arqueo con gastos), mercadería y compras, personas, historial, reportes, cuenta del cliente y la tienda online (portada con la marca, góndolas, checkout en 3 pasos, barra móvil, pago en línea con Culqi) ✅.
+- [ ] Revisión visual en navegador (falta instalar las dependencias de Chromium en WSL: `sudo npx playwright install-deps chromium`) y DESIGN.md desde lo construido.
 - [ ] Delivery por zonas, seguimiento del pedido, correos con la marca del tenant.
 - [ ] Dominio propio con verificación DNS y TLS bajo demanda.
 

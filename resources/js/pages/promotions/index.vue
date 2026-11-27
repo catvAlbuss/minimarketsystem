@@ -1,10 +1,35 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { ref, computed, onMounted } from 'vue';
+import { Pencil, Plus, SearchX, Tags, Trash2, X } from 'lucide-vue-next';
+import { computed, onMounted, ref } from 'vue';
+import PromotionController from '@/actions/App/Http/Controllers/PromotionController';
+import EmptyBlock from '@/components/catalog/EmptyBlock.vue';
+import FieldBlock from '@/components/catalog/FieldBlock.vue';
+import {
+    afterSheetClose,
+    fieldClass,
+    labelClass,
+    touchButton,
+} from '@/components/catalog/fields';
+import FormSheet from '@/components/catalog/FormSheet.vue';
+import ImageField from '@/components/catalog/ImageField.vue';
+import ImageThumb from '@/components/catalog/ImageThumb.vue';
+import SearchField from '@/components/catalog/SearchField.vue';
+import StateBadge from '@/components/catalog/StateBadge.vue';
+import { useCan } from '@/components/catalog/useCan';
+import BranchChip from '@/components/hyper/BranchChip.vue';
+import RoutePlate from '@/components/hyper/RoutePlate.vue';
 import InputError from '@/components/InputError.vue';
-import { Label } from '@/components/ui/label';
-import { useProductLookup } from '@/composables/useProductLookup';
+import { Button } from '@/components/ui/button';
+import { useAlerts } from '@/composables/useAlerts';
+import {
+    type LookupProduct,
+    useProductLookup,
+} from '@/composables/useProductLookup';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { formatMoney } from '@/lib/format';
+import { routeInk } from '@/lib/routeColors';
+import { index as promotionsIndex } from '@/routes/promotions';
 import { type BreadcrumbItem } from '@/types';
 
 type Promotion = {
@@ -12,9 +37,11 @@ type Promotion = {
     branch_id: number | null;
     id_products: number;
     name_promotion: string;
-    price: number;
+    price: number | string;
     state: string;
     image: string | null;
+    product?: { id: number; name: string } | null;
+    branch?: { id: number; name: string } | null;
 };
 
 type AddProducts = {
@@ -25,124 +52,146 @@ type AddProducts = {
     price_discount: number;
 };
 
-type Products = {
-    id: number;
-    name: string;
-    unit_price: number;
-    promotion_discount: number;
-};
-
 type Props = {
     promotions: Promotion[];
     // Sucursales en las que el usuario puede crear promociones (cada promoción es de una).
     branches: { id: number; name: string }[];
 };
 
+const props = defineProps<Props>();
+const can = useCan();
+const alerts = useAlerts();
+
+const breadcrumbs: BreadcrumbItem[] = [
+    { title: 'Promociones', href: promotionsIndex().url },
+];
+
+const branchIds = computed(() => props.branches.map((b) => b.id));
+const inkOf = (branchId: number | null) =>
+    branchId ? routeInk(branchId, branchIds.value) : 'var(--brand)';
+
+// Cada fila del servidor es un producto de una promoción: se agrupan por nombre y sucursal.
+type Combo = {
+    key: string;
+    first: Promotion;
+    rows: Promotion[];
+};
+const combos = computed<Combo[]>(() => {
+    const groups = new Map<string, Combo>();
+    for (const row of props.promotions) {
+        const key = `${row.branch_id ?? 0}|${row.name_promotion}`;
+        const group = groups.get(key);
+        if (group) {
+            group.rows.push(row);
+        } else {
+            groups.set(key, { key, first: row, rows: [row] });
+        }
+    }
+
+    return [...groups.values()];
+});
+const activeCount = computed(
+    () => combos.value.filter((c) => c.first.state === 'active').length,
+);
+
+const listSearch = ref('');
+const visibleCombos = computed(() => {
+    const term = listSearch.value.trim().toLocaleLowerCase('es');
+
+    return term === ''
+        ? combos.value
+        : combos.value.filter((c) =>
+              [c.first.name_promotion, ...c.rows.map((r) => r.product?.name)]
+                  .join(' ')
+                  .toLocaleLowerCase('es')
+                  .includes(term),
+          );
+});
+
+// ── Armado del combo ──────────────────────────────────────────────────────
 const AddProduct = ref<AddProducts[]>([]);
 
 const form = useForm({
     name_promotion: '',
-    state: '',
+    state: 'active',
 });
 
+const sheetOpen = ref(false);
 const imageFile = ref<File | null>(null);
-const branchId = ref<number | null>(null);
-const imagePreviewUrl = ref<string | null>(null);
+const branchId = ref<number | null>(props.branches[0]?.id ?? null);
+const currentImage = ref<string | null>(null);
+const sending = ref(false);
 
-const onImageChange = (event: Event) => {
-    const file = (event.target as HTMLInputElement).files?.[0] ?? null;
-    imageFile.value = file;
-    imagePreviewUrl.value = file ? URL.createObjectURL(file) : null;
-};
-
-const props = defineProps<Props>();
-branchId.value = props.branches[0]?.id ?? null;
-const promotion = computed(() => props.promotions);
 // Productos desde el servidor (búsqueda con tope): antes llegaba el catálogo completo en las props.
 const productLookup = useProductLookup();
 const productSearch = productLookup.query;
 const product = productLookup.results;
+const searching = productLookup.loading;
 onMounted(productLookup.search);
-
-const breadcrumbs: BreadcrumbItem[] = [
-    {
-        title: 'Promociones',
-        href: '/promotions',
-    },
-];
 
 const editingId = ref<number | null>(null);
 const isEditing = computed(() => editingId.value !== null);
-
-const deleteForm = useForm({});
-const deleteError = computed(
-    () => (deleteForm.errors as Record<string, string | undefined>).delete,
+const errors = computed(
+    () => form.errors as Record<string, string | undefined>,
 );
 
-// KPIs Computados - VERSIÓN SIMPLIFICADA Y SEGURA
-const totalPromociones = computed(() => promotion.value.length);
-
-const promocionesActivas = computed(
-    () => promotion.value.filter((p) => p.state === 'active').length,
-);
-
-const totalProductosEnPromo = computed(() => {
-    return promotion.value.reduce((sum, p) => sum + (p.id_products ? 1 : 0), 0);
-});
-
-// ⚠️ IMPORTANTE: Esta es la versión CORREGIDA
-const valorTotalPromos = computed(() => {
-    if (!promotion.value || promotion.value.length === 0) return 0;
-    return promotion.value.reduce((total, prom) => {
-        return total + (Number(prom.price) || 0);
-    }, 0);
-});
-
-const total = computed(() => {
-    return AddProduct.value.reduce(
+const total = computed(() =>
+    AddProduct.value.reduce(
         (suma, item) => suma + (item.unit_price - item.price_discount),
         0,
-    );
-});
+    ),
+);
+const listPrice = computed(() =>
+    AddProduct.value.reduce((suma, item) => suma + item.unit_price, 0),
+);
 
-const addProduct = (product: Products) => {
+const addProduct = (product: LookupProduct) => {
+    const unitPrice = Number(product.unit_price);
     const calculateDiscount =
-        product.unit_price * (product.promotion_discount / 100);
+        unitPrice * (Number(product.promotion_discount) / 100);
 
-    const newItem: AddProducts = {
+    AddProduct.value.push({
         id: product.id,
         name: product.name,
-        unit_price: product.unit_price,
-        promotion_discount: product.promotion_discount,
+        unit_price: unitPrice,
+        promotion_discount: Number(product.promotion_discount),
         price_discount: Number(calculateDiscount.toFixed(2)),
-    };
-    AddProduct.value.push(newItem);
+    });
+    form.clearErrors('item' as never);
 };
 
 const removeProduct = (index: number) => {
     AddProduct.value.splice(index, 1);
 };
 
-const selectedIds = computed(() => {
-    return new Set(AddProduct.value.map((item) => item.id));
-});
+const selectedIds = computed(
+    () => new Set(AddProduct.value.map((item) => item.id)),
+);
 
 const resetData = () => {
     editingId.value = null;
     branchId.value = props.branches[0]?.id ?? null;
     form.reset();
+    form.clearErrors();
     AddProduct.value = [];
     imageFile.value = null;
-    imagePreviewUrl.value = null;
+    currentImage.value = null;
+    productSearch.value = '';
 };
 
-const crearPromotion = async () => {
+const openCreate = () => {
+    resetData();
+    sheetOpen.value = true;
+};
+
+const crearPromotion = () => {
+    form.clearErrors();
     if (AddProduct.value.length === 0) {
-        alert('Selecciona un producto');
+        form.setError('item' as never, 'Agrega al menos un producto al combo.');
         return;
     }
-    if (!form.name_promotion || !form.state) {
-        alert('Por favor complete el nombre y el estado');
+    if (!form.name_promotion.trim()) {
+        form.setError('name_promotion', 'Escribe un nombre para la promoción.');
         return;
     }
 
@@ -160,41 +209,47 @@ const crearPromotion = async () => {
         formData.append(`item[${index}][id]`, String(item.id));
     });
 
+    const wasEditing = isEditing.value;
+    const options = {
+        preserveScroll: true,
+        forceFormData: true,
+        onStart: () => (sending.value = true),
+        onFinish: () => (sending.value = false),
+        onSuccess: () => {
+            sheetOpen.value = false;
+            resetData();
+            alerts.toast(
+                wasEditing ? 'Promoción actualizada' : 'Promoción creada',
+            );
+        },
+        onError: (errs: Record<string, string>) => form.setError(errs),
+    };
+
     if (isEditing.value && editingId.value !== null) {
         formData.append('_method', 'PUT');
-        router.post(`/promotions/${editingId.value}`, formData as any, {
-            forceFormData: true,
-            onSuccess: () => {
-                resetData();
-                alert('Promoción Actualizada');
-            },
-            onError: (errors) => form.setError(errors),
-        });
+        router.post(
+            PromotionController.update.url(editingId.value),
+            formData,
+            options,
+        );
     } else {
-        router.post('/promotions', formData as any, {
-            preserveScroll: true,
-            forceFormData: true,
-            onSuccess: () => {
-                resetData();
-                alert('Promoción creada.');
-            },
-            onError: (errors) => form.setError(errors),
-        });
+        router.post(PromotionController.store.url(), formData, options);
     }
 };
 
 const startEdit = async (prom: Promotion): Promise<void> => {
+    resetData();
     editingId.value = prom.id;
     branchId.value = prom.branch_id;
     form.name_promotion = prom.name_promotion;
     form.state = prom.state;
-    imageFile.value = null;
-    imagePreviewUrl.value = prom.image ?? null;
-
-    AddProduct.value = [];
+    currentImage.value = prom.image ?? null;
+    sheetOpen.value = true;
 
     const productInCombo = props.promotions.filter(
-        (p) => p.name_promotion === prom.name_promotion,
+        (p) =>
+            p.name_promotion === prom.name_promotion &&
+            p.branch_id === prom.branch_id,
     );
 
     const comboProducts = await productLookup.findByIds(
@@ -208,838 +263,560 @@ const startEdit = async (prom: Promotion): Promise<void> => {
     });
 };
 
-const remove = (prom: Promotion): void => {
-    if (!confirm(`Eliminar promoción "${prom.name_promotion}"?`)) {
+const remove = async (prom: Promotion): Promise<void> => {
+    const confirmed = await alerts.confirm(
+        `¿Eliminar «${prom.name_promotion}»?`,
+        'Se quita la promoción con todos sus productos. Los productos siguen en el catálogo.',
+        { danger: true, confirmText: 'Sí, eliminar' },
+    );
+    if (!confirmed) {
         return;
     }
 
-    router.delete(`/promotions/${prom.id}`, {
+    router.delete(PromotionController.destroy.url(prom.id), {
         preserveScroll: true,
         onSuccess: () => {
             if (editingId.value === prom.id) {
                 resetData();
             }
+            alerts.toast('Promoción eliminada');
         },
+        onError: (errs) =>
+            alerts.error(
+                'No se pudo eliminar',
+                (errs as Record<string, string>).delete ??
+                    'Inténtalo de nuevo en un momento.',
+            ),
     });
+};
+
+const removeEditing = async (): Promise<void> => {
+    const current = props.promotions.find((p) => p.id === editingId.value);
+    if (!current) {
+        return;
+    }
+    sheetOpen.value = false;
+    await afterSheetClose();
+    await remove(current);
 };
 </script>
 
 <template>
     <Head title="Promociones" />
     <AppLayout :breadcrumbs="breadcrumbs">
-        <!-- Main Content -->
-        <main class="min-h-screen bg-gray-50 p-6 dark:bg-gray-900">
-            <div class="mx-auto max-w-7xl">
-                <!-- Header -->
-                <div class="mb-6 flex items-center justify-between">
-                    <div>
-                        <h1
-                            class="text-2xl font-bold text-gray-900 dark:text-white"
-                        >
-                            Gestión de Promociones
-                        </h1>
-                    </div>
-                </div>
-
-                <!-- KPIs Cards -->
-                <div
-                    class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        <div class="space-y-5">
+            <RoutePlate
+                as="h1"
+                title="Promociones"
+                :subtitle="
+                    combos.length === 0
+                        ? 'Junta productos en un combo con un precio especial.'
+                        : `${activeCount} activas de ${combos.length}.`
+                "
+            >
+                <Button
+                    v-if="can('create promotions')"
+                    type="button"
+                    :class="touchButton"
+                    @click="openCreate"
                 >
-                    <!-- Total Promociones -->
-                    <div
-                        class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:shadow-md dark:border-gray-700 dark:bg-gray-800"
-                    >
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <p
-                                    class="text-sm font-medium text-gray-600 dark:text-gray-400"
-                                >
-                                    Total Promociones
-                                </p>
-                                <h3
-                                    class="mt-1 text-3xl font-bold text-gray-900 dark:text-white"
-                                >
-                                    {{ totalPromociones }}
-                                </h3>
-                            </div>
-                            <div
-                                class="flex h-12 w-12 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-900/30"
-                            >
-                                <svg
-                                    class="h-6 w-6 text-blue-600 dark:text-blue-400"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"
-                                    />
-                                </svg>
-                            </div>
-                        </div>
-                    </div>
+                    <Plus aria-hidden="true" class="size-5" />
+                    Nueva promoción
+                </Button>
+            </RoutePlate>
 
-                    <!-- Promociones Activas -->
-                    <div
-                        class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:shadow-md dark:border-gray-700 dark:bg-gray-800"
-                    >
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <p
-                                    class="text-sm font-medium text-gray-600 dark:text-gray-400"
-                                >
-                                    Promociones Activas
-                                </p>
-                                <h3
-                                    class="mt-1 text-3xl font-bold text-emerald-600 dark:text-emerald-400"
-                                >
-                                    {{ promocionesActivas }}
-                                </h3>
-                            </div>
-                            <div
-                                class="flex h-12 w-12 items-center justify-center rounded-lg bg-emerald-50 dark:bg-emerald-900/30"
-                            >
-                                <svg
-                                    class="h-6 w-6 text-emerald-600 dark:text-emerald-400"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                                    />
-                                </svg>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Productos en Promo -->
-                    <div
-                        class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:shadow-md dark:border-gray-700 dark:bg-gray-800"
-                    >
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <p
-                                    class="text-sm font-medium text-gray-600 dark:text-gray-400"
-                                >
-                                    Productos en Promo
-                                </p>
-                                <h3
-                                    class="mt-1 text-3xl font-bold text-purple-600 dark:text-purple-400"
-                                >
-                                    {{ totalProductosEnPromo }}
-                                </h3>
-                            </div>
-                            <div
-                                class="flex h-12 w-12 items-center justify-center rounded-lg bg-purple-50 dark:bg-purple-900/30"
-                            >
-                                <svg
-                                    class="h-6 w-6 text-purple-600 dark:text-purple-400"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"
-                                    />
-                                </svg>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Valor Total -->
-                    <div
-                        class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:shadow-md dark:border-gray-700 dark:bg-gray-800"
-                    >
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <p
-                                    class="text-sm font-medium text-gray-600 dark:text-gray-400"
-                                >
-                                    Valor Total
-                                </p>
-                                <h3
-                                    class="mt-1 text-3xl font-bold text-orange-600 dark:text-orange-400"
-                                >
-                                    S/ {{ valorTotalPromos.toFixed(2) }}
-                                </h3>
-                            </div>
-                            <div
-                                class="flex h-12 w-12 items-center justify-center rounded-lg bg-orange-50 dark:bg-orange-900/30"
-                            >
-                                <svg
-                                    class="h-6 w-6 text-orange-600 dark:text-orange-400"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                                    />
-                                </svg>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Tabla de Promociones Existentes -->
-                <section
-                    class="mb-6 rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800"
-                >
-                    <div
-                        class="border-b border-gray-200 p-6 dark:border-gray-700"
-                    >
-                        <div class="flex items-center justify-between">
-                            <div class="flex items-center gap-3">
-                                <div
-                                    class="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-900/30"
-                                >
-                                    <svg
-                                        class="h-5 w-5 text-blue-600 dark:text-blue-400"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        viewBox="0 0 24 24"
-                                    >
-                                        <path
-                                            stroke-linecap="round"
-                                            stroke-linejoin="round"
-                                            stroke-width="2"
-                                            d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"
-                                        />
-                                    </svg>
-                                </div>
-                                <div>
-                                    <h2
-                                        class="text-lg font-bold text-gray-900 dark:text-white"
-                                    >
-                                        Promociones Registradas
-                                    </h2>
-                                    <p
-                                        class="text-sm text-gray-500 dark:text-gray-400"
-                                    >
-                                        {{ totalPromociones }} promociones en
-                                        total
-                                    </p>
-                                </div>
-                            </div>
-                            <div
-                                class="flex items-center gap-2 rounded-full bg-blue-50 px-4 py-2 dark:bg-blue-900/30"
-                            >
-                                <span
-                                    class="text-sm font-semibold text-blue-700 dark:text-blue-400"
-                                    >{{ totalPromociones }}</span
-                                >
-                                <span
-                                    class="text-sm text-blue-600 dark:text-blue-400"
-                                    >promociones</span
-                                >
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="overflow-x-auto">
-                        <table class="w-full text-sm">
-                            <thead class="bg-gray-50 dark:bg-gray-900/50">
-                                <tr>
-                                    <th
-                                        class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                    >
-                                        Imagen
-                                    </th>
-                                    <th
-                                        class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                    >
-                                        ID Producto
-                                    </th>
-                                    <th
-                                        class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                    >
-                                        Nombre Promoción
-                                    </th>
-                                    <th
-                                        class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                    >
-                                        Precio
-                                    </th>
-                                    <th
-                                        class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                    >
-                                        Estado
-                                    </th>
-                                    <th
-                                        class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                    >
-                                        Acciones
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr v-if="promotion.length === 0">
-                                    <td
-                                        colspan="6"
-                                        class="px-4 py-12 text-center"
-                                    >
-                                        <div
-                                            class="flex flex-col items-center gap-3"
-                                        >
-                                            <svg
-                                                class="h-12 w-12 text-gray-300 dark:text-gray-600"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                viewBox="0 0 24 24"
-                                            >
-                                                <path
-                                                    stroke-linecap="round"
-                                                    stroke-linejoin="round"
-                                                    stroke-width="2"
-                                                    d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"
-                                                />
-                                            </svg>
-                                            <p
-                                                class="text-gray-500 dark:text-gray-400"
-                                            >
-                                                No hay promociones registradas
-                                            </p>
-                                        </div>
-                                    </td>
-                                </tr>
-                                <tr
-                                    v-for="prom in promotion"
-                                    :key="prom.id"
-                                    class="border-t border-gray-100 transition-colors hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-700/50"
-                                >
-                                    <td class="px-4 py-3">
-                                        <img
-                                            v-if="prom.image"
-                                            :src="prom.image"
-                                            :alt="prom.name_promotion"
-                                            class="h-12 w-12 rounded-lg border border-gray-200 object-cover dark:border-gray-700"
-                                        />
-                                        <div
-                                            v-else
-                                            class="flex h-12 w-12 items-center justify-center rounded-lg bg-orange-50 text-lg text-orange-600 dark:bg-orange-900/30 dark:text-orange-400"
-                                        >
-                                            🏷️
-                                        </div>
-                                    </td>
-                                    <td class="px-4 py-3">
-                                        <span
-                                            class="rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-700 dark:bg-gray-700 dark:text-gray-300"
-                                            >#{{ prom.id_products }}</span
-                                        >
-                                    </td>
-                                    <td class="px-4 py-3">
-                                        <div class="flex items-center gap-3">
-                                            <div
-                                                class="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-900/50"
-                                            >
-                                                <span
-                                                    class="text-sm font-bold text-blue-700 dark:text-blue-400"
-                                                    >{{
-                                                        prom.name_promotion
-                                                            .charAt(0)
-                                                            .toUpperCase()
-                                                    }}</span
-                                                >
-                                            </div>
-                                            <p
-                                                class="font-semibold text-gray-900 dark:text-white"
-                                            >
-                                                {{ prom.name_promotion }}
-                                            </p>
-                                        </div>
-                                    </td>
-                                    <td class="px-4 py-3">
-                                        <span
-                                            class="font-medium text-emerald-600 dark:text-emerald-400"
-                                            >S/ {{ prom.price }}</span
-                                        >
-                                    </td>
-                                    <td class="px-4 py-3">
-                                        <span
-                                            class="inline-flex rounded-full px-3 py-1 text-xs font-medium"
-                                            :class="
-                                                prom.state === 'active'
-                                                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-400'
-                                                    : 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-400'
-                                            "
-                                        >
-                                            {{
-                                                prom.state === 'active'
-                                                    ? 'Activo'
-                                                    : 'Inactivo'
-                                            }}
-                                        </span>
-                                    </td>
-                                    <td class="px-4 py-3">
-                                        <div class="flex items-center gap-2">
-                                            <button
-                                                type="button"
-                                                :disabled="
-                                                    form.processing ||
-                                                    deleteForm.processing
-                                                "
-                                                @click="startEdit(prom)"
-                                                class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-all hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
-                                            >
-                                                Editar
-                                            </button>
-                                            <button
-                                                type="button"
-                                                :disabled="
-                                                    form.processing ||
-                                                    deleteForm.processing
-                                                "
-                                                @click="remove(prom)"
-                                                class="rounded-lg bg-red-50 px-3 py-1.5 text-xs font-medium text-red-600 transition-all hover:bg-red-100 disabled:opacity-50 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50"
-                                            >
-                                                Eliminar
-                                            </button>
-                                        </div>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </section>
-
-                <!-- Grid de 2 columnas para Productos y Creación de Combos -->
-                <div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
-                    <!-- Tarjeta: Listado de Productos -->
-                    <section
-                        class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm dark:border-gray-700 dark:bg-gray-800"
-                    >
-                        <div class="mb-5 flex items-center gap-3">
-                            <div
-                                class="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-900/30"
-                            >
-                                <svg
-                                    class="h-5 w-5 text-blue-600 dark:text-blue-400"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"
-                                    />
-                                </svg>
-                            </div>
-                            <h2
-                                class="text-lg font-bold text-gray-900 dark:text-white"
-                            >
-                                Listado de Productos
-                            </h2>
-                        </div>
-
-                        <input
-                            v-model="productSearch"
-                            type="search"
-                            aria-label="Buscar producto"
-                            placeholder="Buscar por nombre o código…"
-                            class="mb-4 w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-                        />
-
-                        <div
-                            class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700"
-                        >
-                            <table class="w-full text-sm">
-                                <thead class="bg-gray-50 dark:bg-gray-900/50">
-                                    <tr>
-                                        <th
-                                            class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                        >
-                                            ID
-                                        </th>
-                                        <th
-                                            class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                        >
-                                            Producto
-                                        </th>
-                                        <th
-                                            class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                        >
-                                            P/U
-                                        </th>
-                                        <th
-                                            class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                        >
-                                            Dto. %
-                                        </th>
-                                        <th
-                                            class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                        >
-                                            Acción
-                                        </th>
-                                    </tr>
-                                </thead>
-                                <tbody
-                                    class="divide-y divide-gray-200 dark:divide-gray-700"
-                                >
-                                    <tr v-if="product.length === 0">
-                                        <td
-                                            colspan="5"
-                                            class="px-4 py-8 text-center text-gray-500 dark:text-gray-400"
-                                        >
-                                            {{
-                                                productSearch
-                                                    ? 'Ningún producto coincide con la búsqueda'
-                                                    : 'No hay productos registrados'
-                                            }}
-                                        </td>
-                                    </tr>
-                                    <tr
-                                        v-for="prod in product"
-                                        :key="prod.id"
-                                        class="hover:bg-gray-50 dark:hover:bg-gray-700/50"
-                                    >
-                                        <td class="px-4 py-3">
-                                            <span
-                                                class="rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-700 dark:bg-gray-700 dark:text-gray-300"
-                                                >#{{ prod.id }}</span
-                                            >
-                                        </td>
-                                        <td
-                                            class="px-4 py-3 font-medium text-gray-900 dark:text-white"
-                                        >
-                                            {{ prod.name }}
-                                        </td>
-                                        <td
-                                            class="px-4 py-3 text-gray-700 dark:text-gray-400"
-                                        >
-                                            S/ {{ prod.unit_price }}
-                                        </td>
-                                        <td class="px-4 py-3">
-                                            <span
-                                                class="font-medium text-orange-600 dark:text-orange-400"
-                                                >{{
-                                                    prod.promotion_discount
-                                                }}%</span
-                                            >
-                                        </td>
-                                        <td class="px-4 py-3">
-                                            <button
-                                                type="button"
-                                                @click.stop="addProduct(prod)"
-                                                :disabled="
-                                                    selectedIds.has(prod.id)
-                                                "
-                                                class="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white shadow-lg shadow-blue-600/30 transition-all hover:scale-105 hover:bg-blue-700 hover:shadow-blue-600/50 disabled:bg-gray-300 disabled:text-gray-500 disabled:shadow-none disabled:hover:scale-100 dark:bg-blue-500 dark:shadow-blue-500/30 dark:hover:bg-blue-600 dark:hover:shadow-blue-500/50 dark:disabled:bg-gray-600 dark:disabled:text-gray-400"
-                                            >
-                                                Agregar
-                                            </button>
-                                        </td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-                        <InputError :message="deleteError" class="mt-4" />
-                    </section>
-
-                    <!-- Tarjeta: Creación de Combos -->
-                    <section
-                        class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm dark:border-gray-700 dark:bg-gray-800"
-                    >
-                        <div class="mb-5 flex items-center gap-3">
-                            <div
-                                class="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-900/30"
-                            >
-                                <svg
-                                    class="h-5 w-5 text-blue-600 dark:text-blue-400"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M12 6v6m0 0v6m0-6h6m-6 0H6"
-                                    />
-                                </svg>
-                            </div>
-                            <h2
-                                class="text-lg font-bold text-gray-900 dark:text-white"
-                            >
-                                {{
-                                    isEditing
-                                        ? 'Editar Combo'
-                                        : 'Crear Nuevo Combo'
-                                }}
-                            </h2>
-                        </div>
-
-                        <!-- Tabla de Productos Seleccionados -->
-                        <div
-                            class="mb-6 max-h-64 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-700"
-                        >
-                            <table class="w-full text-sm">
-                                <thead
-                                    class="sticky top-0 bg-gray-50 dark:bg-gray-900/50"
-                                >
-                                    <tr>
-                                        <th
-                                            class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                        >
-                                            ID
-                                        </th>
-                                        <th
-                                            class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                        >
-                                            Producto
-                                        </th>
-                                        <th
-                                            class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                        >
-                                            P/U
-                                        </th>
-                                        <th
-                                            class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                        >
-                                            Dto.
-                                        </th>
-                                        <th
-                                            class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                        >
-                                            P. Dto.
-                                        </th>
-                                        <th
-                                            class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                        >
-                                            Acción
-                                        </th>
-                                    </tr>
-                                </thead>
-                                <tbody
-                                    class="divide-y divide-gray-200 dark:divide-gray-700"
-                                >
-                                    <tr v-if="AddProduct.length === 0">
-                                        <td
-                                            colspan="6"
-                                            class="px-4 py-8 text-center text-gray-500 dark:text-gray-400"
-                                        >
-                                            No hay productos en el combo
-                                        </td>
-                                    </tr>
-                                    <tr
-                                        v-for="(item, index) in AddProduct"
-                                        :key="index"
-                                        class="hover:bg-gray-50 dark:hover:bg-gray-700/50"
-                                    >
-                                        <td class="px-4 py-3">
-                                            <span
-                                                class="rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-700 dark:bg-gray-700 dark:text-gray-300"
-                                                >#{{ item.id }}</span
-                                            >
-                                        </td>
-                                        <td
-                                            class="px-4 py-3 font-medium text-gray-900 dark:text-white"
-                                        >
-                                            {{ item.name }}
-                                        </td>
-                                        <td
-                                            class="px-4 py-3 text-gray-700 dark:text-gray-400"
-                                        >
-                                            S/ {{ item.unit_price }}
-                                        </td>
-                                        <td class="px-4 py-3">
-                                            <span
-                                                class="font-medium text-orange-600 dark:text-orange-400"
-                                                >{{
-                                                    item.promotion_discount
-                                                }}%</span
-                                            >
-                                        </td>
-                                        <td class="px-4 py-3">
-                                            <span
-                                                class="font-medium text-emerald-600 dark:text-emerald-400"
-                                                >S/
-                                                {{ item.price_discount }}</span
-                                            >
-                                        </td>
-                                        <td class="px-4 py-3">
-                                            <button
-                                                type="button"
-                                                @click.stop="
-                                                    removeProduct(index)
-                                                "
-                                                class="rounded-lg bg-red-50 px-3 py-1.5 text-xs font-medium text-red-600 transition-all hover:bg-red-100 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50"
-                                            >
-                                                Eliminar
-                                            </button>
-                                        </td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <!-- Formulario -->
-                        <div class="space-y-4">
-                            <div>
-                                <Label
-                                    for="name_promotion"
-                                    class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                                >
-                                    Nombre de la Promoción
-                                </Label>
-                                <input
-                                    id="name_promotion"
-                                    v-model="form.name_promotion"
-                                    type="text"
-                                    placeholder="Ej: Promo Verano, 2x1..."
-                                    class="mt-1 w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                />
-                                <InputError
-                                    :message="form.errors.name_promotion"
-                                />
-                            </div>
-
-                            <div class="grid grid-cols-2 gap-4">
-                                <div>
-                                    <Label
-                                        for="total"
-                                        class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                                        >Total del Combo</Label
-                                    >
-                                    <input
-                                        id="total"
-                                        :value="'S/ ' + total.toFixed(2)"
-                                        disabled
-                                        type="text"
-                                        class="mt-1 w-full rounded-lg border border-gray-300 bg-gray-50 px-4 py-2.5 text-sm font-semibold text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-                                    />
-                                </div>
-
-                                <div v-if="props.branches.length > 1">
-                                    <Label
-                                        for="promotion_branch"
-                                        class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                                        >Sucursal</Label
-                                    >
-                                    <select
-                                        id="promotion_branch"
-                                        v-model="branchId"
-                                        :disabled="isEditing"
-                                        class="mt-1 w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-                                    >
-                                        <option
-                                            v-for="branch in props.branches"
-                                            :key="branch.id"
-                                            :value="branch.id"
-                                        >
-                                            {{ branch.name }}
-                                        </option>
-                                    </select>
-                                </div>
-
-                                <div>
-                                    <Label
-                                        for="state"
-                                        class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                                        >Estado</Label
-                                    >
-                                    <select
-                                        id="state"
-                                        v-model="form.state"
-                                        class="mt-1 w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                    >
-                                        <option value="" disabled selected>
-                                            Seleccione estado
-                                        </option>
-                                        <option value="active">Activo</option>
-                                        <option value="inactive">
-                                            Inactivo
-                                        </option>
-                                    </select>
-                                    <InputError :message="form.errors.state" />
-                                </div>
-                            </div>
-
-                            <!-- Imagen del Combo -->
-                            <div>
-                                <Label
-                                    for="promo_image"
-                                    class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                                >
-                                    Imagen del combo (opcional)
-                                </Label>
-                                <div class="mt-1 flex items-center gap-4">
-                                    <div class="flex-shrink-0">
-                                        <img
-                                            v-if="imagePreviewUrl"
-                                            :src="imagePreviewUrl"
-                                            alt="Vista previa"
-                                            class="h-16 w-16 rounded-xl border border-gray-200 object-cover dark:border-gray-700"
-                                        />
-                                        <div
-                                            v-else
-                                            class="flex h-16 w-16 items-center justify-center rounded-xl border border-dashed border-orange-200 bg-orange-50 text-2xl text-orange-600 dark:border-orange-700 dark:bg-orange-900/30 dark:text-orange-400"
-                                        >
-                                            🏷️
-                                        </div>
-                                    </div>
-                                    <input
-                                        id="promo_image"
-                                        type="file"
-                                        accept="image/*"
-                                        class="flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-blue-700 hover:file:bg-blue-100 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-gray-300 dark:file:bg-blue-900/30 dark:file:text-blue-400 dark:hover:file:bg-blue-900/50"
-                                        @change="onImageChange"
-                                    />
-                                </div>
-                                <p
-                                    class="mt-1 text-xs text-gray-500 dark:text-gray-400"
-                                >
-                                    JPG, PNG, WEBP · máx. 2 MB.
-                                    {{
-                                        isEditing
-                                            ? 'Deja vacío para conservar la imagen actual.'
-                                            : ''
-                                    }}
-                                </p>
-                            </div>
-
-                            <div class="flex items-center gap-3 pt-2">
-                                <button
-                                    @click="crearPromotion"
-                                    :disabled="form.processing"
-                                    class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 transition-all hover:scale-105 hover:bg-blue-700 hover:shadow-blue-600/50 focus:ring-2 focus:ring-blue-500/50 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100 dark:bg-blue-500 dark:shadow-blue-500/30 dark:hover:bg-blue-600 dark:hover:shadow-blue-500/50"
-                                >
-                                    {{
-                                        isEditing
-                                            ? 'Actualizar Promoción'
-                                            : 'Crear Promoción'
-                                    }}
-                                </button>
-                                <button
-                                    v-if="isEditing"
-                                    type="button"
-                                    :disabled="
-                                        form.processing || deleteForm.processing
-                                    "
-                                    @click="resetData"
-                                    class="rounded-lg border border-gray-300 bg-white px-6 py-2.5 text-sm font-medium text-gray-700 transition-all hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
-                                >
-                                    Cancelar
-                                </button>
-                            </div>
-                        </div>
-                    </section>
-                </div>
+            <div v-if="combos.length > 0" class="max-w-xl">
+                <SearchField
+                    v-model="listSearch"
+                    label="Buscar promoción o producto"
+                />
             </div>
-        </main>
+
+            <section
+                aria-label="Lista de promociones"
+                class="overflow-hidden rounded-lg border bg-card"
+            >
+                <EmptyBlock
+                    v-if="combos.length === 0"
+                    :icon="Tags"
+                    title="Aún no hay promociones"
+                    text="Arma un combo (por ejemplo, gaseosa + galleta) y véndelo a un precio especial."
+                >
+                    <Button
+                        v-if="can('create promotions')"
+                        type="button"
+                        :class="touchButton"
+                        @click="openCreate"
+                    >
+                        <Plus aria-hidden="true" /> Crear la primera
+                    </Button>
+                </EmptyBlock>
+                <EmptyBlock
+                    v-else-if="visibleCombos.length === 0"
+                    :icon="SearchX"
+                    title="Nada coincide"
+                    text="Prueba con otra palabra."
+                />
+
+                <template v-else>
+                    <table class="hidden w-full text-sm md:table">
+                        <thead
+                            class="border-b bg-muted/60 text-left text-xs font-semibold text-muted-foreground"
+                        >
+                            <tr>
+                                <th scope="col" class="px-4 py-3">Promoción</th>
+                                <th scope="col" class="px-4 py-3">Productos</th>
+                                <th
+                                    v-if="props.branches.length > 1"
+                                    scope="col"
+                                    class="px-4 py-3"
+                                >
+                                    Sucursal
+                                </th>
+                                <th scope="col" class="px-4 py-3 text-right">
+                                    Precio
+                                </th>
+                                <th scope="col" class="px-4 py-3">Estado</th>
+                                <th scope="col" class="px-4 py-3">
+                                    <span class="sr-only">Acciones</span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y">
+                            <tr
+                                v-for="combo in visibleCombos"
+                                :key="combo.key"
+                                class="transition-colors hover:bg-accent/50"
+                            >
+                                <td class="px-4 py-2.5">
+                                    <div class="flex items-center gap-3">
+                                        <ImageThumb
+                                            :src="combo.first.image"
+                                            :alt="combo.first.name_promotion"
+                                            size="sm"
+                                        />
+                                        <span
+                                            class="font-semibold text-foreground"
+                                        >
+                                            {{ combo.first.name_promotion }}
+                                        </span>
+                                    </div>
+                                </td>
+                                <td
+                                    class="max-w-md px-4 py-2.5 text-muted-foreground"
+                                >
+                                    <p class="line-clamp-2">
+                                        {{
+                                            combo.rows
+                                                .map(
+                                                    (r) =>
+                                                        r.product?.name ??
+                                                        `Producto ${r.id_products}`,
+                                                )
+                                                .join(' + ')
+                                        }}
+                                    </p>
+                                </td>
+                                <td
+                                    v-if="props.branches.length > 1"
+                                    class="px-4 py-2.5"
+                                >
+                                    <BranchChip
+                                        v-if="combo.first.branch"
+                                        :name="combo.first.branch.name"
+                                        :ink="inkOf(combo.first.branch_id)"
+                                    />
+                                </td>
+                                <td
+                                    class="px-4 py-2.5 text-right font-semibold whitespace-nowrap tabular-nums"
+                                >
+                                    {{ formatMoney(combo.first.price) }}
+                                </td>
+                                <td class="px-4 py-2.5">
+                                    <StateBadge
+                                        :tone="
+                                            combo.first.state === 'active'
+                                                ? 'ok'
+                                                : 'muted'
+                                        "
+                                        :label="
+                                            combo.first.state === 'active'
+                                                ? 'Activa'
+                                                : 'Pausada'
+                                        "
+                                    />
+                                </td>
+                                <td class="px-4 py-2">
+                                    <div class="flex justify-end gap-1">
+                                        <Button
+                                            v-if="can('edit promotions')"
+                                            type="button"
+                                            variant="outline"
+                                            class="h-11"
+                                            @click="startEdit(combo.first)"
+                                        >
+                                            <Pencil aria-hidden="true" />
+                                            Editar
+                                        </Button>
+                                        <Button
+                                            v-if="can('delete promotions')"
+                                            type="button"
+                                            variant="ghost"
+                                            class="size-11 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                            :aria-label="`Eliminar ${combo.first.name_promotion}`"
+                                            :title="`Eliminar ${combo.first.name_promotion}`"
+                                            @click="remove(combo.first)"
+                                        >
+                                            <Trash2 aria-hidden="true" />
+                                        </Button>
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <ul class="divide-y md:hidden">
+                        <li v-for="combo in visibleCombos" :key="combo.key">
+                            <component
+                                :is="can('edit promotions') ? 'button' : 'div'"
+                                :type="
+                                    can('edit promotions')
+                                        ? 'button'
+                                        : undefined
+                                "
+                                class="flex w-full items-center gap-3 px-4 py-3 text-left"
+                                :class="
+                                    can('edit promotions')
+                                        ? 'active:bg-accent'
+                                        : ''
+                                "
+                                @click="
+                                    can('edit promotions') &&
+                                    startEdit(combo.first)
+                                "
+                            >
+                                <ImageThumb
+                                    :src="combo.first.image"
+                                    :alt="combo.first.name_promotion"
+                                />
+                                <span class="min-w-0 flex-1">
+                                    <span
+                                        class="block truncate font-semibold"
+                                        >{{ combo.first.name_promotion }}</span
+                                    >
+                                    <span
+                                        class="block truncate text-sm text-muted-foreground"
+                                        >{{ combo.rows.length }} productos</span
+                                    >
+                                    <StateBadge
+                                        v-if="combo.first.state !== 'active'"
+                                        class="mt-1"
+                                        label="Pausada"
+                                    />
+                                </span>
+                                <span
+                                    class="shrink-0 text-base font-bold tabular-nums"
+                                    >{{ formatMoney(combo.first.price) }}</span
+                                >
+                            </component>
+                        </li>
+                    </ul>
+                </template>
+            </section>
+        </div>
+
+        <FormSheet
+            v-model:open="sheetOpen"
+            wide
+            :title="isEditing ? 'Editar promoción' : 'Nueva promoción'"
+            description="Busca los productos, agrégalos al combo y ponle nombre."
+        >
+            <form
+                id="promotion-form"
+                class="space-y-7"
+                novalidate
+                @submit.prevent="crearPromotion"
+            >
+                <!-- 1. Productos -->
+                <fieldset class="space-y-3">
+                    <legend class="plate-title mb-1 text-lg">
+                        Productos del combo
+                    </legend>
+                    <SearchField
+                        v-model="productSearch"
+                        label="Buscar producto por nombre o código"
+                        :loading="searching"
+                    />
+                    <ul
+                        class="max-h-64 divide-y overflow-y-auto rounded-md border"
+                        aria-label="Resultados de la búsqueda"
+                        :aria-busy="searching"
+                    >
+                        <template v-if="searching && product.length === 0">
+                            <li
+                                v-for="n in 3"
+                                :key="`s${n}`"
+                                aria-hidden="true"
+                                class="flex items-center justify-between gap-3 px-3 py-3"
+                            >
+                                <span
+                                    class="h-4 w-1/2 animate-pulse rounded bg-muted"
+                                />
+                                <span
+                                    class="h-8 w-20 animate-pulse rounded bg-muted"
+                                />
+                            </li>
+                        </template>
+                        <li
+                            v-else-if="product.length === 0"
+                            class="px-3 py-4 text-sm text-muted-foreground"
+                        >
+                            {{
+                                productSearch
+                                    ? 'Ningún producto coincide. Prueba con otra palabra.'
+                                    : 'No hay productos en esta sucursal.'
+                            }}
+                        </li>
+                        <li
+                            v-for="prod in product"
+                            :key="prod.id"
+                            class="flex items-center gap-3 px-3 py-2"
+                        >
+                            <span class="min-w-0 flex-1">
+                                <span
+                                    class="block truncate text-sm font-medium"
+                                    >{{ prod.name }}</span
+                                >
+                                <span
+                                    class="block text-xs text-muted-foreground tabular-nums"
+                                    >{{ prod.code }} ·
+                                    {{ formatMoney(prod.unit_price) }}
+                                    <template
+                                        v-if="
+                                            Number(prod.promotion_discount) > 0
+                                        "
+                                    >
+                                        · −{{
+                                            prod.promotion_discount
+                                        }}
+                                        %</template
+                                    ></span
+                                >
+                            </span>
+                            <Button
+                                type="button"
+                                :variant="
+                                    selectedIds.has(prod.id)
+                                        ? 'secondary'
+                                        : 'outline'
+                                "
+                                class="h-11 shrink-0"
+                                :disabled="selectedIds.has(prod.id)"
+                                @click="addProduct(prod)"
+                            >
+                                <template v-if="selectedIds.has(prod.id)"
+                                    >En el combo</template
+                                >
+                                <template v-else>
+                                    <Plus aria-hidden="true" /> Agregar
+                                </template>
+                            </Button>
+                        </li>
+                    </ul>
+
+                    <div class="rounded-md border">
+                        <p
+                            class="border-b bg-muted/60 px-3 py-2 text-xs font-semibold text-muted-foreground"
+                        >
+                            En el combo ({{ AddProduct.length }})
+                        </p>
+                        <p
+                            v-if="AddProduct.length === 0"
+                            class="px-3 py-4 text-sm text-muted-foreground"
+                        >
+                            Todavía no agregas productos.
+                        </p>
+                        <ul v-else class="divide-y">
+                            <li
+                                v-for="(item, index) in AddProduct"
+                                :key="item.id"
+                                class="flex items-center gap-3 px-3 py-1.5"
+                            >
+                                <span
+                                    class="min-w-0 flex-1 truncate text-sm font-medium"
+                                    >{{ item.name }}</span
+                                >
+                                <span class="text-right text-sm tabular-nums">
+                                    {{
+                                        formatMoney(
+                                            item.unit_price -
+                                                item.price_discount,
+                                        )
+                                    }}
+                                    <span
+                                        v-if="item.promotion_discount > 0"
+                                        class="block text-xs text-muted-foreground"
+                                        ><s>{{
+                                            formatMoney(item.unit_price)
+                                        }}</s></span
+                                    >
+                                </span>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    class="size-11 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                    :aria-label="`Quitar ${item.name} del combo`"
+                                    @click="removeProduct(index)"
+                                >
+                                    <X aria-hidden="true" />
+                                </Button>
+                            </li>
+                        </ul>
+                        <div
+                            class="flex items-end justify-between gap-3 border-t px-3 py-3"
+                        >
+                            <span class="text-sm text-muted-foreground">
+                                Precio del combo
+                                <span
+                                    v-if="listPrice > total"
+                                    class="block text-xs"
+                                    >Suelto: {{ formatMoney(listPrice) }}</span
+                                >
+                            </span>
+                            <span class="figure-poster text-3xl">{{
+                                formatMoney(total)
+                            }}</span>
+                        </div>
+                    </div>
+                    <InputError :message="errors.item ?? errors.price" />
+                </fieldset>
+
+                <!-- 2. Datos -->
+                <fieldset class="grid gap-4 sm:grid-cols-2">
+                    <legend class="plate-title mb-3 text-lg">Datos</legend>
+                    <FieldBlock
+                        label="Nombre de la promoción"
+                        for="name_promotion"
+                        :error="form.errors.name_promotion"
+                        class="sm:col-span-2"
+                    >
+                        <input
+                            id="name_promotion"
+                            v-model="form.name_promotion"
+                            type="text"
+                            maxlength="255"
+                            placeholder="Ej.: Combo lonchera"
+                            :aria-invalid="
+                                !!form.errors.name_promotion || undefined
+                            "
+                            :class="fieldClass"
+                        />
+                    </FieldBlock>
+                    <FieldBlock
+                        v-if="props.branches.length > 1"
+                        label="Sucursal"
+                        for="promotion_branch"
+                        :hint="
+                            isEditing
+                                ? 'La sucursal no se cambia al editar.'
+                                : ''
+                        "
+                        :error="errors.branch_id"
+                    >
+                        <select
+                            id="promotion_branch"
+                            v-model="branchId"
+                            :disabled="isEditing"
+                            :class="fieldClass"
+                        >
+                            <option
+                                v-for="branch in props.branches"
+                                :key="branch.id"
+                                :value="branch.id"
+                            >
+                                {{ branch.name }}
+                            </option>
+                        </select>
+                    </FieldBlock>
+                    <div class="grid content-start gap-1.5">
+                        <span id="promo-state-label" :class="labelClass"
+                            >Estado</span
+                        >
+                        <div
+                            role="radiogroup"
+                            aria-labelledby="promo-state-label"
+                            class="grid grid-cols-2 gap-1 rounded-md bg-muted p-1"
+                        >
+                            <label
+                                v-for="option in [
+                                    { value: 'active', label: 'Activa' },
+                                    { value: 'inactive', label: 'Pausada' },
+                                ]"
+                                :key="option.value"
+                                class="flex h-11 cursor-pointer items-center justify-center rounded text-sm font-semibold transition-colors has-[:checked]:bg-card has-[:checked]:shadow-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring"
+                            >
+                                <input
+                                    v-model="form.state"
+                                    type="radio"
+                                    name="promo-state"
+                                    :value="option.value"
+                                    class="sr-only"
+                                />
+                                {{ option.label }}
+                            </label>
+                        </div>
+                        <InputError :message="form.errors.state" />
+                    </div>
+                    <FieldBlock
+                        label="Imagen del combo"
+                        for="promo_image"
+                        optional
+                        :error="errors.image"
+                        class="sm:col-span-2"
+                    >
+                        <ImageField
+                            id="promo_image"
+                            v-model="imageFile"
+                            :current="currentImage"
+                            :editing="isEditing"
+                        />
+                    </FieldBlock>
+                </fieldset>
+            </form>
+
+            <template #footer>
+                <Button
+                    v-if="isEditing && can('delete promotions')"
+                    type="button"
+                    variant="ghost"
+                    class="mr-auto h-11 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    :disabled="sending"
+                    @click="removeEditing"
+                >
+                    <Trash2 aria-hidden="true" /> Eliminar
+                </Button>
+                <Button
+                    type="button"
+                    variant="outline"
+                    :class="touchButton"
+                    @click="sheetOpen = false"
+                >
+                    Cancelar
+                </Button>
+                <Button
+                    type="submit"
+                    form="promotion-form"
+                    :class="touchButton"
+                    :disabled="sending"
+                >
+                    <span
+                        v-if="sending"
+                        aria-hidden="true"
+                        class="size-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+                    />
+                    {{ isEditing ? 'Guardar cambios' : 'Crear promoción' }}
+                </Button>
+            </template>
+        </FormSheet>
     </AppLayout>
 </template>

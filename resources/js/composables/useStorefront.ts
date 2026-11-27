@@ -1,3 +1,4 @@
+import { usePage } from '@inertiajs/vue3';
 import { computed, onMounted, ref, watch } from 'vue';
 
 // ────────────────── Types ──────────────────
@@ -12,6 +13,15 @@ export type Branch = {
 };
 
 /** Tarifa de delivery vigente (config/storefront.php), enviada por /api/storefront/branches. */
+/** Pago en línea del minimarket (GET /api/storefront/branches → meta.payments). */
+export type OnlinePayments = {
+    online: boolean;
+    public_key: string | null;
+    test_mode: boolean;
+    simulated: boolean;
+    checkout_js: string;
+};
+
 export type DeliveryConfig = {
     base_fee: number;
     fee_per_km: number;
@@ -104,6 +114,7 @@ const buildUrl = (
 
 // ────────────────── Composable ──────────────────
 export function useStorefront() {
+    const page = usePage();
     const branches = ref<Branch[]>([]);
     const categories = ref<Category[]>([]);
     const products = ref<Product[]>([]);
@@ -124,12 +135,25 @@ export function useStorefront() {
     const loadingBranches = ref(false);
     const loadingCatalog = ref(false);
     const loadingPromotions = ref(false);
+    const loadingOffers = ref(false);
+    /** Falló la carga del catálogo (red o servidor): la portada ofrece reintentar. */
+    const catalogError = ref(false);
     const checkoutLoading = ref(false);
     const checkoutMessage = ref('');
     const checkoutError = ref('');
 
     const cart = ref<Record<number, CartEntry>>({});
-    const paymentMethod = ref<'cash' | 'card' | 'yape' | 'plin'>('cash');
+    // 'online' = pagar ahora con tarjeta o Yape a través de Culqi (docs/14).
+    const paymentMethod = ref<'cash' | 'card' | 'yape' | 'plin' | 'online'>(
+        'cash',
+    );
+    const onlinePayments = ref<OnlinePayments>({
+        online: false,
+        public_key: null,
+        test_mode: false,
+        simulated: false,
+        checkout_js: '',
+    });
     const voucher = ref<'ticket' | 'invoice'>('ticket');
     const document = ref('');
 
@@ -275,10 +299,14 @@ export function useStorefront() {
             const res = await fetch('/api/storefront/branches', {
                 headers: { Accept: 'application/json' },
             });
-            const payload = await res.json();
+            const payload = res.ok ? await res.json() : {};
             branches.value = payload.data ?? [];
             if (payload.meta?.delivery)
                 deliveryConfig.value = payload.meta.delivery;
+            if (payload.meta?.payments)
+                onlinePayments.value = payload.meta.payments;
+        } catch {
+            branches.value = [];
         } finally {
             loadingBranches.value = false;
         }
@@ -294,12 +322,13 @@ export function useStorefront() {
                 headers: { Accept: 'application/json' },
             },
         );
-        const payload = await res.json();
-        categories.value = payload.data ?? [];
+        const payload = res.ok ? await res.json() : null;
+        categories.value = payload?.data ?? [];
     };
 
     const fetchProducts = async () => {
         loadingCatalog.value = true;
+        catalogError.value = false;
         try {
             const params: Record<string, string | number | boolean> = {
                 per_page: 12,
@@ -316,6 +345,7 @@ export function useStorefront() {
                     headers: { Accept: 'application/json' },
                 },
             );
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const payload = await res.json();
             products.value = payload.data ?? [];
             productsMeta.value = payload.meta ?? {
@@ -324,12 +354,15 @@ export function useStorefront() {
                 per_page: 12,
                 total: 0,
             };
+        } catch {
+            catalogError.value = true;
         } finally {
             loadingCatalog.value = false;
         }
     };
 
     const fetchOffers = async () => {
+        loadingOffers.value = true;
         const params: Record<string, string | number | boolean> = {
             per_page: 6,
             only_offers: true,
@@ -339,11 +372,18 @@ export function useStorefront() {
         if (selectedCategoryId.value !== null)
             params.category_id = selectedCategoryId.value;
         if (search.value.trim()) params.search = search.value.trim();
-        const res = await fetch(buildUrl('/api/storefront/products', params), {
-            headers: { Accept: 'application/json' },
-        });
-        const payload = await res.json();
-        offers.value = payload.data ?? [];
+        try {
+            const res = await fetch(
+                buildUrl('/api/storefront/products', params),
+                { headers: { Accept: 'application/json' } },
+            );
+            const payload = res.ok ? await res.json() : null;
+            offers.value = payload?.data ?? [];
+        } catch {
+            offers.value = [];
+        } finally {
+            loadingOffers.value = false;
+        }
     };
 
     const fetchPromotions = async () => {
@@ -358,8 +398,10 @@ export function useStorefront() {
                     headers: { Accept: 'application/json' },
                 },
             );
-            const payload = await res.json();
-            promotions.value = payload.data ?? [];
+            const payload = res.ok ? await res.json() : null;
+            promotions.value = payload?.data ?? [];
+        } catch {
+            promotions.value = [];
         } finally {
             loadingPromotions.value = false;
         }
@@ -368,7 +410,9 @@ export function useStorefront() {
     const refreshStorefrontData = () => {
         checkoutError.value = '';
         return Promise.all([
-            fetchCategories(),
+            fetchCategories().catch(() => {
+                categories.value = [];
+            }),
             fetchProducts(),
             fetchOffers(),
             fetchPromotions(),
@@ -401,13 +445,82 @@ export function useStorefront() {
         delete cart.value[productId];
     };
 
+    /** Unidades de un producto en el carrito (0 si no está). */
+    const quantityOf = (productId: number): number =>
+        cart.value[productId]?.quantity ?? 0;
+
+    // ── Pago en línea (Culqi Checkout) ──
+    const loadScript = (src: string) =>
+        new Promise<void>((resolve, reject) => {
+            if (window.document.querySelector(`script[src="${src}"]`)) {
+                resolve();
+                return;
+            }
+            const script = window.document.createElement('script');
+            script.src = src;
+            script.async = true;
+            script.onload = () => resolve();
+            script.onerror = () =>
+                reject(new Error('No se pudo cargar la pasarela de pago.'));
+            window.document.head.appendChild(script);
+        });
+
+    /**
+     * Pide a Culqi el token del pago (tarjeta o Yape). El monto lo cobra el servidor con el total que
+     * él calcula; aquí solo se muestra. En local sin cuenta (simulated) el token es de prueba.
+     */
+    const requestPaymentToken = async (amount: number): Promise<string> => {
+        const config = onlinePayments.value;
+        if (config.simulated) {
+            return 'tkn_test_simulado';
+        }
+        await loadScript(config.checkout_js);
+        const CulqiCheckout = (window as unknown as { CulqiCheckout?: any })
+            .CulqiCheckout;
+        if (!CulqiCheckout || !config.public_key) {
+            throw new Error('La pasarela de pago no está disponible ahora.');
+        }
+
+        return new Promise<string>((resolve, reject) => {
+            const culqi = new CulqiCheckout(config.public_key, {
+                settings: {
+                    title:
+                        (page.props.tenant as { name?: string } | null)?.name ??
+                        'Tienda',
+                    currency: 'PEN',
+                    amount: Math.round(amount * 100),
+                },
+                client: { email: customerEmail.value },
+                options: {
+                    lang: 'auto',
+                    installments: false,
+                    paymentMethods: { tarjeta: true, yape: true },
+                },
+            });
+            culqi.culqi = () => {
+                culqi.close();
+                if (culqi.token?.id) {
+                    resolve(culqi.token.id as string);
+                } else {
+                    reject(
+                        new Error(
+                            culqi.error?.user_message ??
+                                'No se completó el pago.',
+                        ),
+                    );
+                }
+            };
+            culqi.open();
+        });
+    };
+
     // ── Checkout ──
     const checkout = async () => {
         checkoutError.value = '';
         checkoutMessage.value = '';
 
         if (cartItems.value.length === 0) {
-            checkoutError.value = 'Tu carrito esta vacio.';
+            checkoutError.value = 'Tu carrito está vacío.';
             return;
         }
 
@@ -425,7 +538,26 @@ export function useStorefront() {
                     })),
                 ),
             );
-            formData.append('payment_method', paymentMethod.value);
+            if (paymentMethod.value === 'online') {
+                if (!customerEmail.value) {
+                    checkoutError.value =
+                        'Escribe tu correo para pagar en línea: ahí te llega la constancia.';
+                    return;
+                }
+                try {
+                    const token = await requestPaymentToken(
+                        cartTotal.value + deliveryFee.value,
+                    );
+                    formData.append('payment_method', 'card');
+                    formData.append('payment_token', token);
+                    formData.append('payer_email', customerEmail.value);
+                } catch (error) {
+                    checkoutError.value = (error as Error).message;
+                    return;
+                }
+            } else {
+                formData.append('payment_method', paymentMethod.value);
+            }
             if (captchaToken.value)
                 formData.append('captcha_token', captchaToken.value);
             formData.append('voucher', voucher.value);
@@ -486,7 +618,7 @@ export function useStorefront() {
             if (!response.ok) {
                 if (response.status === 419) {
                     checkoutError.value =
-                        'La sesion expiro. Recarga la pagina e intenta nuevamente.';
+                        'La sesión expiró. Recarga la página e inténtalo otra vez.';
                     return;
                 }
                 checkoutError.value =
@@ -498,7 +630,8 @@ export function useStorefront() {
             cart.value = {};
             await refreshStorefrontData();
         } catch {
-            checkoutError.value = 'Error de red al registrar la compra.';
+            checkoutError.value =
+                'No hay conexión. Revisa tu internet e inténtalo otra vez.';
         } finally {
             checkoutLoading.value = false;
             captchaToken.value = null;
@@ -573,6 +706,10 @@ export function useStorefront() {
         loadingBranches,
         loadingCatalog,
         loadingPromotions,
+        loadingOffers,
+        catalogError,
+        reloadStorefront: refreshStorefrontData,
+        quantityOf,
         checkoutLoading,
         checkoutMessage,
         checkoutError,
@@ -581,6 +718,7 @@ export function useStorefront() {
         cartTotal,
         cartCount,
         paymentMethod,
+        onlinePayments,
         voucher,
         document,
         customerDni,

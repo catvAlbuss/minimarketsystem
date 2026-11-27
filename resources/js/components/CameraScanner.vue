@@ -82,26 +82,37 @@ onBeforeUnmount(stop);
     <div v-if="supported">
         <button
             type="button"
-            class="rounded-xl border border-gray-300 bg-white px-3 py-3 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200"
+            class="h-16 rounded-lg border-2 px-4 text-base font-semibold transition-colors"
+            :class="
+                open
+                    ? 'border-foreground bg-foreground text-background hover:opacity-90'
+                    : 'border-input bg-card text-foreground hover:border-foreground/40 hover:bg-accent'
+            "
             @click="open ? stop() : start()"
         >
             {{ open ? 'Cerrar cámara' : 'Cámara' }}
         </button>
         <div
             v-if="open"
-            class="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md rounded-xl bg-black p-2 shadow-2xl"
+            class="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 mx-auto max-w-md animate-rise overflow-hidden rounded-xl border border-sidebar-border bg-rail p-2 text-rail-foreground shadow-[0_24px_48px_-16px_color-mix(in_oklch,var(--rail)_60%,transparent)]"
             role="dialog"
             aria-label="Escanear con la cámara"
         >
             <video
                 ref="video"
-                class="aspect-video w-full rounded-lg object-cover"
+                class="aspect-video w-full rounded-lg bg-sidebar-accent object-cover outline-2 outline-offset-[-6px] outline-now/70 outline-dashed"
                 muted
                 playsinline
             />
-            <p v-if="error" class="p-2 text-sm text-red-300">{{ error }}</p>
-            <p v-else class="p-2 text-center text-xs text-gray-300">
-                Encuadra el código de barras; cada lectura se suma al carrito.
+            <p
+                v-if="error"
+                role="alert"
+                class="p-2 text-sm font-medium text-now"
+            >
+                {{ error }}
+            </p>
+            <p v-else class="p-2 text-center text-sm text-rail-muted">
+                Encuadra el código de barras; cada lectura se suma al ticket.
             </p>
         </div>
     </div>

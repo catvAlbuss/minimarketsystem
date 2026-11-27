@@ -1,13 +1,41 @@
 <script setup lang="ts">
-import { router, useForm, usePage } from '@inertiajs/vue3';
+import { Head, router, useForm } from '@inertiajs/vue3';
+import {
+    ArrowRight,
+    Ban,
+    PackageCheck,
+    Plus,
+    Trash2,
+    Truck,
+} from 'lucide-vue-next';
 import { computed, ref } from 'vue';
 import StockTransferController from '@/actions/App/Http/Controllers/StockTransferController';
+import BusyBar from '@/components/catalog/BusyBar.vue';
+import EmptyBlock from '@/components/catalog/EmptyBlock.vue';
+import FieldBlock from '@/components/catalog/FieldBlock.vue';
+import {
+    fieldClass,
+    labelClass,
+    touchButton,
+} from '@/components/catalog/fields';
+import FormSheet from '@/components/catalog/FormSheet.vue';
+import LoadFailed from '@/components/catalog/LoadFailed.vue';
+import { useCan } from '@/components/catalog/useCan';
+import { useFlashToast } from '@/components/catalog/useFlashToast';
+import { useVisitLoading } from '@/components/catalog/useVisitLoading';
+import BranchChip from '@/components/hyper/BranchChip.vue';
+import DayRoute, { type RouteStop } from '@/components/hyper/DayRoute.vue';
+import RoutePlate from '@/components/hyper/RoutePlate.vue';
 import InputError from '@/components/InputError.vue';
 import ProductPicker from '@/components/ProductPicker.vue';
-import EmptyState from '@/components/reports/EmptyState.vue';
-import ReportLayout from '@/components/reports/ReportLayout.vue';
 import SimplePager from '@/components/SimplePager.vue';
+import { Button } from '@/components/ui/button';
+import { useAlerts } from '@/composables/useAlerts';
 import type { LookupProduct } from '@/composables/useProductLookup';
+import AppLayout from '@/layouts/AppLayout.vue';
+import { formatInteger } from '@/lib/format';
+import { routeInk } from '@/lib/routeColors';
+import { type BreadcrumbItem } from '@/types';
 
 type Transfer = {
     id: number;
@@ -32,6 +60,8 @@ const props = defineProps<{
         data: Transfer[];
         prev_page_url: string | null;
         next_page_url: string | null;
+        from?: number | null;
+        to?: number | null;
     };
     branches: { id: number; name: string }[];
     userBranchId: number | null;
@@ -39,19 +69,28 @@ const props = defineProps<{
     statuses: Record<string, string>;
 }>();
 
-const page = usePage();
-const flash = computed(
-    () => page.props.flash as { success: string | null; error: string | null },
-);
-const permissions = computed<string[]>(
-    () => (page.props.auth.user?.permissions as string[] | undefined) ?? [],
-);
-const canManage = computed(() =>
-    permissions.value.includes('manage inventory'),
-);
+const breadcrumbs: BreadcrumbItem[] = [
+    {
+        title: 'Transferencias',
+        href: StockTransferController.index.url(),
+    },
+];
+
+const can = useCan();
+const alerts = useAlerts();
+const { loading, failed, retry } = useVisitLoading();
+useFlashToast();
+
+const canManage = computed(() => can('manage inventory'));
+const branchIds = computed(() => props.branches.map((b) => b.id));
+const inkOf = (id: number | null | undefined) =>
+    id ? routeInk(id, branchIds.value) : 'var(--brand)';
+const branchName = (id: number | null) =>
+    props.branches.find((b) => b.id === id)?.name ?? '';
 
 // ── Nueva transferencia ──
 type Line = { product: LookupProduct; quantity: number };
+const sheetOpen = ref(false);
 const lines = ref<Line[]>([]);
 const pickedId = ref<number | ''>('');
 
@@ -63,20 +102,41 @@ const form = useForm({
     notes: '',
     items: [] as { product_id: number; quantity: number }[],
 });
+const errors = computed(
+    () => form.errors as Record<string, string | undefined>,
+);
+const itemErrors = computed(() =>
+    Object.entries(errors.value)
+        .filter(([key, message]) => key.startsWith('items.') && message)
+        .map(([, message]) => message as string),
+);
 
 const destinations = computed(() =>
     props.branches.filter((branch) => branch.id !== form.from_branch_id),
 );
+const totalUnits = computed(() =>
+    lines.value.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0),
+);
 
 const addLine = (product: LookupProduct) => {
-    if (!lines.value.some((line) => line.product.id === product.id)) {
+    const existing = lines.value.find((line) => line.product.id === product.id);
+    if (existing) {
+        // Escanear dos veces el mismo producto suma una unidad.
+        existing.quantity = (Number(existing.quantity) || 0) + 1;
+    } else {
         lines.value.push({ product, quantity: 1 });
     }
     pickedId.value = '';
+    form.clearErrors('items');
 };
 
 const removeLine = (productId: number) => {
     lines.value = lines.value.filter((line) => line.product.id !== productId);
+};
+
+const openCreate = () => {
+    form.clearErrors();
+    sheetOpen.value = true;
 };
 
 const send = () => {
@@ -88,7 +148,8 @@ const send = () => {
         preserveScroll: true,
         onSuccess: () => {
             lines.value = [];
-            form.reset('notes', 'items');
+            form.reset('notes', 'items', 'to_branch_id');
+            sheetOpen.value = false;
         },
     });
 };
@@ -104,42 +165,48 @@ const canCancel = (transfer: Transfer) =>
     transfer.status === 'sent' &&
     (props.isGlobal || transfer.from_branch_id === props.userBranchId);
 
-const receive = (transfer: Transfer) => {
-    if (
-        confirm(
-            `¿Recibir la transferencia ${transfer.code}? Las unidades entran al stock de ${transfer.to_branch?.name}.`,
-        )
-    ) {
-        router.post(
-            StockTransferController.receive.url(transfer.id),
-            {},
-            { preserveScroll: true },
-        );
+const settling = ref<number | null>(null);
+
+const settle = (url: string, transferId: number) =>
+    router.post(
+        url,
+        {},
+        {
+            preserveScroll: true,
+            onStart: () => (settling.value = transferId),
+            onFinish: () => (settling.value = null),
+            onError: (errs) =>
+                alerts.error(
+                    'No se pudo completar',
+                    Object.values(errs)[0] ??
+                        'Inténtalo de nuevo en un momento.',
+                ),
+        },
+    );
+
+const receive = async (transfer: Transfer) => {
+    const confirmed = await alerts.confirm(
+        `¿Recibir ${transfer.code}?`,
+        `Confirma que llegó todo: las unidades entran al stock de ${transfer.to_branch?.name ?? 'destino'}.`,
+        { confirmText: 'Sí, llegó todo' },
+    );
+    if (confirmed) {
+        settle(StockTransferController.receive.url(transfer.id), transfer.id);
     }
 };
 
-const cancel = (transfer: Transfer) => {
-    if (
-        confirm(
-            `¿Anular la transferencia ${transfer.code}? Las unidades vuelven al stock de ${transfer.from_branch?.name}.`,
-        )
-    ) {
-        router.post(
-            StockTransferController.cancel.url(transfer.id),
-            {},
-            { preserveScroll: true },
-        );
+const cancel = async (transfer: Transfer) => {
+    const confirmed = await alerts.confirm(
+        `¿Anular ${transfer.code}?`,
+        `Las unidades vuelven al stock de ${transfer.from_branch?.name ?? 'origen'}.`,
+        { danger: true, confirmText: 'Sí, anular' },
+    );
+    if (confirmed) {
+        settle(StockTransferController.cancel.url(transfer.id), transfer.id);
     }
 };
 
-const statusClass: Record<Transfer['status'], string> = {
-    sent: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
-    received:
-        'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300',
-    cancelled:
-        'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-};
-
+// ── La transferencia como ruta: origen → en tránsito → destino ──
 const formatDate = (value: string) =>
     new Date(value).toLocaleString('es-PE', {
         day: '2-digit',
@@ -148,43 +215,259 @@ const formatDate = (value: string) =>
         minute: '2-digit',
     });
 
-const fieldClass =
-    'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100';
+const unitsOf = (transfer: Transfer) =>
+    transfer.items.reduce((sum, item) => sum + Number(item.quantity), 0);
+
+const stopsOf = (transfer: Transfer): RouteStop[] => [
+    {
+        key: 'from',
+        label: transfer.from_branch?.name ?? 'Origen',
+        state: 'done',
+        time: formatDate(transfer.sent_at),
+        note: 'Salió',
+    },
+    {
+        key: 'transit',
+        label: 'En tránsito',
+        state:
+            transfer.status === 'sent'
+                ? 'now'
+                : transfer.status === 'received'
+                  ? 'done'
+                  : 'void',
+        note: `${formatInteger(unitsOf(transfer))} unidades`,
+    },
+    {
+        key: 'to',
+        label: transfer.to_branch?.name ?? 'Destino',
+        state: transfer.status === 'received' ? 'done' : 'pending',
+        note:
+            transfer.status === 'received'
+                ? 'Recibida'
+                : transfer.status === 'cancelled'
+                  ? 'No llegó'
+                  : 'Por recibir',
+    },
+];
+
+const inTransit = computed(
+    () => props.transfers.data.filter((t) => t.status === 'sent').length,
+);
 </script>
 
 <template>
-    <ReportLayout
-        title="Transferencias entre sucursales"
-        description="La mercadería sale del stock del origen al enviarla y entra al destino cuando la recibe. Mientras tanto está en tránsito."
-        :href="StockTransferController.index.url()"
-    >
-        <div class="space-y-6 p-4">
-            <p
-                v-if="flash.success"
-                role="status"
-                class="rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800 dark:bg-green-900/30 dark:text-green-300"
+    <Head title="Transferencias" />
+
+    <AppLayout :breadcrumbs="breadcrumbs">
+        <div class="space-y-5">
+            <RoutePlate
+                as="h1"
+                title="Transferencias"
+                :subtitle="
+                    inTransit > 0
+                        ? `${inTransit} en tránsito en esta página. La mercadería sale del origen al enviarla y entra al destino al recibirla.`
+                        : 'La mercadería sale del origen al enviarla y entra al destino al recibirla.'
+                "
             >
-                {{ flash.success }}
+                <Button
+                    v-if="canManage && branches.length > 1"
+                    type="button"
+                    :class="touchButton"
+                    @click="openCreate"
+                >
+                    <Plus aria-hidden="true" class="size-5" />
+                    Nueva transferencia
+                </Button>
+            </RoutePlate>
+
+            <p
+                v-if="canManage && branches.length < 2"
+                class="rounded-md bg-muted px-4 py-3 text-sm"
+            >
+                Necesitas al menos dos sucursales activas para transferir
+                mercadería.
             </p>
 
+            <LoadFailed v-if="failed" @retry="retry" />
+
+            <section
+                aria-label="Transferencias"
+                class="overflow-hidden rounded-lg border bg-card"
+                :aria-busy="loading"
+            >
+                <BusyBar :active="loading" />
+                <EmptyBlock
+                    v-if="transfers.data.length === 0"
+                    :icon="Truck"
+                    title="Aún no hay transferencias"
+                    text="Cuando una sucursal envíe mercadería a otra, verás aquí su recorrido."
+                >
+                    <Button
+                        v-if="canManage && branches.length > 1"
+                        type="button"
+                        :class="touchButton"
+                        @click="openCreate"
+                    >
+                        <Plus aria-hidden="true" /> Enviar la primera
+                    </Button>
+                </EmptyBlock>
+
+                <ol
+                    v-else
+                    class="divide-y transition-opacity"
+                    :class="loading ? 'opacity-60' : ''"
+                >
+                    <li
+                        v-for="transfer in transfers.data"
+                        :key="transfer.id"
+                        class="grid gap-x-8 gap-y-4 px-4 py-5 sm:px-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto] lg:items-start"
+                    >
+                        <!-- Qué va y de dónde a dónde -->
+                        <div class="min-w-0 space-y-2">
+                            <p class="flex flex-wrap items-center gap-2">
+                                <span class="font-semibold tabular-nums">{{
+                                    transfer.code
+                                }}</span>
+                                <span class="text-sm text-muted-foreground">{{
+                                    statuses[transfer.status]
+                                }}</span>
+                            </p>
+                            <p class="flex flex-wrap items-center gap-1.5">
+                                <BranchChip
+                                    :name="
+                                        transfer.from_branch?.name ?? 'Origen'
+                                    "
+                                    :ink="inkOf(transfer.from_branch_id)"
+                                />
+                                <ArrowRight
+                                    aria-hidden="true"
+                                    class="size-4 text-muted-foreground"
+                                />
+                                <span class="sr-only">hacia</span>
+                                <BranchChip
+                                    :name="
+                                        transfer.to_branch?.name ?? 'Destino'
+                                    "
+                                    :ink="inkOf(transfer.to_branch_id)"
+                                />
+                            </p>
+                            <ul class="text-sm">
+                                <li
+                                    v-for="item in transfer.items.slice(0, 4)"
+                                    :key="item.id"
+                                    class="flex gap-2"
+                                >
+                                    <span
+                                        class="w-10 shrink-0 text-right font-semibold tabular-nums"
+                                        >{{
+                                            formatInteger(item.quantity)
+                                        }}</span
+                                    >
+                                    <span class="min-w-0 truncate">{{
+                                        item.product?.name ??
+                                        'Producto eliminado'
+                                    }}</span>
+                                </li>
+                                <li
+                                    v-if="transfer.items.length > 4"
+                                    class="pl-12 text-muted-foreground"
+                                >
+                                    y {{ transfer.items.length - 4 }} productos
+                                    más
+                                </li>
+                            </ul>
+                            <p
+                                v-if="transfer.notes || transfer.sender"
+                                class="text-sm text-muted-foreground"
+                            >
+                                <template v-if="transfer.sender"
+                                    >Envió {{ transfer.sender.name }}
+                                    {{ transfer.sender.lastname }}</template
+                                ><template
+                                    v-if="transfer.notes && transfer.sender"
+                                >
+                                    · </template
+                                ><template v-if="transfer.notes"
+                                    >«{{ transfer.notes }}»</template
+                                >
+                            </p>
+                        </div>
+
+                        <!-- El recorrido -->
+                        <DayRoute
+                            :stops="stopsOf(transfer)"
+                            :ink="inkOf(transfer.from_branch_id)"
+                        />
+
+                        <!-- Acciones -->
+                        <div
+                            v-if="canReceive(transfer) || canCancel(transfer)"
+                            class="flex flex-wrap gap-2 lg:flex-col lg:items-stretch"
+                        >
+                            <Button
+                                v-if="canReceive(transfer)"
+                                type="button"
+                                :class="touchButton"
+                                :disabled="settling !== null"
+                                @click="receive(transfer)"
+                            >
+                                <span
+                                    v-if="settling === transfer.id"
+                                    aria-hidden="true"
+                                    class="size-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+                                />
+                                <PackageCheck v-else aria-hidden="true" />
+                                Recibir
+                            </Button>
+                            <Button
+                                v-if="canCancel(transfer)"
+                                type="button"
+                                variant="outline"
+                                class="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                :class="touchButton"
+                                :disabled="settling !== null"
+                                @click="cancel(transfer)"
+                            >
+                                <Ban aria-hidden="true" />
+                                Anular
+                            </Button>
+                        </div>
+                    </li>
+                </ol>
+
+                <SimplePager
+                    class="border-t"
+                    :prev-url="transfers.prev_page_url"
+                    :next-url="transfers.next_page_url"
+                    :from="transfers.from"
+                    :to="transfers.to"
+                    noun="transferencias"
+                />
+            </section>
+        </div>
+
+        <FormSheet
+            v-if="canManage"
+            v-model:open="sheetOpen"
+            wide
+            title="Nueva transferencia"
+            description="Elige a qué sucursal va y escanea o busca cada producto."
+        >
             <form
-                v-if="canManage"
-                class="space-y-4 rounded-xl border border-slate-200 p-4 dark:border-slate-800"
+                id="transfer-form"
+                class="space-y-6"
+                novalidate
                 @submit.prevent="send"
             >
-                <h2
-                    class="text-base font-semibold text-slate-900 dark:text-slate-100"
-                >
-                    Nueva transferencia
-                </h2>
-
-                <div class="grid gap-3 sm:grid-cols-2">
-                    <label
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <FieldBlock
                         v-if="isGlobal"
-                        class="grid gap-1 text-sm text-slate-600 dark:text-slate-300"
+                        label="Sale de"
+                        for="from_branch_id"
+                        :error="form.errors.from_branch_id"
                     >
-                        Desde
                         <select
+                            id="from_branch_id"
                             v-model="form.from_branch_id"
                             :class="fieldClass"
                         >
@@ -196,15 +479,19 @@ const fieldClass =
                                 {{ branch.name }}
                             </option>
                         </select>
-                        <InputError :message="form.errors.from_branch_id" />
-                    </label>
-                    <label
-                        class="grid gap-1 text-sm text-slate-600 dark:text-slate-300"
+                    </FieldBlock>
+                    <FieldBlock
+                        label="Va hacia"
+                        for="to_branch_id"
+                        :error="form.errors.to_branch_id"
                     >
-                        Hacia
                         <select
+                            id="to_branch_id"
                             v-model="form.to_branch_id"
                             required
+                            :aria-invalid="
+                                !!form.errors.to_branch_id || undefined
+                            "
                             :class="fieldClass"
                         >
                             <option :value="null" disabled>
@@ -218,169 +505,147 @@ const fieldClass =
                                 {{ branch.name }}
                             </option>
                         </select>
-                        <InputError :message="form.errors.to_branch_id" />
-                    </label>
+                    </FieldBlock>
                 </div>
 
-                <div
-                    class="grid gap-1 text-sm text-slate-600 dark:text-slate-300"
+                <p
+                    v-if="form.from_branch_id && form.to_branch_id"
+                    class="flex flex-wrap items-center gap-1.5 text-sm"
+                    aria-live="polite"
                 >
-                    Agregar producto
-                    <ProductPicker v-model="pickedId" @pick="addLine" />
+                    <BranchChip
+                        :name="branchName(form.from_branch_id)"
+                        :ink="inkOf(form.from_branch_id)"
+                    />
+                    <ArrowRight
+                        aria-hidden="true"
+                        class="size-4 text-muted-foreground"
+                    />
+                    <span class="sr-only">hacia</span>
+                    <BranchChip
+                        :name="branchName(form.to_branch_id)"
+                        :ink="inkOf(form.to_branch_id)"
+                    />
+                </p>
+
+                <div class="grid gap-1.5">
+                    <span :class="labelClass">Agregar producto</span>
+                    <ProductPicker
+                        v-model="pickedId"
+                        :invalid="!!errors.items"
+                        @pick="addLine"
+                    />
+                    <p class="text-sm text-muted-foreground">
+                        Con el lector: escanea y se agrega. Escanear otra vez
+                        suma una unidad.
+                    </p>
                 </div>
 
-                <table v-if="lines.length > 0" class="w-full text-sm">
-                    <thead class="text-left text-slate-500">
-                        <tr>
-                            <th class="py-2">Producto</th>
-                            <th class="py-2">Stock</th>
-                            <th class="py-2">Cantidad</th>
-                            <th class="py-2">
-                                <span class="sr-only">Quitar</span>
-                            </th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr
+                <div class="rounded-md border">
+                    <p
+                        class="flex justify-between border-b bg-muted/60 px-3 py-2 text-xs font-semibold text-muted-foreground"
+                    >
+                        <span>Productos ({{ lines.length }})</span>
+                        <span class="tabular-nums"
+                            >{{ formatInteger(totalUnits) }} unidades</span
+                        >
+                    </p>
+                    <p
+                        v-if="lines.length === 0"
+                        class="px-3 py-4 text-sm text-muted-foreground"
+                    >
+                        Todavía no agregas productos.
+                    </p>
+                    <ul v-else class="divide-y">
+                        <li
                             v-for="line in lines"
                             :key="line.product.id"
-                            class="border-t border-slate-100 dark:border-slate-800"
+                            class="flex items-center gap-3 px-3 py-1.5"
                         >
-                            <td class="py-2">
-                                {{ line.product.name }}
-                                <span class="block text-xs text-slate-500">{{
-                                    line.product.code
-                                }}</span>
-                            </td>
-                            <td class="py-2 tabular-nums">
-                                {{ line.product.stock }}
-                            </td>
-                            <td class="py-2">
-                                <input
-                                    v-model.number="line.quantity"
-                                    type="number"
-                                    min="1"
-                                    :aria-label="`Cantidad de ${line.product.name}`"
-                                    :class="[fieldClass, 'w-24']"
-                                />
-                            </td>
-                            <td class="py-2 text-right">
-                                <button
-                                    type="button"
-                                    class="text-sm text-red-600 hover:underline"
-                                    @click="removeLine(line.product.id)"
+                            <span class="min-w-0 flex-1">
+                                <span
+                                    class="block truncate text-sm font-medium"
+                                    >{{ line.product.name }}</span
                                 >
-                                    Quitar
-                                </button>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-                <InputError :message="form.errors.items" />
+                                <span
+                                    class="block text-xs text-muted-foreground tabular-nums"
+                                    >{{ line.product.code }} · hay
+                                    {{
+                                        formatInteger(line.product.stock)
+                                    }}</span
+                                >
+                            </span>
+                            <input
+                                v-model.number="line.quantity"
+                                type="number"
+                                inputmode="numeric"
+                                min="1"
+                                :aria-label="`Cantidad de ${line.product.name}`"
+                                :class="[
+                                    fieldClass,
+                                    'w-24 text-right tabular-nums',
+                                ]"
+                            />
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                class="size-11 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                :aria-label="`Quitar ${line.product.name}`"
+                                @click="removeLine(line.product.id)"
+                            >
+                                <Trash2 aria-hidden="true" />
+                            </Button>
+                        </li>
+                    </ul>
+                </div>
+                <InputError :message="errors.items" />
+                <InputError
+                    v-for="message in itemErrors"
+                    :key="message"
+                    :message="message"
+                />
 
-                <label
-                    class="grid gap-1 text-sm text-slate-600 dark:text-slate-300"
+                <FieldBlock
+                    label="Nota"
+                    for="notes"
+                    optional
+                    :error="form.errors.notes"
                 >
-                    Nota (opcional)
                     <input
+                        id="notes"
                         v-model="form.notes"
                         type="text"
                         maxlength="500"
                         placeholder="Ej.: reposición para el fin de semana"
                         :class="fieldClass"
                     />
-                </label>
-
-                <button
-                    type="submit"
-                    :disabled="form.processing || lines.length === 0"
-                    class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-                >
-                    Enviar transferencia
-                </button>
+                </FieldBlock>
             </form>
 
-            <EmptyState
-                v-if="transfers.data.length === 0"
-                message="Todavía no hay transferencias."
-            />
-            <table v-else class="w-full text-sm">
-                <thead class="text-left text-slate-500">
-                    <tr>
-                        <th class="px-2 py-2">Código</th>
-                        <th class="px-2 py-2">Ruta</th>
-                        <th class="px-2 py-2">Productos</th>
-                        <th class="px-2 py-2">Estado</th>
-                        <th class="px-2 py-2">
-                            <span class="sr-only">Acciones</span>
-                        </th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr
-                        v-for="transfer in transfers.data"
-                        :key="transfer.id"
-                        class="border-t border-slate-100 align-top dark:border-slate-800"
-                    >
-                        <td class="px-2 py-3">
-                            <span class="font-mono text-xs">{{
-                                transfer.code
-                            }}</span>
-                            <span class="block text-xs text-slate-500">{{
-                                formatDate(transfer.sent_at)
-                            }}</span>
-                        </td>
-                        <td class="px-2 py-3">
-                            {{ transfer.from_branch?.name }} →
-                            {{ transfer.to_branch?.name }}
-                        </td>
-                        <td class="px-2 py-3">
-                            <ul>
-                                <li
-                                    v-for="item in transfer.items"
-                                    :key="item.id"
-                                >
-                                    {{ item.quantity }} ×
-                                    {{ item.product?.name }}
-                                </li>
-                            </ul>
-                        </td>
-                        <td class="px-2 py-3">
-                            <span
-                                class="rounded-full px-2.5 py-0.5 text-xs font-semibold"
-                                :class="statusClass[transfer.status]"
-                            >
-                                {{ statuses[transfer.status] }}
-                            </span>
-                        </td>
-                        <td
-                            class="space-x-2 px-2 py-3 text-right whitespace-nowrap"
-                        >
-                            <button
-                                v-if="canReceive(transfer)"
-                                type="button"
-                                class="rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700"
-                                @click="receive(transfer)"
-                            >
-                                Recibir
-                            </button>
-                            <button
-                                v-if="canCancel(transfer)"
-                                type="button"
-                                class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
-                                @click="cancel(transfer)"
-                            >
-                                Anular
-                            </button>
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
-
-            <SimplePager
-                :prev-url="transfers.prev_page_url"
-                :next-url="transfers.next_page_url"
-            />
-        </div>
-    </ReportLayout>
+            <template #footer>
+                <Button
+                    type="button"
+                    variant="outline"
+                    :class="touchButton"
+                    @click="sheetOpen = false"
+                >
+                    Cancelar
+                </Button>
+                <Button
+                    type="submit"
+                    form="transfer-form"
+                    :class="touchButton"
+                    :disabled="form.processing || lines.length === 0"
+                >
+                    <span
+                        v-if="form.processing"
+                        aria-hidden="true"
+                        class="size-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+                    />
+                    <Truck v-else aria-hidden="true" />
+                    Enviar transferencia
+                </Button>
+            </template>
+        </FormSheet>
+    </AppLayout>
 </template>

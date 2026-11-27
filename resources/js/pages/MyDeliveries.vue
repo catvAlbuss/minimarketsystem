@@ -1,419 +1,136 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
-import {
-    Truck,
-    MapPin,
-    Package,
-    Clock,
-    CheckCircle,
-    ArrowLeft,
-    Home,
-} from 'lucide-vue-next';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Progress } from '@/components/ui/progress';
+import { MapPin, ShoppingBag, Truck } from 'lucide-vue-next';
+import SaleController from '@/actions/App/Http/Controllers/SaleController';
+import DayRoute from '@/components/hyper/DayRoute.vue';
+import type { RouteStop } from '@/components/hyper/DayRoute.vue';
+import RoutePlate from '@/components/hyper/RoutePlate.vue';
+import { primaryButtonClass } from '@/components/people/controls';
+import EmptyRows from '@/components/people/EmptyRows.vue';
+import OrderRow from '@/components/people/OrderRow.vue';
+import type { CustomerOrder } from '@/components/people/orderTypes';
+import { formatDateTime, saleStatus } from '@/components/people/saleStatus';
 import AppLayout from '@/layouts/app/AppSidebarLayout.vue';
+import { dashboard, home } from '@/routes';
 
 defineProps<{
-    deliveries: Array<any>;
+    deliveries: CustomerOrder[];
 }>();
 
-const formatDate = (date: string) => {
-    return new Date(date).toLocaleDateString('es-PE', {
-        day: '2-digit',
-        month: 'long',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-    });
-};
+/**
+ * El envío como una ruta con paradas: lo hecho en la tinta de la marca, la parada actual en el
+ * amarillo "ahora". Un pedido rechazado o expirado no tiene ruta: se estampa.
+ */
+const STEPS: { key: string; label: string; statuses: string[] }[] = [
+    {
+        key: 'received',
+        label: 'Recibido',
+        statuses: ['pending', 'pending_activation'],
+    },
+    { key: 'processing', label: 'Preparando', statuses: ['processing'] },
+    { key: 'shipped', label: 'Enviado', statuses: ['shipped', 'completed'] },
+    {
+        key: 'on_the_way',
+        label: 'En camino',
+        statuses: ['in_transit', 'out_for_delivery'],
+    },
+    { key: 'delivered', label: 'Entregado', statuses: ['delivered'] },
+];
 
-const getStatusProgress = (status: string) => {
-    const statuses: Record<string, number> = {
-        pending: 10,
-        processing: 30,
-        shipped: 60,
-        in_transit: 80,
-        out_for_delivery: 90,
-        delivered: 100,
-    };
-    return statuses[status] || 0;
-};
+const stopsFor = (delivery: CustomerOrder): RouteStop[] => {
+    const current = Math.max(
+        STEPS.findIndex((step) => step.statuses.includes(delivery.status)),
+        0,
+    );
+    const finished = delivery.status === 'delivered';
 
-const getStatusLabel = (status: string) => {
-    const labels: Record<string, string> = {
-        pending: 'Pendiente',
-        processing: 'Procesando',
-        shipped: 'Enviado',
-        in_transit: 'En tránsito',
-        out_for_delivery: 'En ruta de entrega',
-        delivered: 'Entregado',
-        rejected: 'Rechazado',
-        expired: 'Expirado',
-    };
-    return labels[status] || status;
-};
-
-type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
-
-const getStatusVariant = (status: string): BadgeVariant => {
-    const variants: Record<string, BadgeVariant> = {
-        pending: 'secondary',
-        processing: 'outline',
-        shipped: 'default',
-        in_transit: 'default',
-        out_for_delivery: 'default',
-        delivered: 'default',
-    };
-    return variants[status] || 'secondary';
+    return STEPS.map((step, index) => ({
+        key: step.key,
+        label: step.label,
+        time: index === 0 ? formatDateTime(delivery.created_at) : null,
+        state:
+            index < current || (finished && index === current)
+                ? 'done'
+                : index === current
+                  ? 'now'
+                  : 'pending',
+    }));
 };
 </script>
 
 <template>
-    <Head title="Mis Envíos" />
+    <Head title="Mis envíos" />
 
     <AppLayout
         :breadcrumbs="[
-            { title: 'Dashboard', href: '/dashboard' },
-            { title: 'Mis Envíos', href: '/my-deliveries' },
+            { title: 'Mi cuenta', href: dashboard.url() },
+            { title: 'Mis envíos', href: SaleController.myDeliveries.url() },
         ]"
     >
-        <div class="space-y-6 p-6">
-            <!-- Header -->
-            <div class="flex items-center gap-4">
-                <Link href="/dashboard">
-                    <Button variant="ghost" size="icon">
-                        <ArrowLeft class="h-4 w-4" />
-                    </Button>
-                </Link>
-                <div>
-                    <h1 class="text-2xl font-bold">Mis Envíos</h1>
-                    <p class="text-muted-foreground">
-                        Seguimiento de tus entregas a domicilio
-                    </p>
-                </div>
-            </div>
+        <div class="space-y-6">
+            <RoutePlate
+                as="h1"
+                title="Mis envíos"
+                subtitle="Dónde está cada pedido con delivery. La parada amarilla es donde va ahora."
+            />
 
-            <!-- No deliveries -->
-            <div v-if="deliveries.length === 0" class="py-12 text-center">
-                <div class="relative mx-auto mb-4 h-24 w-24">
-                    <Truck class="mx-auto h-12 w-12 text-muted-foreground/50" />
-                </div>
-                <h3 class="text-lg font-medium">No tienes envíos activos</h3>
-                <p class="mt-2 text-muted-foreground">
-                    Tus pedidos con delivery aparecerán aquí
-                </p>
-                <Link href="/products">
-                    <Button class="mt-4">Ir a comprar</Button>
+            <EmptyRows
+                v-if="deliveries.length === 0"
+                class="rounded-lg border border-border bg-card"
+                :icon="Truck"
+                title="No tienes envíos"
+                text="Cuando pidas con delivery, aquí podrás seguir tu pedido paso a paso."
+            >
+                <Link :href="home.url()" :class="primaryButtonClass">
+                    <ShoppingBag class="size-5" aria-hidden="true" />
+                    Ir a la tienda
                 </Link>
-            </div>
+            </EmptyRows>
 
-            <!-- Deliveries List -->
-            <div v-else class="grid gap-6">
-                <Card
+            <ol v-else class="space-y-4">
+                <li
                     v-for="delivery in deliveries"
                     :key="delivery.id"
-                    class="overflow-hidden"
+                    class="animate-rise overflow-hidden rounded-lg border border-border bg-card"
                 >
-                    <CardHeader class="pb-4">
+                    <div class="space-y-4 px-4 pt-4 pb-5 sm:px-5">
                         <div
-                            class="flex flex-wrap items-center justify-between gap-2"
+                            v-if="saleStatus(delivery.status).stamp"
+                            class="flex flex-wrap items-center gap-4"
                         >
-                            <div class="flex items-center gap-3">
-                                <div class="rounded-full bg-primary/10 p-2">
-                                    <Truck class="h-5 w-5 text-primary" />
-                                </div>
-                                <div>
-                                    <CardTitle class="text-base">{{
-                                        delivery.voucher_number
-                                    }}</CardTitle>
-                                    <p class="text-sm text-muted-foreground">
-                                        {{ formatDate(delivery.created_at) }}
-                                    </p>
-                                </div>
-                            </div>
-                            <Badge :variant="getStatusVariant(delivery.status)">
-                                {{ getStatusLabel(delivery.status) }}
-                            </Badge>
-                        </div>
-                    </CardHeader>
-
-                    <CardContent class="space-y-6">
-                        <!-- Animated Progress -->
-                        <div class="space-y-2">
-                            <div class="flex justify-between text-sm">
-                                <span class="text-muted-foreground"
-                                    >Progreso de entrega</span
-                                >
-                                <span class="font-medium"
-                                    >{{
-                                        getStatusProgress(delivery.status)
-                                    }}%</span
-                                >
-                            </div>
-                            <Progress
-                                :model-value="
-                                    getStatusProgress(delivery.status)
-                                "
-                                class="h-2"
-                            />
-                        </div>
-
-                        <!-- Delivery Timeline -->
-                        <div class="relative">
-                            <div
-                                class="absolute top-0 bottom-0 left-4 w-0.5 bg-border"
-                            ></div>
-
-                            <div class="space-y-4">
-                                <!-- Step 1: Confirmed -->
-                                <div class="relative flex items-start gap-4">
-                                    <div
-                                        class="z-10 flex h-8 w-8 items-center justify-center rounded-full bg-primary"
-                                    >
-                                        <CheckCircle
-                                            class="h-4 w-4 text-primary-foreground"
-                                        />
-                                    </div>
-                                    <div>
-                                        <p class="font-medium">
-                                            Pedido confirmado
-                                        </p>
-                                        <p
-                                            class="text-sm text-muted-foreground"
-                                        >
-                                            Tu pedido ha sido recibido
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <!-- Step 2: Processing -->
-                                <div class="relative flex items-start gap-4">
-                                    <div
-                                        :class="[
-                                            'z-10 flex h-8 w-8 items-center justify-center rounded-full',
-                                            getStatusProgress(
-                                                delivery.status,
-                                            ) >= 30
-                                                ? 'bg-primary'
-                                                : 'bg-muted',
-                                        ]"
-                                    >
-                                        <Package
-                                            :class="[
-                                                'h-4 w-4',
-                                                getStatusProgress(
-                                                    delivery.status,
-                                                ) >= 30
-                                                    ? 'text-primary-foreground'
-                                                    : 'text-muted-foreground',
-                                            ]"
-                                        />
-                                    </div>
-                                    <div>
-                                        <p
-                                            :class="[
-                                                'font-medium',
-                                                getStatusProgress(
-                                                    delivery.status,
-                                                ) >= 30
-                                                    ? ''
-                                                    : 'text-muted-foreground',
-                                            ]"
-                                        >
-                                            Preparando pedido
-                                        </p>
-                                        <p
-                                            class="text-sm text-muted-foreground"
-                                        >
-                                            Empaquetando tus productos
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <!-- Step 3: Shipped -->
-                                <div class="relative flex items-start gap-4">
-                                    <div
-                                        :class="[
-                                            'z-10 flex h-8 w-8 items-center justify-center rounded-full',
-                                            getStatusProgress(
-                                                delivery.status,
-                                            ) >= 60
-                                                ? 'bg-primary'
-                                                : 'bg-muted',
-                                        ]"
-                                    >
-                                        <Truck
-                                            :class="[
-                                                'h-4 w-4',
-                                                getStatusProgress(
-                                                    delivery.status,
-                                                ) >= 60
-                                                    ? 'text-primary-foreground'
-                                                    : 'text-muted-foreground',
-                                            ]"
-                                        />
-                                    </div>
-                                    <div>
-                                        <p
-                                            :class="[
-                                                'font-medium',
-                                                getStatusProgress(
-                                                    delivery.status,
-                                                ) >= 60
-                                                    ? ''
-                                                    : 'text-muted-foreground',
-                                            ]"
-                                        >
-                                            En camino
-                                        </p>
-                                        <p
-                                            class="text-sm text-muted-foreground"
-                                        >
-                                            Tu pedido está en ruta
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <!-- Step 4: Delivered -->
-                                <div class="relative flex items-start gap-4">
-                                    <div
-                                        :class="[
-                                            'z-10 flex h-8 w-8 items-center justify-center rounded-full',
-                                            getStatusProgress(
-                                                delivery.status,
-                                            ) >= 100
-                                                ? 'bg-primary'
-                                                : 'bg-muted',
-                                        ]"
-                                    >
-                                        <Home
-                                            :class="[
-                                                'h-4 w-4',
-                                                getStatusProgress(
-                                                    delivery.status,
-                                                ) >= 100
-                                                    ? 'text-primary-foreground'
-                                                    : 'text-muted-foreground',
-                                            ]"
-                                        />
-                                    </div>
-                                    <div>
-                                        <p
-                                            :class="[
-                                                'font-medium',
-                                                getStatusProgress(
-                                                    delivery.status,
-                                                ) >= 100
-                                                    ? ''
-                                                    : 'text-muted-foreground',
-                                            ]"
-                                        >
-                                            Entregado
-                                        </p>
-                                        <p
-                                            class="text-sm text-muted-foreground"
-                                        >
-                                            {{
-                                                delivery.delivered_at
-                                                    ? formatDate(
-                                                          delivery.delivered_at,
-                                                      )
-                                                    : 'Esperando entrega...'
-                                            }}
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Delivery Info -->
-                        <div class="space-y-3 rounded-lg bg-muted p-4">
-                            <div class="flex items-start gap-3">
-                                <MapPin
-                                    class="mt-0.5 h-5 w-5 text-muted-foreground"
-                                />
-                                <div>
-                                    <p class="font-medium">
-                                        Dirección de entrega
-                                    </p>
-                                    <p class="text-sm text-muted-foreground">
-                                        {{ delivery.customer_address }}
-                                    </p>
-                                </div>
-                            </div>
-
-                            <div
-                                v-if="delivery.delivery_distance"
-                                class="flex items-center gap-3"
+                            <span
+                                class="plate-title inline-block -rotate-6 rounded-md border-4 border-destructive px-3 py-1 text-3xl text-destructive"
+                                >{{ saleStatus(delivery.status).stamp }}</span
                             >
-                                <Clock class="h-5 w-5 text-muted-foreground" />
-                                <div>
-                                    <p class="font-medium">Distancia</p>
-                                    <p class="text-sm text-muted-foreground">
-                                        {{ delivery.delivery_distance }} km
-                                    </p>
-                                </div>
-                            </div>
-
-                            <div class="flex items-center gap-3">
-                                <Truck class="h-5 w-5 text-muted-foreground" />
-                                <div>
-                                    <p class="font-medium">Costo de envío</p>
-                                    <p class="text-sm text-muted-foreground">
-                                        S/
-                                        {{
-                                            parseFloat(
-                                                delivery.delivery_fee || 0,
-                                            ).toFixed(2)
-                                        }}
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Products Summary -->
-                        <div>
-                            <p class="mb-3 font-medium">
-                                Productos en este envío
+                            <p class="text-base text-muted-foreground">
+                                Este pedido no salió. Si ya pagaste, escribe a
+                                la tienda con el número de pedido.
                             </p>
-                            <div class="space-y-2">
-                                <div
-                                    v-for="detail in delivery.sale_details"
-                                    :key="detail.id"
-                                    class="flex items-center gap-3 rounded bg-muted/50 p-2"
-                                >
-                                    <Package
-                                        class="h-4 w-4 text-muted-foreground"
-                                    />
-                                    <span class="flex-1">{{
-                                        detail.product?.name
-                                    }}</span>
-                                    <span class="text-sm text-muted-foreground"
-                                        >x{{ detail.quantity }}</span
-                                    >
-                                </div>
-                            </div>
                         </div>
-
-                        <!-- Total -->
-                        <div
-                            class="flex items-center justify-between border-t pt-4"
+                        <DayRoute v-else :stops="stopsFor(delivery)" />
+                        <p
+                            v-if="delivery.customer_address"
+                            class="flex items-start gap-2 text-base text-foreground"
                         >
-                            <span class="text-muted-foreground"
-                                >Total del pedido</span
-                            >
-                            <span class="text-xl font-bold"
-                                >S/
-                                {{
-                                    parseFloat(delivery.total).toFixed(2)
-                                }}</span
-                            >
-                        </div>
-                    </CardContent>
-                </Card>
-            </div>
+                            <MapPin
+                                class="mt-1 size-4 shrink-0 text-muted-foreground"
+                                aria-hidden="true"
+                            />
+                            <span>
+                                {{ delivery.customer_address }}
+                                <span
+                                    v-if="delivery.delivery_distance"
+                                    class="text-muted-foreground tabular-nums"
+                                    >· {{ delivery.delivery_distance }} km</span
+                                >
+                            </span>
+                        </p>
+                    </div>
+                    <div class="border-t border-border">
+                        <OrderRow :order="delivery" />
+                    </div>
+                </li>
+            </ol>
         </div>
     </AppLayout>
 </template>

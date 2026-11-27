@@ -52,9 +52,7 @@ const { isCurrentUrl } = useCurrentUrl();
 </script>
 
 <template>
-    <div
-        class="rounded-lg border bg-card px-4 py-6"
-    >
+    <div class="rounded-lg border bg-card px-4 py-6">
         <Heading
             title="Configuración"
             description="Administra tu perfil y la configuración de tu cuenta"

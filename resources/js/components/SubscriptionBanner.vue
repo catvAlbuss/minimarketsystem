@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { usePage } from '@inertiajs/vue3';
+import { CircleAlert, Clock, Lock } from 'lucide-vue-next';
+import type { Component } from 'vue';
 import { computed } from 'vue';
 
 type SubscriptionState = {
@@ -29,8 +31,10 @@ const daysLeft = computed(() =>
         : null,
 );
 
+type Tone = 'error' | 'warning' | 'info';
+
 /** Aviso según el estado: prueba por vencer, en gracia o en solo lectura. */
-const notice = computed<{ tone: string; text: string } | null>(() => {
+const notice = computed<{ tone: Tone; text: string } | null>(() => {
     const s = subscription.value;
     if (!s)
         return {
@@ -51,19 +55,30 @@ const notice = computed<{ tone: string; text: string } | null>(() => {
         s.status === 'trialing' &&
         daysLeft.value !== null &&
         daysLeft.value <= 5
-    )
+    ) {
+        const days = Math.max(daysLeft.value, 0);
+
         return {
             tone: 'info',
-            text: `Tu prueba gratuita termina en ${Math.max(daysLeft.value, 0)} día(s).`,
+            text:
+                days === 0
+                    ? 'Tu prueba gratuita termina hoy.'
+                    : `Tu prueba gratuita termina en ${days} ${days === 1 ? 'día' : 'días'}.`,
         };
+    }
     return null;
 });
 
-const tones: Record<string, string> = {
-    error: 'border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200',
-    warning:
-        'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200',
-    info: 'border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-200',
+// Solo lectura en rojo; pago pendiente en el amarillo "atención"; prueba en neutro.
+const tones: Record<Tone, string> = {
+    error: 'border-destructive/30 bg-destructive/10 text-foreground',
+    warning: 'border-now/60 bg-now text-now-foreground',
+    info: 'border-border bg-muted text-foreground',
+};
+const icons: Record<Tone, Component> = {
+    error: Lock,
+    warning: CircleAlert,
+    info: Clock,
 };
 </script>
 
@@ -71,9 +86,15 @@ const tones: Record<string, string> = {
     <p
         v-if="notice"
         :role="notice.tone === 'error' ? 'alert' : 'status'"
-        class="border-b px-4 py-2 text-center text-sm font-medium"
+        class="flex items-start justify-center gap-2 border-b px-4 py-2.5 text-sm font-medium sm:items-center"
         :class="tones[notice.tone]"
     >
-        {{ notice.text }}
+        <component
+            :is="icons[notice.tone]"
+            class="mt-0.5 size-4 shrink-0 sm:mt-0"
+            :class="notice.tone === 'error' ? 'text-destructive' : ''"
+            aria-hidden="true"
+        />
+        <span>{{ notice.text }}</span>
     </p>
 </template>

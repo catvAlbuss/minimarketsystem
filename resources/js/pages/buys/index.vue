@@ -1,31 +1,57 @@
 <script setup lang="ts">
-import { Head, router, useForm } from '@inertiajs/vue3';
-import Swal from 'sweetalert2';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import {
+    ClipboardList,
+    PackageCheck,
+    Plus,
+    ReceiptText,
+    Send,
+    Trash2,
+} from 'lucide-vue-next';
 import { computed, reactive, ref } from 'vue';
 import BuyController from '@/actions/App/Http/Controllers/BuyController';
+import BusyBar from '@/components/catalog/BusyBar.vue';
+import EmptyBlock from '@/components/catalog/EmptyBlock.vue';
+import FieldBlock from '@/components/catalog/FieldBlock.vue';
+import {
+    PAYMENT_METHODS,
+    fieldClass,
+    labelClass,
+    touchButton,
+} from '@/components/catalog/fields';
+import FormSheet from '@/components/catalog/FormSheet.vue';
+import LoadFailed from '@/components/catalog/LoadFailed.vue';
+import MoneyField from '@/components/catalog/MoneyField.vue';
+import StateBadge from '@/components/catalog/StateBadge.vue';
+import StockBadge from '@/components/catalog/StockBadge.vue';
+import { useCan } from '@/components/catalog/useCan';
+import { useFlashToast } from '@/components/catalog/useFlashToast';
+import { useVisitLoading } from '@/components/catalog/useVisitLoading';
+import RoutePlate from '@/components/hyper/RoutePlate.vue';
 import InputError from '@/components/InputError.vue';
 import SimplePager from '@/components/SimplePager.vue';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { useAlerts } from '@/composables/useAlerts';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { formatInteger, formatMoney } from '@/lib/format';
+import { routeInk } from '@/lib/routeColors';
+import buyDetailsRoutes from '@/routes/buy_details';
 import buysRoutes from '@/routes/buys';
 import { type BreadcrumbItem } from '@/types';
 import type { Provider, StaffMember as User, Buy, Product } from '@/types/buys';
 
 const breadcrumbs: BreadcrumbItem[] = [
-    {
-        title: 'Compras',
-        href: buysRoutes.index.url(),
-    },
+    { title: 'Compras', href: buysRoutes.index.url() },
 ];
 
 type Props = {
     // simplePaginate del servidor: la página actual y los enlaces anterior/siguiente.
     buys: {
-        data: Buy[];
+        data: (Buy & { received_at?: string | null })[];
         prev_page_url: string | null;
         next_page_url: string | null;
+        from?: number | null;
+        to?: number | null;
     };
     providers: Provider[];
     users: User[];
@@ -36,53 +62,30 @@ type Props = {
 };
 
 const props = defineProps<Props>();
+const can = useCan();
+const alerts = useAlerts();
+const { loading, failed, retry } = useVisitLoading();
+useFlashToast();
 
 const buys = computed(() => props.buys?.data ?? []);
 const providers = computed(() => props.providers ?? []);
-const users = computed(() => props.users ?? []);
 const lowStockProducts = computed(() => props.low_stock_products ?? []);
-
 const outOfStockProducts = computed(() =>
     lowStockProducts.value.filter((product) => Number(product.stock) === 0),
 );
-const lowStockWarningProducts = computed(() =>
-    lowStockProducts.value.filter(
-        (product) => Number(product.stock) > 0 && Number(product.stock) <= 5,
-    ),
+
+const stockBranchName = computed(
+    () =>
+        props.branches.find((b) => b.id === props.stock_branch_id)?.name ?? '',
 );
-
-const targetRestockTo = ref(20);
-const selectedProductIds = ref<number[]>([]);
-const restockByProduct = reactive<Record<number, number>>({});
-
-const form = useForm({
-    id_provider: props.providers?.[0]?.id ?? '',
-    id_users: props.users?.[0]?.id ?? '',
-    voucher_number: '',
-    total: 0,
-    payment_method: '',
-    payment_status: '',
-    date_time: '',
-});
-
-const selectedProviderName = computed(() => {
-    const provider = providers.value.find(
-        (item) => Number(item.id) === Number(form.id_provider),
-    );
-    return provider?.company_name ?? '';
-});
-
-const orderForm = useForm<{
-    branch_id: number | null;
-    id_provider: number | string;
-    payment_method: string;
-    items: { id_products: number; quantity: number }[];
-}>({
-    branch_id: props.stock_branch_id,
-    id_provider: props.providers?.[0]?.id ?? '',
-    payment_method: 'cash',
-    items: [],
-});
+const branchInk = computed(() =>
+    props.stock_branch_id && props.branches.length > 1
+        ? routeInk(
+              props.stock_branch_id,
+              props.branches.map((b) => b.id),
+          )
+        : 'var(--brand)',
+);
 
 const selectStockBranch = (event: Event) => {
     router.get(
@@ -92,173 +95,214 @@ const selectStockBranch = (event: Event) => {
     );
 };
 
-const deleteForm = useForm({});
-const isDarkMode = (): boolean =>
-    document.documentElement.classList.contains('dark');
+// ── Registrar una compra (comprobante ya recibido) ───────────────────────
+const sheetOpen = ref(false);
+const form = useForm({
+    id_provider: props.providers?.[0]?.id ?? ('' as number | ''),
+    id_users: props.users?.[0]?.id ?? '',
+    // Solo cuenta para un usuario global: el resto compra siempre para su sucursal.
+    branch_id: props.stock_branch_id,
+    voucher_number: '',
+    total: 0 as number | string,
+    payment_method: 'cash',
+    payment_status: 'pending',
+    date_time: '',
+});
 
-const sweetAlertTheme = computed(() => ({
-    background: isDarkMode() ? '#0f172a' : '#ffffff',
-    color: isDarkMode() ? '#e2e8f0' : '#0f172a',
-    confirmButtonColor: '#2563eb',
-    cancelButtonColor: isDarkMode() ? '#475569' : '#64748b',
-    customClass: {
-        popup: 'rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xl',
-        title: 'text-slate-900 dark:text-slate-100',
-        htmlContainer: 'text-slate-700 dark:text-slate-300',
-    },
-}));
+const buyErrors = computed(
+    () => form.errors as Record<string, string | undefined>,
+);
 
-const normalizeQuantity = (product: Product): number => {
-    const suggested = Math.max(
-        1,
-        Number(targetRestockTo.value) - Number(product.stock || 0),
-    );
-    const existing = Number(restockByProduct[product.id] ?? suggested);
-    const finalValue =
-        Number.isFinite(existing) && existing > 0
-            ? Math.floor(existing)
-            : suggested;
-    restockByProduct[product.id] = finalValue;
-    return finalValue;
+const openBuySheet = () => {
+    form.clearErrors();
+    sheetOpen.value = true;
 };
 
-const getQuantityForProduct = (product: Product): number => {
-    const fallback = Math.max(
-        1,
-        Number(targetRestockTo.value) - Number(product.stock || 0),
-    );
-    const rawValue = Number(restockByProduct[product.id] ?? fallback);
-    const sanitized =
-        Number.isFinite(rawValue) && rawValue > 0
-            ? Math.floor(rawValue)
-            : fallback;
-    restockByProduct[product.id] = sanitized;
-    return sanitized;
+const submit = (): void => {
+    form.post(BuyController.store.url(), {
+        preserveScroll: true,
+        onSuccess: () => {
+            sheetOpen.value = false;
+            form.reset();
+            form.id_provider = props.providers?.[0]?.id ?? '';
+            form.id_users = props.users?.[0]?.id ?? '';
+            form.branch_id = props.stock_branch_id;
+            alerts.toast('Compra registrada');
+        },
+    });
+};
+
+// ── Pedido de reposición ──────────────────────────────────────────────────
+const targetRestockTo = ref(20);
+const selectedProductIds = ref<number[]>([]);
+const restockByProduct = reactive<Record<number, number | ''>>({});
+// Costo unitario de compra por producto (opcional: sin él se usa el costo actual del producto).
+const costByProduct = reactive<Record<number, number | string | null>>({});
+
+const orderForm = useForm<{
+    branch_id: number | null;
+    id_provider: number | string;
+    payment_method: string;
+    items: { id_products: number; quantity: number; unit_cost?: number }[];
+}>({
+    branch_id: props.stock_branch_id,
+    id_provider: props.providers?.[0]?.id ?? '',
+    payment_method: 'cash',
+    items: [],
+});
+const orderErrors = computed(
+    () => orderForm.errors as Record<string, string | undefined>,
+);
+const orderItemErrors = computed(() =>
+    Object.entries(orderErrors.value)
+        .filter(([key, message]) => key.startsWith('items') && message)
+        .map(([, message]) => message as string),
+);
+
+const suggestedQuantity = (product: Product): number =>
+    Math.max(1, Number(targetRestockTo.value) - Number(product.stock || 0));
+
+const quantityOf = (product: Product): number => {
+    const raw = Number(restockByProduct[product.id]);
+
+    return Number.isFinite(raw) && raw >= 1
+        ? Math.floor(raw)
+        : suggestedQuantity(product);
+};
+
+const costOf = (product: Product): number | null => {
+    const raw = costByProduct[product.id];
+    if (raw === null || raw === undefined || raw === '') {
+        return null;
+    }
+    const value = Number(raw);
+
+    return Number.isFinite(value) && value >= 0 ? value : null;
+};
+
+const subtotalOf = (product: Product): number | null => {
+    const cost = costOf(product);
+
+    return cost === null
+        ? null
+        : Math.round(cost * quantityOf(product) * 100) / 100;
+};
+
+/** Cantidad escrita a mano; vacía vuelve a la sugerida. Escribirla marca el producto. */
+const setQuantity = (product: Product, event: Event): void => {
+    const value = (event.target as HTMLInputElement).value;
+    restockByProduct[product.id] = value === '' ? '' : Number(value);
+    ensureSelected(product.id);
 };
 
 const isSelected = (id: number): boolean =>
     selectedProductIds.value.includes(id);
 
 const toggleSelection = (id: number): void => {
-    if (isSelected(id)) {
-        selectedProductIds.value = selectedProductIds.value.filter(
-            (value) => value !== id,
-        );
-        return;
+    selectedProductIds.value = isSelected(id)
+        ? selectedProductIds.value.filter((value) => value !== id)
+        : [...selectedProductIds.value, id];
+};
+
+const ensureSelected = (id: number): void => {
+    if (!isSelected(id)) {
+        selectedProductIds.value = [...selectedProductIds.value, id];
     }
-    selectedProductIds.value = [...selectedProductIds.value, id];
 };
 
 const selectAllFromList = (products: Product[]): void => {
-    const ids = products.map((product) => product.id);
     selectedProductIds.value = Array.from(
-        new Set([...selectedProductIds.value, ...ids]),
+        new Set([...selectedProductIds.value, ...products.map((p) => p.id)]),
     );
 };
 
-const clearSelectionFromList = (products: Product[]): void => {
-    const ids = new Set(products.map((product) => product.id));
-    selectedProductIds.value = selectedProductIds.value.filter(
-        (id) => !ids.has(id),
-    );
+const clearSelection = (): void => {
+    selectedProductIds.value = [];
 };
+
+const allSelected = computed(
+    () =>
+        lowStockProducts.value.length > 0 &&
+        lowStockProducts.value.every((p) => isSelected(p.id)),
+);
+const toggleAll = () =>
+    allSelected.value
+        ? clearSelection()
+        : selectAllFromList(lowStockProducts.value);
 
 const selectedProducts = computed(() =>
-    selectedProductIds.value
-        .map((id) =>
-            lowStockProducts.value.find((product) => product.id === id),
-        )
-        .filter((product): product is Product => Boolean(product)),
+    lowStockProducts.value.filter((product) => isSelected(product.id)),
 );
 const selectedItemsCount = computed(() => selectedProducts.value.length);
 const selectedTotalUnits = computed(() =>
     selectedProducts.value.reduce(
-        (sum, product) => sum + getQuantityForProduct(product),
+        (sum, product) => sum + quantityOf(product),
         0,
     ),
 );
+const selectedKnownTotal = computed(() =>
+    selectedProducts.value.reduce(
+        (sum, product) => sum + (subtotalOf(product) ?? 0),
+        0,
+    ),
+);
+const selectedWithoutCost = computed(
+    () => selectedProducts.value.filter((p) => costOf(p) === null).length,
+);
 
-const formatCurrency = (value: number): string =>
-    new Intl.NumberFormat('es-PE', {
-        style: 'currency',
-        currency: 'PEN',
-    }).format(value || 0);
-
-const submit = (): void => {
-    form.post(BuyController.store.url(), {
-        preserveScroll: true,
-        onSuccess: () => {
-            form.reset();
-            form.id_provider = props.providers?.[0]?.id ?? '';
-            form.id_users = props.users?.[0]?.id ?? '';
-            Swal.fire({
-                title: 'Compra registrada',
-                text: 'La compra se guardo correctamente.',
-                icon: 'success',
-                ...sweetAlertTheme.value,
-            });
-        },
-    });
-};
+const selectedProviderName = computed(
+    () =>
+        providers.value.find(
+            (item) => Number(item.id) === Number(orderForm.id_provider),
+        )?.company_name ?? '',
+);
 
 const createOrder = async (): Promise<void> => {
-    if (!form.id_provider) {
-        await Swal.fire({
-            title: 'Proveedor requerido',
-            text: 'Selecciona un proveedor en el formulario de compras para generar el pedido.',
-            icon: 'warning',
-            ...sweetAlertTheme.value,
-        });
+    if (!orderForm.id_provider) {
+        await alerts.notice(
+            'Elige un proveedor',
+            'El pedido se envía a un proveedor: elígelo arriba de la lista.',
+        );
+        return;
+    }
+    if (selectedProducts.value.length === 0) {
+        await alerts.notice(
+            'Marca al menos un producto',
+            'Toca la casilla de los productos que quieres pedir.',
+        );
         return;
     }
 
-    if (selectedProductIds.value.length === 0) {
-        await Swal.fire({
-            title: 'Productos requeridos',
-            text: 'Selecciona al menos un producto para crear el pedido.',
-            icon: 'warning',
-            ...sweetAlertTheme.value,
-        });
-        return;
-    }
+    const items = selectedProducts.value.map((product) => {
+        const cost = costOf(product);
 
-    const invalidProducts = selectedProducts.value.filter(
-        (product) => getQuantityForProduct(product) < 1,
-    );
-    if (invalidProducts.length > 0) {
-        await Swal.fire({
-            title: 'Cantidad invalida',
-            html: `Corrige la cantidad de <strong>${invalidProducts.length}</strong> producto(s). Todas deben ser mayores o iguales a 1.`,
-            icon: 'warning',
-            ...sweetAlertTheme.value,
-        });
-        return;
-    }
-
-    orderForm.id_provider = form.id_provider;
-    orderForm.items = selectedProducts.value.map((product) => ({
-        id_products: product.id,
-        quantity: getQuantityForProduct(product),
-    }));
-
-    const totalUnits = orderForm.items.reduce(
-        (sum, item) => sum + Number(item.quantity),
-        0,
-    );
-    const confirmation = await Swal.fire({
-        title: 'Confirmar solicitud al proveedor',
-        html: `Proveedor: <strong>${selectedProviderName.value || 'No definido'}</strong><br>Items: <strong>${orderForm.items.length}</strong><br>Unidades: <strong>${totalUnits}</strong><br>Modo: <strong>${isDarkMode() ? 'Oscuro' : 'Claro'}</strong>`,
-        icon: 'question',
-        showCancelButton: true,
-        confirmButtonText: 'Si, solicitar pedido',
-        cancelButtonText: 'Cancelar',
-        ...sweetAlertTheme.value,
+        return {
+            id_products: product.id,
+            quantity: quantityOf(product),
+            ...(cost === null ? {} : { unit_cost: cost }),
+        };
     });
+    const totalUnits = items.reduce((sum, item) => sum + item.quantity, 0);
 
-    if (!confirmation.isConfirmed) {
+    const estimate =
+        selectedWithoutCost.value === items.length
+            ? 'El total sale del costo actual de cada producto.'
+            : `Total estimado: ${formatMoney(selectedKnownTotal.value)}${
+                  selectedWithoutCost.value > 0
+                      ? ` más ${selectedWithoutCost.value} producto(s) a su costo actual`
+                      : ''
+              }.`;
+
+    const confirmed = await alerts.confirm(
+        `¿Pedir a ${selectedProviderName.value}?`,
+        `${items.length} producto(s), ${formatInteger(totalUnits)} unidades. ${estimate}`,
+        { confirmText: 'Sí, crear pedido' },
+    );
+    if (!confirmed) {
         return;
     }
 
+    orderForm.items = items;
     orderForm.post(buysRoutes.order.url(), {
         preserveScroll: true,
         onSuccess: () => {
@@ -266,43 +310,67 @@ const createOrder = async (): Promise<void> => {
             Object.keys(restockByProduct).forEach(
                 (key) => delete restockByProduct[Number(key)],
             );
-            Swal.fire({
-                title: 'Pedido creado',
-                html: `La solicitud al proveedor se registro correctamente.<br>Items: <strong>${orderForm.items.length}</strong><br>Unidades: <strong>${totalUnits}</strong>`,
-                icon: 'success',
-                ...sweetAlertTheme.value,
-            });
+            Object.keys(costByProduct).forEach(
+                (key) => delete costByProduct[Number(key)],
+            );
         },
+        onError: () =>
+            alerts.error(
+                'No se pudo crear el pedido',
+                'Revisa las cantidades y los costos marcados en rojo.',
+            ),
     });
+};
+
+// ── Historial ─────────────────────────────────────────────────────────────
+const deleteForm = useForm({});
+
+const STATUS: Record<string, { label: string; tone: 'ok' | 'warn' | 'muted' }> =
+    {
+        delivered: { label: 'Entregado', tone: 'ok' },
+        pending: { label: 'Pendiente', tone: 'warn' },
+        cancelled: { label: 'Cancelado', tone: 'muted' },
+    };
+
+const formatDate = (value?: string | null): string => {
+    if (!value) {
+        return '—';
+    }
+    const date = new Date(value);
+
+    return Number.isNaN(date.getTime())
+        ? value
+        : date.toLocaleDateString('es-PE', {
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+          });
 };
 
 const deleteBuy = async (buy: Buy): Promise<void> => {
     const detailsCount = Number(buy.buy_details_count ?? 0);
-    const confirmation = await Swal.fire({
-        title: 'Eliminar compra',
-        html: `Comprobante: <strong>${buy.voucher_number}</strong><br>Proveedor: <strong>${buy.provider?.company_name ?? `#${buy.id_provider}`}</strong><br>Se eliminaran ${detailsCount} detalle(s) relacionados.`,
-        icon: 'warning',
-        showCancelButton: true,
-        confirmButtonText: 'Si, eliminar',
-        cancelButtonText: 'Cancelar',
-        ...sweetAlertTheme.value,
-        confirmButtonColor: '#dc2626',
-    });
-
-    if (!confirmation.isConfirmed) {
+    const confirmed = await alerts.confirm(
+        `¿Eliminar la compra ${buy.voucher_number}?`,
+        `De ${buy.provider?.company_name ?? 'proveedor sin nombre'}. ${
+            detailsCount > 0
+                ? `También se borran sus ${detailsCount} producto(s).`
+                : ''
+        }`,
+        { danger: true, confirmText: 'Sí, eliminar' },
+    );
+    if (!confirmed) {
         return;
     }
 
     deleteForm.delete(buysRoutes.destroy.url(buy.id), {
         preserveScroll: true,
-        onSuccess: () => {
-            Swal.fire({
-                title: 'Compra eliminada',
-                text: 'La compra y sus detalles relacionados fueron eliminados.',
-                icon: 'success',
-                ...sweetAlertTheme.value,
-            });
-        },
+        onSuccess: () => alerts.toast('Compra eliminada'),
+        onError: (errs) =>
+            alerts.error(
+                'No se pudo eliminar',
+                (errs as Record<string, string>).delete ??
+                    'Inténtalo de nuevo en un momento.',
+            ),
     });
 };
 </script>
@@ -311,504 +379,809 @@ const deleteBuy = async (buy: Buy): Promise<void> => {
     <Head title="Compras" />
 
     <AppLayout :breadcrumbs="breadcrumbs">
-        <main
-            class="min-h-screen bg-slate-50 p-4 text-slate-900 transition-colors md:p-6 dark:bg-slate-950 dark:text-slate-100"
-        >
-            <section
-                class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+        <div class="space-y-8">
+            <RoutePlate
+                as="h1"
+                title="Compras"
+                subtitle="Pide lo que falta y registra lo que llega."
             >
-                <h1
-                    class="text-2xl font-semibold text-slate-900 dark:text-slate-100"
+                <Button
+                    v-if="can('view buys')"
+                    as-child
+                    variant="outline"
+                    :class="touchButton"
                 >
-                    Gestion de compras
-                </h1>
-                <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                    Un solo formulario para registrar compras y una zona de
-                    alertas para preparar pedidos al proveedor.
-                </p>
-
-                <form
-                    class="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3"
-                    @submit.prevent="submit"
+                    <Link :href="buyDetailsRoutes.index.url()">
+                        <ClipboardList aria-hidden="true" class="size-5" />
+                        Detalle de compras
+                    </Link>
+                </Button>
+                <Button
+                    v-if="can('create buys')"
+                    type="button"
+                    :class="touchButton"
+                    @click="openBuySheet"
                 >
-                    <div class="grid gap-2">
-                        <Label for="id_provider">Proveedor</Label>
-                        <select
-                            id="id_provider"
-                            v-model="form.id_provider"
-                            required
-                            class="h-9 rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-slate-500"
+                    <Plus aria-hidden="true" class="size-5" />
+                    Registrar compra
+                </Button>
+            </RoutePlate>
+
+            <LoadFailed v-if="failed" @retry="retry" />
+
+            <!-- Reponer stock -->
+            <section aria-label="Por reponer" class="space-y-4">
+                <RoutePlate
+                    title="Por reponer"
+                    :ink="branchInk"
+                    :subtitle="
+                        lowStockProducts.length === 0
+                            ? 'Nada por reponer: todo tiene más de 5 unidades.'
+                            : `${outOfStockProducts.length} agotados y ${lowStockProducts.length - outOfStockProducts.length} con 5 o menos${stockBranchName ? ` en ${stockBranchName}` : ''}.`
+                    "
+                >
+                    <select
+                        v-if="props.branches.length > 1"
+                        :value="props.stock_branch_id ?? ''"
+                        aria-label="Sucursal que repone"
+                        :class="[fieldClass, 'w-auto']"
+                        @change="selectStockBranch"
+                    >
+                        <option
+                            v-for="branch in props.branches"
+                            :key="branch.id"
+                            :value="branch.id"
                         >
-                            <option value="">Seleccione</option>
-                            <option
-                                v-for="provider in providers"
-                                :key="provider.id"
-                                :value="provider.id"
+                            {{ branch.name }}
+                        </option>
+                    </select>
+                </RoutePlate>
+
+                <div
+                    v-if="lowStockProducts.length > 0"
+                    class="overflow-clip rounded-lg border bg-card"
+                >
+                    <BusyBar :active="loading" />
+
+                    <!-- Datos del pedido -->
+                    <div
+                        class="grid gap-3 border-b p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]"
+                    >
+                        <FieldBlock
+                            label="Proveedor"
+                            for="order_provider"
+                            :error="orderForm.errors.id_provider"
+                            class="sm:col-span-2 lg:col-span-1"
+                        >
+                            <select
+                                id="order_provider"
+                                v-model="orderForm.id_provider"
+                                :aria-invalid="
+                                    !!orderForm.errors.id_provider || undefined
+                                "
+                                :class="fieldClass"
                             >
-                                {{ provider.company_name }}
-                            </option>
-                        </select>
-                        <InputError :message="form.errors.id_provider" />
-                    </div>
-
-                    <div class="grid gap-2">
-                        <Label for="id_users">Usuario</Label>
-                        <select
-                            id="id_users"
-                            v-model="form.id_users"
-                            required
-                            class="h-9 rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-slate-500"
-                        >
-                            <option value="">Seleccione</option>
-                            <option
-                                v-for="user in users"
-                                :key="user.id"
-                                :value="user.id"
+                                <option value="" disabled>
+                                    Elige el proveedor
+                                </option>
+                                <option
+                                    v-for="provider in providers"
+                                    :key="provider.id"
+                                    :value="provider.id"
+                                >
+                                    {{ provider.company_name }}
+                                </option>
+                            </select>
+                        </FieldBlock>
+                        <FieldBlock label="Pago" for="order_payment">
+                            <select
+                                id="order_payment"
+                                v-model="orderForm.payment_method"
+                                :class="fieldClass"
                             >
-                                {{ user.name }} {{ user.lastname }}
-                            </option>
-                        </select>
-                        <InputError :message="form.errors.id_users" />
-                    </div>
-
-                    <div class="grid gap-2">
-                        <Label for="voucher_number"
-                            >Numero de comprobante</Label
+                                <option
+                                    v-for="(label, key) in PAYMENT_METHODS"
+                                    :key="key"
+                                    :value="key"
+                                >
+                                    {{ label }}
+                                </option>
+                            </select>
+                        </FieldBlock>
+                        <FieldBlock
+                            label="Llenar hasta"
+                            for="order_target"
+                            hint="Unidades que quieres tener."
                         >
-                        <Input
-                            id="voucher_number"
-                            v-model="form.voucher_number"
-                            type="text"
-                            placeholder="Ej: FAC-001245"
-                            required
-                        />
-                        <InputError :message="form.errors.voucher_number" />
+                            <input
+                                id="order_target"
+                                v-model.number="targetRestockTo"
+                                type="number"
+                                inputmode="numeric"
+                                min="1"
+                                aria-describedby="order_target-hint"
+                                :class="[fieldClass, 'text-right tabular-nums']"
+                            />
+                        </FieldBlock>
                     </div>
 
-                    <div class="grid gap-2">
-                        <Label for="total">Total</Label>
-                        <Input
+                    <!-- Atajos de selección -->
+                    <div
+                        class="flex flex-wrap items-center gap-2 border-b px-4 py-2"
+                    >
+                        <Button
+                            v-if="outOfStockProducts.length > 0"
+                            type="button"
+                            variant="outline"
+                            class="h-11"
+                            @click="selectAllFromList(outOfStockProducts)"
+                        >
+                            Marcar agotados ({{ outOfStockProducts.length }})
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            class="h-11"
+                            @click="toggleAll"
+                        >
+                            {{ allSelected ? 'Desmarcar todo' : 'Marcar todo' }}
+                        </Button>
+                    </div>
+
+                    <!-- Escritorio -->
+                    <div
+                        class="hidden overflow-x-auto transition-opacity md:block"
+                        :class="loading ? 'opacity-60' : ''"
+                    >
+                        <table class="w-full text-sm">
+                            <thead
+                                class="border-b bg-muted/60 text-left text-xs font-semibold text-muted-foreground"
+                            >
+                                <tr>
+                                    <th scope="col" class="w-14 px-4 py-3">
+                                        <span class="sr-only">Pedir</span>
+                                    </th>
+                                    <th scope="col" class="px-2 py-3">
+                                        Producto
+                                    </th>
+                                    <th scope="col" class="px-4 py-3">Stock</th>
+                                    <th
+                                        scope="col"
+                                        class="w-32 px-4 py-3 text-right"
+                                    >
+                                        Cantidad
+                                    </th>
+                                    <th
+                                        scope="col"
+                                        class="w-44 px-4 py-3 text-right"
+                                    >
+                                        Costo unitario
+                                    </th>
+                                    <th
+                                        scope="col"
+                                        class="w-32 px-4 py-3 text-right"
+                                    >
+                                        Subtotal
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y">
+                                <tr
+                                    v-for="product in lowStockProducts"
+                                    :key="product.id"
+                                    class="transition-colors"
+                                    :class="
+                                        isSelected(product.id)
+                                            ? 'bg-brand/5'
+                                            : 'hover:bg-accent/50'
+                                    "
+                                >
+                                    <td class="px-4 py-1.5">
+                                        <label
+                                            class="grid size-11 cursor-pointer place-items-center"
+                                        >
+                                            <input
+                                                type="checkbox"
+                                                class="size-5 accent-brand"
+                                                :checked="
+                                                    isSelected(product.id)
+                                                "
+                                                :aria-label="`Pedir ${product.name}`"
+                                                @change="
+                                                    toggleSelection(product.id)
+                                                "
+                                            />
+                                        </label>
+                                    </td>
+                                    <td class="px-2 py-1.5">
+                                        <p
+                                            class="font-semibold text-foreground"
+                                        >
+                                            {{ product.name }}
+                                        </p>
+                                        <p
+                                            class="text-xs text-muted-foreground tabular-nums"
+                                        >
+                                            {{ product.code }}
+                                        </p>
+                                    </td>
+                                    <td class="px-4 py-1.5">
+                                        <StockBadge :stock="product.stock" />
+                                    </td>
+                                    <td class="px-4 py-1.5">
+                                        <input
+                                            :value="
+                                                restockByProduct[product.id] ??
+                                                ''
+                                            "
+                                            type="number"
+                                            inputmode="numeric"
+                                            min="1"
+                                            :placeholder="
+                                                String(
+                                                    suggestedQuantity(product),
+                                                )
+                                            "
+                                            :aria-label="`Cantidad de ${product.name}`"
+                                            :class="[
+                                                fieldClass,
+                                                'text-right tabular-nums placeholder:text-foreground',
+                                            ]"
+                                            @input="
+                                                setQuantity(product, $event)
+                                            "
+                                        />
+                                    </td>
+                                    <td class="px-4 py-1.5">
+                                        <MoneyField
+                                            :id="`cost-${product.id}`"
+                                            v-model="costByProduct[product.id]"
+                                            placeholder="Actual"
+                                            :label="`Costo unitario de ${product.name}`"
+                                            @update:model-value="
+                                                ensureSelected(product.id)
+                                            "
+                                        />
+                                    </td>
+                                    <td
+                                        class="px-4 py-1.5 text-right font-semibold whitespace-nowrap tabular-nums"
+                                    >
+                                        <template
+                                            v-if="subtotalOf(product) !== null"
+                                        >
+                                            {{
+                                                formatMoney(subtotalOf(product))
+                                            }}
+                                        </template>
+                                        <span
+                                            v-else
+                                            class="font-normal text-muted-foreground"
+                                            >Costo actual</span
+                                        >
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Celular -->
+                    <ul
+                        class="divide-y transition-opacity md:hidden"
+                        :class="loading ? 'opacity-60' : ''"
+                    >
+                        <li
+                            v-for="product in lowStockProducts"
+                            :key="product.id"
+                            class="space-y-3 px-4 py-3"
+                            :class="isSelected(product.id) ? 'bg-brand/5' : ''"
+                        >
+                            <label
+                                class="flex min-h-11 cursor-pointer items-center gap-3"
+                            >
+                                <input
+                                    type="checkbox"
+                                    class="size-5 shrink-0 accent-brand"
+                                    :checked="isSelected(product.id)"
+                                    @change="toggleSelection(product.id)"
+                                />
+                                <span class="min-w-0 flex-1">
+                                    <span class="block font-semibold">{{
+                                        product.name
+                                    }}</span>
+                                    <span
+                                        class="block text-xs text-muted-foreground tabular-nums"
+                                        >{{ product.code }}</span
+                                    >
+                                </span>
+                                <StockBadge :stock="product.stock" />
+                            </label>
+                            <div
+                                v-if="isSelected(product.id)"
+                                class="grid grid-cols-2 gap-3 pl-8"
+                            >
+                                <label class="grid gap-1.5">
+                                    <span :class="labelClass">Cantidad</span>
+                                    <input
+                                        :value="
+                                            restockByProduct[product.id] ?? ''
+                                        "
+                                        type="number"
+                                        inputmode="numeric"
+                                        min="1"
+                                        :placeholder="
+                                            String(suggestedQuantity(product))
+                                        "
+                                        :class="[
+                                            fieldClass,
+                                            'text-right tabular-nums placeholder:text-foreground',
+                                        ]"
+                                        @input="setQuantity(product, $event)"
+                                    />
+                                </label>
+                                <label class="grid gap-1.5">
+                                    <span :class="labelClass"
+                                        >Costo unitario</span
+                                    >
+                                    <MoneyField
+                                        :id="`cost-m-${product.id}`"
+                                        v-model="costByProduct[product.id]"
+                                        placeholder="Actual"
+                                    />
+                                </label>
+                                <p
+                                    class="col-span-2 text-right text-sm tabular-nums"
+                                >
+                                    Subtotal:
+                                    <strong
+                                        v-if="subtotalOf(product) !== null"
+                                        >{{
+                                            formatMoney(subtotalOf(product))
+                                        }}</strong
+                                    >
+                                    <span v-else class="text-muted-foreground"
+                                        >a costo actual</span
+                                    >
+                                </p>
+                            </div>
+                        </li>
+                    </ul>
+
+                    <div
+                        v-for="message in orderItemErrors"
+                        :key="message"
+                        class="px-4 pb-2"
+                    >
+                        <InputError :message="message" />
+                    </div>
+
+                    <!-- Resumen fijo del pedido -->
+                    <div
+                        class="sticky bottom-0 z-10 flex flex-wrap items-center gap-x-6 gap-y-2 border-t bg-card/95 px-4 py-3 backdrop-blur-sm"
+                    >
+                        <dl class="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+                            <div class="flex items-baseline gap-1.5">
+                                <dt class="text-muted-foreground">Productos</dt>
+                                <dd class="font-bold tabular-nums">
+                                    {{ selectedItemsCount }}
+                                </dd>
+                            </div>
+                            <div class="flex items-baseline gap-1.5">
+                                <dt class="text-muted-foreground">Unidades</dt>
+                                <dd class="font-bold tabular-nums">
+                                    {{ formatInteger(selectedTotalUnits) }}
+                                </dd>
+                            </div>
+                            <div class="flex items-baseline gap-1.5">
+                                <dt class="text-muted-foreground">
+                                    Total estimado
+                                </dt>
+                                <dd class="font-bold tabular-nums">
+                                    {{ formatMoney(selectedKnownTotal) }}
+                                    <span
+                                        v-if="selectedWithoutCost > 0"
+                                        class="font-normal text-muted-foreground"
+                                    >
+                                        + {{ selectedWithoutCost }} a costo
+                                        actual</span
+                                    >
+                                </dd>
+                            </div>
+                        </dl>
+                        <Button
+                            v-if="can('create buys')"
+                            type="button"
+                            class="ml-auto"
+                            :class="touchButton"
+                            :disabled="
+                                orderForm.processing || selectedItemsCount === 0
+                            "
+                            @click="createOrder"
+                        >
+                            <span
+                                v-if="orderForm.processing"
+                                aria-hidden="true"
+                                class="size-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+                            />
+                            <Send v-else aria-hidden="true" />
+                            Crear pedido
+                        </Button>
+                    </div>
+                </div>
+
+                <div v-else class="rounded-lg border bg-card">
+                    <EmptyBlock
+                        :icon="PackageCheck"
+                        title="Todo con stock"
+                        text="Cuando un producto baje a 5 unidades o menos aparecerá aquí para pedirlo."
+                    />
+                </div>
+            </section>
+
+            <!-- Historial -->
+            <section aria-label="Historial de compras" class="space-y-4">
+                <RoutePlate title="Historial de compras" />
+
+                <div class="overflow-hidden rounded-lg border bg-card">
+                    <BusyBar :active="loading" />
+                    <EmptyBlock
+                        v-if="buys.length === 0"
+                        :icon="ReceiptText"
+                        title="Aún no hay compras"
+                        text="Registra la primera con el comprobante del proveedor o crea un pedido de reposición."
+                    />
+                    <template v-else>
+                        <table
+                            class="hidden w-full text-sm transition-opacity md:table"
+                            :class="loading ? 'opacity-60' : ''"
+                        >
+                            <thead
+                                class="border-b bg-muted/60 text-left text-xs font-semibold text-muted-foreground"
+                            >
+                                <tr>
+                                    <th scope="col" class="px-4 py-3">
+                                        Comprobante
+                                    </th>
+                                    <th scope="col" class="px-4 py-3">
+                                        Proveedor
+                                    </th>
+                                    <th
+                                        scope="col"
+                                        class="hidden px-4 py-3 lg:table-cell"
+                                    >
+                                        Registró
+                                    </th>
+                                    <th scope="col" class="px-4 py-3">Pago</th>
+                                    <th
+                                        scope="col"
+                                        class="px-4 py-3 text-right"
+                                    >
+                                        Productos
+                                    </th>
+                                    <th
+                                        scope="col"
+                                        class="px-4 py-3 text-right"
+                                    >
+                                        Total
+                                    </th>
+                                    <th scope="col" class="px-4 py-3">
+                                        Estado
+                                    </th>
+                                    <th scope="col" class="px-4 py-3">
+                                        <span class="sr-only">Acciones</span>
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y">
+                                <tr
+                                    v-for="buy in buys"
+                                    :key="buy.id"
+                                    class="transition-colors hover:bg-accent/50"
+                                >
+                                    <td class="px-4 py-2.5">
+                                        <p
+                                            class="max-w-[16rem] truncate font-semibold tabular-nums"
+                                            :title="buy.voucher_number"
+                                        >
+                                            {{ buy.voucher_number }}
+                                        </p>
+                                        <p
+                                            class="text-xs text-muted-foreground"
+                                        >
+                                            {{
+                                                formatDate(
+                                                    buy.date_time ||
+                                                        buy.created_at,
+                                                )
+                                            }}
+                                        </p>
+                                    </td>
+                                    <td class="px-4 py-2.5">
+                                        {{
+                                            buy.provider?.company_name ??
+                                            'Sin proveedor'
+                                        }}
+                                    </td>
+                                    <td
+                                        class="hidden px-4 py-2.5 text-muted-foreground lg:table-cell"
+                                    >
+                                        {{
+                                            buy.user
+                                                ? `${buy.user.name} ${buy.user.lastname ?? ''}`
+                                                : '—'
+                                        }}
+                                    </td>
+                                    <td
+                                        class="px-4 py-2.5 text-muted-foreground"
+                                    >
+                                        {{
+                                            PAYMENT_METHODS[
+                                                buy.payment_method
+                                            ] ?? buy.payment_method
+                                        }}
+                                    </td>
+                                    <td
+                                        class="px-4 py-2.5 text-right tabular-nums"
+                                    >
+                                        {{ buy.buy_details_count ?? 0 }}
+                                    </td>
+                                    <td
+                                        class="px-4 py-2.5 text-right font-semibold whitespace-nowrap tabular-nums"
+                                    >
+                                        {{ formatMoney(buy.total) }}
+                                    </td>
+                                    <td class="px-4 py-2.5">
+                                        <StateBadge
+                                            :tone="
+                                                STATUS[buy.payment_status]
+                                                    ?.tone ?? 'muted'
+                                            "
+                                            :label="
+                                                STATUS[buy.payment_status]
+                                                    ?.label ??
+                                                buy.payment_status
+                                            "
+                                        />
+                                    </td>
+                                    <td class="px-4 py-2">
+                                        <div class="flex justify-end">
+                                            <Button
+                                                v-if="
+                                                    can('delete buys') &&
+                                                    !buy.received_at
+                                                "
+                                                type="button"
+                                                variant="ghost"
+                                                class="size-11 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                                :aria-label="`Eliminar compra ${buy.voucher_number}`"
+                                                :title="`Eliminar compra ${buy.voucher_number}`"
+                                                :disabled="
+                                                    deleteForm.processing
+                                                "
+                                                @click="deleteBuy(buy)"
+                                            >
+                                                <Trash2 aria-hidden="true" />
+                                            </Button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+
+                        <ul
+                            class="divide-y transition-opacity md:hidden"
+                            :class="loading ? 'opacity-60' : ''"
+                        >
+                            <li
+                                v-for="buy in buys"
+                                :key="buy.id"
+                                class="flex items-center gap-3 px-4 py-3"
+                            >
+                                <div class="min-w-0 flex-1">
+                                    <p class="truncate font-semibold">
+                                        {{
+                                            buy.provider?.company_name ??
+                                            'Sin proveedor'
+                                        }}
+                                    </p>
+                                    <p
+                                        class="truncate text-xs text-muted-foreground tabular-nums"
+                                    >
+                                        {{ buy.voucher_number }} ·
+                                        {{
+                                            formatDate(
+                                                buy.date_time || buy.created_at,
+                                            )
+                                        }}
+                                    </p>
+                                    <StateBadge
+                                        class="mt-1"
+                                        :tone="
+                                            STATUS[buy.payment_status]?.tone ??
+                                            'muted'
+                                        "
+                                        :label="
+                                            STATUS[buy.payment_status]?.label ??
+                                            buy.payment_status
+                                        "
+                                    />
+                                </div>
+                                <p class="text-right font-bold tabular-nums">
+                                    {{ formatMoney(buy.total) }}
+                                </p>
+                                <Button
+                                    v-if="
+                                        can('delete buys') && !buy.received_at
+                                    "
+                                    type="button"
+                                    variant="ghost"
+                                    class="size-11 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                    :aria-label="`Eliminar compra ${buy.voucher_number}`"
+                                    :disabled="deleteForm.processing"
+                                    @click="deleteBuy(buy)"
+                                >
+                                    <Trash2 aria-hidden="true" />
+                                </Button>
+                            </li>
+                        </ul>
+                    </template>
+                    <SimplePager
+                        class="border-t"
+                        :prev-url="props.buys.prev_page_url"
+                        :next-url="props.buys.next_page_url"
+                        :from="props.buys.from"
+                        :to="props.buys.to"
+                        noun="compras"
+                    />
+                </div>
+            </section>
+        </div>
+
+        <!-- Registrar compra -->
+        <FormSheet
+            v-model:open="sheetOpen"
+            title="Registrar compra"
+            description="Copia los datos del comprobante del proveedor."
+        >
+            <form
+                id="buy-form"
+                class="grid gap-5"
+                novalidate
+                @submit.prevent="submit"
+            >
+                <FieldBlock
+                    label="Proveedor"
+                    for="id_provider"
+                    :error="form.errors.id_provider"
+                >
+                    <select
+                        id="id_provider"
+                        v-model="form.id_provider"
+                        required
+                        :aria-invalid="!!form.errors.id_provider || undefined"
+                        :class="fieldClass"
+                    >
+                        <option value="" disabled>Elige el proveedor</option>
+                        <option
+                            v-for="provider in providers"
+                            :key="provider.id"
+                            :value="provider.id"
+                        >
+                            {{ provider.company_name }}
+                        </option>
+                    </select>
+                </FieldBlock>
+                <FieldBlock
+                    label="N.° de comprobante"
+                    for="voucher_number"
+                    hint="Tal como figura en la boleta o factura."
+                    :error="form.errors.voucher_number"
+                >
+                    <input
+                        id="voucher_number"
+                        v-model="form.voucher_number"
+                        type="text"
+                        required
+                        maxlength="255"
+                        autocomplete="off"
+                        placeholder="Ej.: F001-001245"
+                        aria-describedby="voucher_number-hint"
+                        :aria-invalid="
+                            !!form.errors.voucher_number || undefined
+                        "
+                        :class="[fieldClass, 'tabular-nums']"
+                    />
+                </FieldBlock>
+                <div class="grid gap-5 sm:grid-cols-2">
+                    <FieldBlock
+                        label="Total pagado"
+                        for="total"
+                        :error="form.errors.total"
+                    >
+                        <MoneyField
                             id="total"
                             v-model="form.total"
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            placeholder="Ej: 150.30"
                             required
+                            :invalid="!!form.errors.total"
                         />
-                        <InputError :message="form.errors.total" />
-                    </div>
-
-                    <div class="grid gap-2">
-                        <Label for="payment_method">Metodo de pago</Label>
+                    </FieldBlock>
+                    <FieldBlock
+                        label="Fecha"
+                        for="date_time"
+                        optional
+                        hint="Si la dejas vacía, se usa hoy."
+                        :error="form.errors.date_time"
+                    >
+                        <input
+                            id="date_time"
+                            v-model="form.date_time"
+                            type="date"
+                            aria-describedby="date_time-hint"
+                            :class="fieldClass"
+                        />
+                    </FieldBlock>
+                    <FieldBlock
+                        label="Forma de pago"
+                        for="payment_method"
+                        :error="form.errors.payment_method"
+                    >
                         <select
                             id="payment_method"
                             v-model="form.payment_method"
                             required
-                            class="h-9 rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-slate-500"
+                            :class="fieldClass"
                         >
-                            <option value="">Seleccione</option>
-                            <option value="cash">Efectivo</option>
-                            <option value="card">Tarjeta</option>
-                            <option value="yape">Yape</option>
-                            <option value="plin">Plin</option>
+                            <option
+                                v-for="(label, key) in PAYMENT_METHODS"
+                                :key="key"
+                                :value="key"
+                            >
+                                {{ label }}
+                            </option>
                         </select>
-                        <InputError :message="form.errors.payment_method" />
-                    </div>
-
-                    <div class="grid gap-2">
-                        <Label for="payment_status">Estado de pago</Label>
+                    </FieldBlock>
+                    <FieldBlock
+                        label="Estado"
+                        for="payment_status"
+                        :error="form.errors.payment_status"
+                    >
                         <select
                             id="payment_status"
                             v-model="form.payment_status"
                             required
-                            class="h-9 rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-slate-500"
+                            :class="fieldClass"
                         >
-                            <option value="">Seleccione</option>
-                            <option value="cancelled">Cancelado</option>
                             <option value="pending">Pendiente</option>
                             <option value="delivered">Entregado</option>
+                            <option value="cancelled">Cancelado</option>
                         </select>
-                        <InputError :message="form.errors.payment_status" />
-                    </div>
+                    </FieldBlock>
+                </div>
+                <InputError :message="buyErrors.branch_id" />
+            </form>
 
-                    <div class="col-span-full">
-                        <Button
-                            type="submit"
-                            :disabled="form.processing || orderForm.processing"
-                            >Registrar compra</Button
-                        >
-                    </div>
-                </form>
-            </section>
-
-            <section
-                class="mt-5 rounded-xl border border-red-200 bg-gradient-to-br from-white to-red-50 p-5 shadow-sm transition-colors dark:border-red-900/60 dark:from-slate-900 dark:to-slate-900"
-            >
-                <div
-                    class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between"
+            <template #footer>
+                <Button
+                    type="button"
+                    variant="outline"
+                    :class="touchButton"
+                    @click="sheetOpen = false"
                 >
-                    <div>
-                        <h2
-                            class="text-lg font-semibold text-red-700 dark:text-red-400"
-                        >
-                            Alerta critica: productos agotados
-                        </h2>
-                        <p class="text-sm text-slate-600 dark:text-slate-400">
-                            Stock en 0. Estos productos deben incluirse primero
-                            en el pedido.
-                        </p>
-                    </div>
-                    <div class="flex flex-wrap gap-2">
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            @click="selectAllFromList(outOfStockProducts)"
-                        >
-                            Seleccionar todos
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            @click="clearSelectionFromList(outOfStockProducts)"
-                        >
-                            Limpiar seccion
-                        </Button>
-                    </div>
-                </div>
-
-                <div class="mt-4 overflow-x-auto">
-                    <table class="w-full min-w-[760px] text-sm">
-                        <thead
-                            class="border-b border-slate-200 text-left dark:border-slate-700"
-                        >
-                            <tr>
-                                <th class="px-2 py-2">Sel.</th>
-                                <th class="px-2 py-2">Codigo</th>
-                                <th class="px-2 py-2">Producto</th>
-                                <th class="px-2 py-2">Stock</th>
-                                <th class="px-2 py-2">Cantidad a pedir</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr v-if="outOfStockProducts.length === 0">
-                                <td
-                                    colspan="5"
-                                    class="px-2 py-4 text-center text-slate-500 dark:text-slate-400"
-                                >
-                                    No hay productos agotados.
-                                </td>
-                            </tr>
-                            <tr
-                                v-for="product in outOfStockProducts"
-                                :key="product.id"
-                                class="border-b border-slate-100 dark:border-slate-800"
-                            >
-                                <td class="px-2 py-2">
-                                    <input
-                                        type="checkbox"
-                                        :checked="isSelected(product.id)"
-                                        @change="toggleSelection(product.id)"
-                                    />
-                                </td>
-                                <td class="px-2 py-2">{{ product.code }}</td>
-                                <td class="px-2 py-2">{{ product.name }}</td>
-                                <td
-                                    class="px-2 py-2 font-semibold text-red-700 dark:text-red-400"
-                                >
-                                    {{ product.stock }}
-                                </td>
-                                <td class="px-2 py-2">
-                                    <input
-                                        v-model.number="
-                                            restockByProduct[product.id]
-                                        "
-                                        type="number"
-                                        min="1"
-                                        class="h-9 w-28 rounded-md border border-slate-300 bg-white px-2 text-slate-900 outline-none focus:border-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-slate-500"
-                                        @focus="normalizeQuantity(product)"
-                                    />
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </section>
-
-            <section
-                class="mt-5 rounded-xl border border-amber-200 bg-gradient-to-br from-white to-amber-50 p-5 shadow-sm transition-colors dark:border-amber-900/60 dark:from-slate-900 dark:to-slate-900"
-            >
-                <div
-                    class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between"
-                >
-                    <div>
-                        <h2
-                            class="text-lg font-semibold text-amber-700 dark:text-amber-400"
-                        >
-                            Alerta preventiva: stock bajo
-                        </h2>
-                        <label
-                            v-if="props.branches.length > 1"
-                            class="mt-2 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"
-                        >
-                            Sucursal
-                            <select
-                                :value="props.stock_branch_id ?? ''"
-                                class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                                @change="selectStockBranch"
-                            >
-                                <option
-                                    v-for="branch in props.branches"
-                                    :key="branch.id"
-                                    :value="branch.id"
-                                >
-                                    {{ branch.name }}
-                                </option>
-                            </select>
-                        </label>
-                        <p class="text-sm text-slate-600 dark:text-slate-400">
-                            Productos con stock entre 1 y 5. Usalos para pedidos
-                            de reposicion.
-                        </p>
-                    </div>
-                    <div class="flex flex-wrap gap-2">
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            @click="selectAllFromList(lowStockWarningProducts)"
-                        >
-                            Seleccionar todos
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            @click="
-                                clearSelectionFromList(lowStockWarningProducts)
-                            "
-                        >
-                            Limpiar seccion
-                        </Button>
-                    </div>
-                </div>
-
-                <div class="mt-4 overflow-x-auto">
-                    <table class="w-full min-w-[760px] text-sm">
-                        <thead
-                            class="border-b border-slate-200 text-left dark:border-slate-700"
-                        >
-                            <tr>
-                                <th class="px-2 py-2">Sel.</th>
-                                <th class="px-2 py-2">Codigo</th>
-                                <th class="px-2 py-2">Producto</th>
-                                <th class="px-2 py-2">Stock</th>
-                                <th class="px-2 py-2">Cantidad a pedir</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr v-if="lowStockWarningProducts.length === 0">
-                                <td
-                                    colspan="5"
-                                    class="px-2 py-4 text-center text-slate-500 dark:text-slate-400"
-                                >
-                                    No hay productos con stock bajo.
-                                </td>
-                            </tr>
-                            <tr
-                                v-for="product in lowStockWarningProducts"
-                                :key="product.id"
-                                class="border-b border-slate-100 dark:border-slate-800"
-                            >
-                                <td class="px-2 py-2">
-                                    <input
-                                        type="checkbox"
-                                        :checked="isSelected(product.id)"
-                                        @change="toggleSelection(product.id)"
-                                    />
-                                </td>
-                                <td class="px-2 py-2">{{ product.code }}</td>
-                                <td class="px-2 py-2">{{ product.name }}</td>
-                                <td
-                                    class="px-2 py-2 font-semibold text-amber-700 dark:text-amber-400"
-                                >
-                                    {{ product.stock }}
-                                </td>
-                                <td class="px-2 py-2">
-                                    <input
-                                        v-model.number="
-                                            restockByProduct[product.id]
-                                        "
-                                        type="number"
-                                        min="1"
-                                        class="h-9 w-28 rounded-md border border-slate-300 bg-white px-2 text-slate-900 outline-none focus:border-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-slate-500"
-                                        @focus="normalizeQuantity(product)"
-                                    />
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-
-                <div
-                    class="mt-4 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 md:grid-cols-2 xl:grid-cols-4 dark:border-slate-700 dark:bg-slate-800/70"
+                    Cancelar
+                </Button>
+                <Button
+                    type="submit"
+                    form="buy-form"
+                    :class="touchButton"
+                    :disabled="form.processing"
                 >
                     <span
-                        class="rounded-full bg-sky-100 px-3 py-1 text-xs font-medium text-sky-700 dark:bg-sky-900/40 dark:text-sky-300"
-                    >
-                        Proveedor vinculado:
-                        {{ selectedProviderName || 'Sin seleccionar' }}
-                    </span>
-                    <span
-                        class="rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
-                    >
-                        Productos seleccionados: {{ selectedItemsCount }}
-                    </span>
-                    <span
-                        class="rounded-full bg-indigo-100 px-3 py-1 text-xs font-medium text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300"
-                    >
-                        Unidades por pedir: {{ selectedTotalUnits }}
-                    </span>
-                    <label class="text-sm text-slate-700 dark:text-slate-300">
-                        Objetivo de stock:
-                        <input
-                            v-model.number="targetRestockTo"
-                            type="number"
-                            min="1"
-                            class="ml-2 h-9 w-24 rounded-md border border-slate-300 bg-white px-2 text-slate-900 outline-none focus:border-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-slate-500"
-                        />
-                    </label>
-                    <label class="text-sm text-slate-700 dark:text-slate-300">
-                        Pago pedido:
-                        <select
-                            v-model="orderForm.payment_method"
-                            class="ml-2 h-9 rounded-md border border-slate-300 bg-white px-3 text-slate-900 outline-none focus:border-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-slate-500"
-                        >
-                            <option value="cash">Efectivo</option>
-                            <option value="card">Tarjeta</option>
-                            <option value="yape">Yape</option>
-                            <option value="plin">Plin</option>
-                        </select>
-                    </label>
-                    <Button
-                        type="button"
-                        :disabled="orderForm.processing || !form.id_provider"
-                        @click="createOrder"
-                    >
-                        Crear pedido al proveedor ({{ selectedItemsCount }})
-                    </Button>
-                </div>
-            </section>
-
-            <section
-                class="mt-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900"
-            >
-                <h2
-                    class="text-lg font-semibold text-slate-900 dark:text-slate-100"
-                >
-                    Historial de compras
-                </h2>
-
-                <div class="mt-4 overflow-x-auto">
-                    <table class="w-full min-w-[980px] text-sm">
-                        <thead
-                            class="border-b border-slate-200 text-left dark:border-slate-700"
-                        >
-                            <tr>
-                                <th class="px-2 py-2">Comprobante</th>
-                                <th class="px-2 py-2">Proveedor</th>
-                                <th class="px-2 py-2">Usuario</th>
-                                <th class="px-2 py-2">Total</th>
-                                <th class="px-2 py-2">Metodo</th>
-                                <th class="px-2 py-2">Estado</th>
-                                <th class="px-2 py-2">Detalles</th>
-                                <th class="px-2 py-2 text-right">Acciones</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr v-if="buys.length === 0">
-                                <td
-                                    colspan="8"
-                                    class="px-2 py-4 text-center text-slate-500 dark:text-slate-400"
-                                >
-                                    No hay compras registradas.
-                                </td>
-                            </tr>
-                            <tr
-                                v-for="buy in buys"
-                                :key="buy.id"
-                                class="border-b border-slate-100 dark:border-slate-800"
-                            >
-                                <td
-                                    class="px-2 py-2 font-medium text-slate-900 dark:text-slate-100"
-                                >
-                                    {{ buy.voucher_number }}
-                                </td>
-                                <td
-                                    class="px-2 py-2 text-slate-700 dark:text-slate-300"
-                                >
-                                    {{
-                                        buy.provider?.company_name ??
-                                        `#${buy.id_provider}`
-                                    }}
-                                </td>
-                                <td
-                                    class="px-2 py-2 text-slate-700 dark:text-slate-300"
-                                >
-                                    {{
-                                        buy.user
-                                            ? `${buy.user.name} ${buy.user.lastname}`
-                                            : `#${buy.id_users}`
-                                    }}
-                                </td>
-                                <td
-                                    class="px-2 py-2 text-slate-700 dark:text-slate-300"
-                                >
-                                    {{ formatCurrency(Number(buy.total)) }}
-                                </td>
-                                <td
-                                    class="px-2 py-2 text-slate-700 dark:text-slate-300"
-                                >
-                                    {{ buy.payment_method }}
-                                </td>
-                                <td class="px-2 py-2">
-                                    <span
-                                        class="rounded-full px-2 py-1 text-xs font-medium"
-                                        :class="
-                                            buy.payment_status === 'delivered'
-                                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300'
-                                                : buy.payment_status ===
-                                                    'pending'
-                                                  ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300'
-                                                  : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
-                                        "
-                                    >
-                                        {{ buy.payment_status }}
-                                    </span>
-                                </td>
-                                <td
-                                    class="px-2 py-2 text-slate-700 dark:text-slate-300"
-                                >
-                                    {{ buy.buy_details_count ?? 0 }}
-                                </td>
-                                <td class="px-2 py-2 text-right">
-                                    <Button
-                                        type="button"
-                                        variant="destructive"
-                                        size="sm"
-                                        :disabled="deleteForm.processing"
-                                        @click="deleteBuy(buy)"
-                                    >
-                                        Eliminar
-                                    </Button>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-                <SimplePager
-                    :prev-url="props.buys.prev_page_url"
-                    :next-url="props.buys.next_page_url"
-                />
-            </section>
-        </main>
+                        v-if="form.processing"
+                        aria-hidden="true"
+                        class="size-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+                    />
+                    Registrar compra
+                </Button>
+            </template>
+        </FormSheet>
     </AppLayout>
 </template>

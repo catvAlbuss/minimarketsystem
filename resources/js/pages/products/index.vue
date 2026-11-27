@@ -1,26 +1,65 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import {
+    Barcode,
+    PackageOpen,
+    PackagePlus,
+    Pencil,
+    Plus,
+    SearchX,
+    Trash2,
+    TrendingDown,
+    TrendingUp,
+    X,
+} from 'lucide-vue-next';
+import {
+    computed,
+    onBeforeUnmount,
+    onMounted,
+    reactive,
+    ref,
+    watch,
+} from 'vue';
 import ProductsController from '@/actions/App/Http/Controllers/ProductsController';
+import BusyBar from '@/components/catalog/BusyBar.vue';
+import EmptyBlock from '@/components/catalog/EmptyBlock.vue';
+import ExpiryBadge from '@/components/catalog/ExpiryBadge.vue';
+import FieldBlock from '@/components/catalog/FieldBlock.vue';
+import {
+    afterSheetClose,
+    fieldClass,
+    labelClass,
+    touchButton,
+} from '@/components/catalog/fields';
+import FormSheet from '@/components/catalog/FormSheet.vue';
+import ImageField from '@/components/catalog/ImageField.vue';
+import ImageThumb from '@/components/catalog/ImageThumb.vue';
+import LoadFailed from '@/components/catalog/LoadFailed.vue';
+import MoneyField from '@/components/catalog/MoneyField.vue';
+import SearchField from '@/components/catalog/SearchField.vue';
+import StateBadge from '@/components/catalog/StateBadge.vue';
+import StockBadge from '@/components/catalog/StockBadge.vue';
+import { useCan } from '@/components/catalog/useCan';
+import { useVisitLoading } from '@/components/catalog/useVisitLoading';
+import RoutePlate from '@/components/hyper/RoutePlate.vue';
 import InputError from '@/components/InputError.vue';
 import SimplePager from '@/components/SimplePager.vue';
 import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
+import { useAlerts } from '@/composables/useAlerts';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { formatMoney } from '@/lib/format';
+import { routeInk } from '@/lib/routeColors';
 import { index as productsIndex } from '@/routes/products';
 import { type BreadcrumbItem } from '@/types';
 
 const breadcrumbs: BreadcrumbItem[] = [
-    {
-        title: 'Productos',
-        href: productsIndex().url,
-    },
+    { title: 'Productos', href: productsIndex().url },
 ];
 
-type Category = {
-    id: number;
-    name: string;
-};
+type Category = { id: number; name: string };
+
+type TaxAffectation = '10' | '20' | '30';
+type UnitCode = 'NIU' | 'KGM' | 'LTR' | 'ZZ';
 
 type Products = {
     id: number;
@@ -28,13 +67,18 @@ type Products = {
     code: string;
     name: string;
     description: string;
-    unit_price: number;
-    higher_price: number | null;
+    unit_price: number | string;
+    higher_price: number | string | null;
     stock: number;
     expiration_date: string;
     promotion_discount: number;
     state: 'active' | 'inactive';
     image: string | null;
+    cost_price?: number | string | null;
+    tax_affectation?: TaxAffectation | null;
+    unit_code?: UnitCode | null;
+    icbper?: boolean | number | null;
+    category?: Category | null;
     barcodes?: { barcode: string; units_per_pack: number }[];
 };
 
@@ -42,6 +86,9 @@ type PaginatedProducts = {
     data: Products[];
     prev_page_url: string | null;
     next_page_url: string | null;
+    from?: number | null;
+    to?: number | null;
+    total?: number | null;
 };
 
 type props = {
@@ -50,9 +97,19 @@ type props = {
     // El stock que se ve y se edita es el de esta sucursal (catálogo compartido, ADR-010).
     branches: { id: number; name: string }[];
     stock_branch_id: number | null;
+    filters?: {
+        search?: string;
+        branch_id?: number | null;
+        category_id?: number | null;
+        state?: string | null;
+    };
 };
 
 const props = defineProps<props>();
+const can = useCan();
+const alerts = useAlerts();
+const { loading, failed, retry } = useVisitLoading();
+
 const products = computed<Products[]>(() =>
     Array.isArray(props.products)
         ? props.products
@@ -66,28 +123,109 @@ const stockBranchName = computed(
     () =>
         props.branches.find((b) => b.id === props.stock_branch_id)?.name ?? '',
 );
-const selectStockBranch = (event: Event) => {
+const branchInk = computed(() =>
+    props.stock_branch_id && props.branches.length > 1
+        ? routeInk(
+              props.stock_branch_id,
+              props.branches.map((b) => b.id),
+          )
+        : 'var(--brand)',
+);
+
+// ── Filtros (se resuelven en el servidor) ─────────────────────────────────
+const filters = reactive({
+    search: props.filters?.search ?? '',
+    category_id: props.filters?.category_id ?? ('' as number | ''),
+    state: props.filters?.state ?? '',
+});
+const hasFilters = computed(
+    () =>
+        filters.search !== '' ||
+        filters.category_id !== '' ||
+        filters.state !== '',
+);
+
+const visitList = (branchId: number | string | null = props.stock_branch_id) =>
     router.get(
         ProductsController.index.url(),
-        { branch_id: (event.target as HTMLSelectElement).value },
-        { preserveScroll: true },
+        {
+            search: filters.search || undefined,
+            category_id: filters.category_id || undefined,
+            state: filters.state || undefined,
+            branch_id: branchId || undefined,
+        },
+        { preserveState: true, preserveScroll: true, replace: true },
     );
+
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+watch(
+    () => filters.search,
+    () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => visitList(), 300);
+    },
+);
+watch(
+    () => [filters.category_id, filters.state],
+    () => visitList(),
+);
+
+const clearFilters = () => {
+    filters.search = '';
+    filters.category_id = '';
+    filters.state = '';
 };
 
+const selectStockBranch = (event: Event) =>
+    visitList((event.target as HTMLSelectElement).value);
+
+// ── Atajos de teclado: "/" busca, "N" agrega ─────────────────────────────
+const searchField = ref<InstanceType<typeof SearchField> | null>(null);
+const onShortcut = (event: KeyboardEvent) => {
+    const target = event.target as HTMLElement | null;
+    if (
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        sheetOpen.value ||
+        document.body.classList.contains('swal2-shown') ||
+        target?.closest('input, textarea, select, [contenteditable="true"]')
+    ) {
+        return;
+    }
+    if (event.key === '/') {
+        event.preventDefault();
+        searchField.value?.focus();
+    } else if (event.key.toLowerCase() === 'n' && can('create products')) {
+        event.preventDefault();
+        openCreate();
+    }
+};
+onMounted(() => window.addEventListener('keydown', onShortcut));
+onBeforeUnmount(() => window.removeEventListener('keydown', onShortcut));
+
+// ── Ficha del producto ────────────────────────────────────────────────────
+const sheetOpen = ref(false);
 const editingId = ref<number | null>(null);
+const currentImage = ref<string | null>(null);
 
 const form = useForm({
-    id_categories: props.categories?.[0]?.id ?? '',
+    id_categories: props.categories?.[0]?.id ?? ('' as number | ''),
     code: '',
     name: '',
     description: '',
-    unit_price: 0,
-    higher_price: 0,
+    unit_price: 0 as number | string,
+    higher_price: 0 as number | string,
     stock: 0,
     expiration_date: '',
     promotion_discount: 0,
-    state: 'active',
+    state: 'active' as 'active' | 'inactive',
     image: null as File | null,
+    // Costo (para la ganancia) y datos de la facturación electrónica (catálogos 07 y 03 de SUNAT).
+    cost_price: null as number | string | null,
+    tax_affectation: '10' as TaxAffectation,
+    unit_code: 'NIU' as UnitCode,
+    icbper: false,
     // Códigos de barras adicionales: EAN de la unidad, del pack (x6, x12) o del proveedor.
     barcodes: [] as { barcode: string; units_per_pack: number }[],
     branch_id: props.stock_branch_id,
@@ -95,33 +233,33 @@ const form = useForm({
     expected_stock: null as number | null,
 });
 
-// Image preview URL (local blob for new uploads, or existing URL)
-const imagePreviewUrl = ref<string | null>(null);
-
-const onFileChange = (event: Event) => {
-    const file = (event.target as HTMLInputElement).files?.[0] ?? null;
-    form.image = file;
-    if (file) {
-        imagePreviewUrl.value = URL.createObjectURL(file);
-    } else {
-        imagePreviewUrl.value = null;
-    }
-};
-
 const deleteForm = useForm({});
-const deleteError = computed(
-    () => (deleteForm.errors as Record<string, string | undefined>).delete,
-);
-
 const isEditing = computed(() => editingId.value !== null);
+const editingProduct = computed(
+    () => products.value.find((p) => p.id === editingId.value) ?? null,
+);
+const errors = computed(
+    () => form.errors as Record<string, string | undefined>,
+);
+const barcodeErrors = computed(() =>
+    Object.entries(errors.value)
+        .filter(([key, message]) => key.startsWith('barcodes') && message)
+        .map(([, message]) => message as string),
+);
 
 const resetForm = (): void => {
     editingId.value = null;
     form.reset();
     form.clearErrors();
     form.id_categories = props.categories?.[0]?.id ?? '';
+    form.branch_id = props.stock_branch_id;
     form.image = null;
-    imagePreviewUrl.value = null;
+    currentImage.value = null;
+};
+
+const openCreate = (): void => {
+    resetForm();
+    sheetOpen.value = true;
 };
 
 const startEdit = (products: Products): void => {
@@ -136,23 +274,35 @@ const startEdit = (products: Products): void => {
     form.higher_price = products.higher_price ?? 0;
     form.stock = products.stock;
     form.expected_stock = products.stock;
-    form.expiration_date = products.expiration_date;
+    form.expiration_date = products.expiration_date?.slice(0, 10) ?? '';
     form.promotion_discount = products.promotion_discount;
     form.state = products.state;
     form.image = null;
+    form.cost_price = products.cost_price ?? null;
+    form.tax_affectation = products.tax_affectation ?? '10';
+    form.unit_code = products.unit_code ?? 'NIU';
+    form.icbper = Boolean(products.icbper);
+    form.branch_id = props.stock_branch_id;
     form.barcodes = (products.barcodes ?? []).map((b) => ({
         barcode: b.barcode,
         units_per_pack: b.units_per_pack,
     }));
-    // Show existing image as preview
-    imagePreviewUrl.value = products.image ?? null;
+    currentImage.value = products.image ?? null;
+    sheetOpen.value = true;
 };
 
 const submit = (): void => {
+    const wasEditing = isEditing.value;
     const options = {
         preserveScroll: true,
         forceFormData: true,
-        onSuccess: () => resetForm(),
+        onSuccess: () => {
+            sheetOpen.value = false;
+            resetForm();
+            alerts.toast(
+                wasEditing ? 'Producto actualizado' : 'Producto creado',
+            );
+        },
     };
     if (isEditing.value && editingId.value !== null) {
         // Laravel requires _method spoofing for PUT with multipart/form-data
@@ -162,281 +312,575 @@ const submit = (): void => {
         );
         return;
     }
-    form.post(ProductsController.store.url(), options);
+    form.transform((data) => data).post(
+        ProductsController.store.url(),
+        options,
+    );
 };
 
-const remove = (products: Products): void => {
-    if (!confirm(`Eliminar producto "${products.name}"?`)) {
+const remove = async (products: Products): Promise<void> => {
+    const confirmed = await alerts.confirm(
+        `¿Eliminar «${products.name}»?`,
+        'Deja de verse en el catálogo y en caja. Las ventas y compras pasadas lo siguen mostrando.',
+        { danger: true, confirmText: 'Sí, eliminar' },
+    );
+    if (!confirmed) {
         return;
     }
 
     deleteForm.delete(ProductsController.destroy.url(products.id), {
         preserveScroll: true,
+        onSuccess: () => {
+            if (editingId.value === products.id) {
+                sheetOpen.value = false;
+                resetForm();
+            }
+            alerts.toast('Producto eliminado');
+        },
+        onError: (errs) =>
+            alerts.error(
+                'No se pudo eliminar',
+                (errs as Record<string, string>).delete ??
+                    'Inténtalo de nuevo en un momento.',
+            ),
     });
 };
+
+const removeEditing = async (): Promise<void> => {
+    const current = editingProduct.value;
+    if (!current) {
+        return;
+    }
+    sheetOpen.value = false;
+    await afterSheetClose();
+    await remove(current);
+};
+
+// ── Precio final y ganancia en vivo ──────────────────────────────────────
+const finalPriceOf = (price: number | string, discount: number | string) => {
+    const pct = Math.min(Math.max(Number(discount) || 0, 0), 100);
+
+    return Math.round((Number(price) || 0) * (1 - pct / 100) * 100) / 100;
+};
+const hasCost = (value: unknown) =>
+    value !== null && value !== undefined && value !== '';
+
+const formFinalPrice = computed(() =>
+    finalPriceOf(form.unit_price, form.promotion_discount),
+);
+const formMargin = computed(() =>
+    hasCost(form.cost_price)
+        ? Math.round((formFinalPrice.value - Number(form.cost_price)) * 100) /
+          100
+        : null,
+);
+const formMarginPct = computed(() =>
+    formMargin.value !== null && formFinalPrice.value > 0
+        ? Math.round((formMargin.value / formFinalPrice.value) * 100)
+        : null,
+);
+
+const rowMargin = (p: Products) =>
+    hasCost(p.cost_price)
+        ? finalPriceOf(p.unit_price, p.promotion_discount) -
+          Number(p.cost_price)
+        : null;
+
+const categoryName = (p: Products) =>
+    p.category?.name ??
+    categories.value.find((c) => c.id === p.id_categories)?.name ??
+    'Sin categoría';
+
+const TAX_OPTIONS: { value: TaxAffectation; label: string }[] = [
+    { value: '10', label: 'Gravado con IGV' },
+    { value: '20', label: 'Exonerado' },
+    { value: '30', label: 'Inafecto' },
+];
+const UNIT_OPTIONS: { value: UnitCode; label: string }[] = [
+    { value: 'NIU', label: 'Unidad' },
+    { value: 'KGM', label: 'Kilo' },
+    { value: 'LTR', label: 'Litro' },
+    { value: 'ZZ', label: 'Servicio' },
+];
+
+const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
 </script>
 
 <template>
     <Head title="Productos" />
 
     <AppLayout :breadcrumbs="breadcrumbs">
-        <!-- Main Content -->
-        <main class="min-h-screen bg-gray-50 p-6 dark:bg-gray-900">
-            <!-- Header -->
-            <div class="mb-6 flex items-center justify-between">
-                <div>
-                    <h1
-                        class="text-2xl font-bold text-gray-900 dark:text-white"
-                    >
-                        Gestión de Productos
-                    </h1>
-                </div>
-                <label
-                    v-if="props.branches.length > 1"
-                    class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300"
+        <div class="space-y-5">
+            <RoutePlate
+                as="h1"
+                title="Productos"
+                :ink="branchInk"
+                :subtitle="
+                    stockBranchName
+                        ? `Precios, costos y stock de ${stockBranchName}.`
+                        : 'Precios, costos y stock de tu tienda.'
+                "
+            >
+                <Button
+                    v-if="can('create products')"
+                    type="button"
+                    :class="touchButton"
+                    @click="openCreate"
                 >
-                    Stock de la sucursal
-                    <select
-                        :value="props.stock_branch_id ?? ''"
-                        class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-                        @change="selectStockBranch"
+                    <Plus aria-hidden="true" class="size-5" />
+                    Nuevo producto
+                    <kbd
+                        class="ml-1 hidden rounded border border-brand-foreground/40 px-1.5 text-xs font-semibold sm:inline"
+                        >N</kbd
                     >
-                        <option
-                            v-for="branch in props.branches"
-                            :key="branch.id"
-                            :value="branch.id"
-                        >
-                            {{ branch.name }}
-                        </option>
-                    </select>
-                </label>
-            </div>
+                </Button>
+            </RoutePlate>
 
-            <!-- KPIs Cards -->
+            <!-- Filtros -->
             <div
-                class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+                class="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))]"
             >
-                <!-- Total Productos -->
-                <div
-                    class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:shadow-md dark:border-gray-700 dark:bg-gray-800"
-                >
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <p
-                                class="text-sm font-medium text-gray-600 dark:text-gray-400"
-                            >
-                                Total Productos
-                            </p>
-                            <h3
-                                class="mt-1 text-3xl font-bold text-gray-900 dark:text-white"
-                            >
-                                {{ products.length }}
-                            </h3>
-                        </div>
-                        <div
-                            class="flex h-12 w-12 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-900/30"
-                        >
-                            <svg
-                                class="h-6 w-6 text-blue-600 dark:text-blue-400"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"
-                                />
-                            </svg>
-                        </div>
-                    </div>
+                <div class="sm:col-span-2 lg:col-span-1">
+                    <SearchField
+                        ref="searchField"
+                        v-model="filters.search"
+                        label="Buscar producto por nombre o código"
+                        placeholder="Buscar por nombre o código  ( / )"
+                        :loading="loading && filters.search !== ''"
+                    />
                 </div>
-
-                <!-- Stock Bajo -->
-                <div
-                    class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:shadow-md dark:border-gray-700 dark:bg-gray-800"
+                <select
+                    v-model="filters.category_id"
+                    aria-label="Categoría"
+                    :class="fieldClass"
                 >
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <p
-                                class="text-sm font-medium text-gray-600 dark:text-gray-400"
-                            >
-                                Stock Bajo
-                            </p>
-                            <h3
-                                class="mt-1 text-3xl font-bold text-orange-600 dark:text-orange-400"
-                            >
-                                {{
-                                    products.filter((p) => p.stock < 10).length
-                                }}
-                            </h3>
-                        </div>
-                        <div
-                            class="flex h-12 w-12 items-center justify-center rounded-lg bg-orange-50 dark:bg-orange-900/30"
-                        >
-                            <svg
-                                class="h-6 w-6 text-orange-600 dark:text-orange-400"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-                                />
-                            </svg>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Por Vencer -->
-                <div
-                    class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:shadow-md dark:border-gray-700 dark:bg-gray-800"
+                    <option value="">Todas las categorías</option>
+                    <option v-for="c in categories" :key="c.id" :value="c.id">
+                        {{ c.name }}
+                    </option>
+                </select>
+                <select
+                    v-model="filters.state"
+                    aria-label="Estado"
+                    :class="fieldClass"
                 >
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <p
-                                class="text-sm font-medium text-gray-600 dark:text-gray-400"
-                            >
-                                Por Vencer
-                            </p>
-                            <h3
-                                class="mt-1 text-3xl font-bold text-red-600 dark:text-red-400"
-                            >
-                                {{
-                                    products.filter(
-                                        (p) =>
-                                            new Date(p.expiration_date) <
-                                            new Date(
-                                                Date.now() +
-                                                    7 * 24 * 60 * 60 * 1000,
-                                            ),
-                                    ).length
-                                }}
-                            </h3>
-                        </div>
-                        <div
-                            class="flex h-12 w-12 items-center justify-center rounded-lg bg-red-50 dark:bg-red-900/30"
-                        >
-                            <svg
-                                class="h-6 w-6 text-red-600 dark:text-red-400"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-                                />
-                            </svg>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Valor Inventario -->
-                <div
-                    class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:shadow-md dark:border-gray-700 dark:bg-gray-800"
+                    <option value="">Activos e inactivos</option>
+                    <option value="active">Solo activos</option>
+                    <option value="inactive">Solo inactivos</option>
+                </select>
+                <select
+                    v-if="props.branches.length > 1"
+                    :value="props.stock_branch_id ?? ''"
+                    aria-label="Stock de la sucursal"
+                    :class="fieldClass"
+                    @change="selectStockBranch"
                 >
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <p
-                                class="text-sm font-medium text-gray-600 dark:text-gray-400"
-                            >
-                                Valor Inventario
-                            </p>
-                            <h3
-                                class="mt-1 text-3xl font-bold text-green-600 dark:text-green-400"
-                            >
-                                S/
-                                {{
-                                    products
-                                        .reduce(
-                                            (sum, p) =>
-                                                sum +
-                                                Number(p.unit_price) * p.stock,
-                                            0,
-                                        )
-                                        .toFixed(2)
-                                }}
-                            </h3>
-                        </div>
-                        <div
-                            class="flex h-12 w-12 items-center justify-center rounded-lg bg-green-50 dark:bg-green-900/30"
-                        >
-                            <svg
-                                class="h-6 w-6 text-green-600 dark:text-green-400"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                                />
-                            </svg>
-                        </div>
-                    </div>
-                </div>
+                    <option
+                        v-for="branch in props.branches"
+                        :key="branch.id"
+                        :value="branch.id"
+                    >
+                        Stock de {{ branch.name }}
+                    </option>
+                </select>
             </div>
 
-            <!-- Formulario de Producto -->
-            <section
-                class="mb-6 rounded-xl border border-gray-200 bg-white p-6 shadow-sm dark:border-gray-700 dark:bg-gray-800"
-            >
-                <div class="mb-5 flex items-center gap-3">
-                    <div
-                        class="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-900/30"
-                    >
-                        <svg
-                            class="h-5 w-5 text-blue-600 dark:text-blue-400"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
-                        >
-                            <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                stroke-width="2"
-                                d="M12 6v6m0 0v6m0-6h6m-6 0H6"
-                            />
-                        </svg>
-                    </div>
-                    <div>
-                        <h2
-                            class="text-lg font-bold text-gray-900 dark:text-white"
-                        >
-                            {{
-                                isEditing ? 'Editar producto' : 'Nuevo producto'
-                            }}
-                        </h2>
-                    </div>
-                </div>
+            <LoadFailed v-if="failed" @retry="retry" />
 
-                <form
-                    class="grid gap-5 md:grid-cols-2 lg:grid-cols-3"
-                    @submit.prevent="submit"
+            <section
+                aria-label="Lista de productos"
+                class="overflow-hidden rounded-lg border bg-card"
+                :aria-busy="loading"
+            >
+                <BusyBar :active="loading" />
+
+                <EmptyBlock
+                    v-if="products.length === 0 && hasFilters"
+                    :icon="SearchX"
+                    title="Nada coincide"
+                    text="Prueba con otra palabra, otro código o quita los filtros."
                 >
-                    <!-- Categoría -->
-                    <div class="space-y-2">
-                        <Label
-                            for="id_categories"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Categoría</Label
-                        >
+                    <Button
+                        type="button"
+                        variant="outline"
+                        :class="touchButton"
+                        @click="clearFilters"
+                    >
+                        <X aria-hidden="true" /> Quitar filtros
+                    </Button>
+                </EmptyBlock>
+                <EmptyBlock
+                    v-else-if="products.length === 0"
+                    :icon="PackageOpen"
+                    title="Aún no hay productos"
+                    text="Agrega el primero: con su código, precio y stock ya puedes venderlo en caja."
+                >
+                    <Button
+                        v-if="can('create products')"
+                        type="button"
+                        :class="touchButton"
+                        @click="openCreate"
+                    >
+                        <PackagePlus aria-hidden="true" /> Agregar producto
+                    </Button>
+                </EmptyBlock>
+
+                <template v-else>
+                    <!-- Escritorio y tablet: tabla densa -->
+                    <div
+                        class="hidden overflow-x-auto transition-opacity lg:block"
+                        :class="loading ? 'opacity-60' : ''"
+                    >
+                        <table class="w-full text-sm">
+                            <thead
+                                class="border-b bg-muted/60 text-left text-xs font-semibold text-muted-foreground"
+                            >
+                                <tr>
+                                    <th scope="col" class="px-4 py-3">
+                                        Producto
+                                    </th>
+                                    <th
+                                        scope="col"
+                                        class="hidden px-4 py-3 xl:table-cell"
+                                    >
+                                        Categoría
+                                    </th>
+                                    <th
+                                        scope="col"
+                                        class="px-4 py-3 text-right"
+                                    >
+                                        Precio
+                                    </th>
+                                    <th
+                                        scope="col"
+                                        class="px-4 py-3 text-right"
+                                    >
+                                        Costo
+                                    </th>
+                                    <th
+                                        scope="col"
+                                        class="px-4 py-3 text-right"
+                                    >
+                                        Ganancia
+                                    </th>
+                                    <th scope="col" class="px-4 py-3">Stock</th>
+                                    <th scope="col" class="px-4 py-3">Vence</th>
+                                    <th scope="col" class="px-4 py-3">
+                                        Estado
+                                    </th>
+                                    <th scope="col" class="px-4 py-3">
+                                        <span class="sr-only">Acciones</span>
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y">
+                                <tr
+                                    v-for="p in products"
+                                    :key="p.id"
+                                    class="transition-colors hover:bg-accent/50"
+                                >
+                                    <td class="px-4 py-2.5">
+                                        <div class="flex items-center gap-3">
+                                            <ImageThumb
+                                                :src="p.image"
+                                                :alt="p.name"
+                                                size="sm"
+                                            />
+                                            <div class="min-w-0">
+                                                <p
+                                                    class="truncate font-semibold text-foreground"
+                                                >
+                                                    {{ p.name }}
+                                                </p>
+                                                <p
+                                                    class="text-xs text-muted-foreground tabular-nums"
+                                                >
+                                                    {{ p.code }}
+                                                    <span
+                                                        v-if="
+                                                            p.barcodes?.length
+                                                        "
+                                                    >
+                                                        · +{{
+                                                            p.barcodes.length
+                                                        }}
+                                                        códigos</span
+                                                    >
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td
+                                        class="hidden px-4 py-2.5 text-muted-foreground xl:table-cell"
+                                    >
+                                        {{ categoryName(p) }}
+                                    </td>
+                                    <td
+                                        class="px-4 py-2.5 text-right whitespace-nowrap tabular-nums"
+                                    >
+                                        <span class="font-semibold">{{
+                                            formatMoney(
+                                                finalPriceOf(
+                                                    p.unit_price,
+                                                    p.promotion_discount,
+                                                ),
+                                            )
+                                        }}</span>
+                                        <span
+                                            v-if="
+                                                Number(p.promotion_discount) > 0
+                                            "
+                                            class="block text-xs text-muted-foreground"
+                                        >
+                                            <s>{{
+                                                formatMoney(p.unit_price)
+                                            }}</s>
+                                            −{{ p.promotion_discount }} %
+                                        </span>
+                                    </td>
+                                    <td
+                                        class="px-4 py-2.5 text-right whitespace-nowrap text-muted-foreground tabular-nums"
+                                    >
+                                        {{
+                                            hasCost(p.cost_price)
+                                                ? formatMoney(p.cost_price)
+                                                : 'Sin costo'
+                                        }}
+                                    </td>
+                                    <td
+                                        class="px-4 py-2.5 text-right whitespace-nowrap tabular-nums"
+                                    >
+                                        <span
+                                            v-if="rowMargin(p) !== null"
+                                            class="inline-flex items-center gap-1 font-semibold"
+                                            :class="
+                                                (rowMargin(p) ?? 0) >= 0
+                                                    ? 'text-success'
+                                                    : 'text-destructive'
+                                            "
+                                        >
+                                            <TrendingUp
+                                                v-if="(rowMargin(p) ?? 0) >= 0"
+                                                aria-hidden="true"
+                                                class="size-4"
+                                            />
+                                            <TrendingDown
+                                                v-else
+                                                aria-hidden="true"
+                                                class="size-4"
+                                            />
+                                            {{ formatMoney(rowMargin(p)) }}
+                                        </span>
+                                        <span
+                                            v-else
+                                            class="text-muted-foreground"
+                                            >—</span
+                                        >
+                                    </td>
+                                    <td class="px-4 py-2.5">
+                                        <StockBadge :stock="p.stock" />
+                                    </td>
+                                    <td class="px-4 py-2.5">
+                                        <ExpiryBadge
+                                            :date="p.expiration_date"
+                                        />
+                                    </td>
+                                    <td class="px-4 py-2.5">
+                                        <StateBadge
+                                            :tone="
+                                                p.state === 'active'
+                                                    ? 'ok'
+                                                    : 'muted'
+                                            "
+                                            :label="
+                                                p.state === 'active'
+                                                    ? 'Activo'
+                                                    : 'Inactivo'
+                                            "
+                                        />
+                                    </td>
+                                    <td class="px-4 py-2.5">
+                                        <div
+                                            class="flex items-center justify-end gap-1"
+                                        >
+                                            <Button
+                                                v-if="can('edit products')"
+                                                type="button"
+                                                variant="outline"
+                                                class="h-11"
+                                                @click="startEdit(p)"
+                                            >
+                                                <Pencil aria-hidden="true" />
+                                                Editar
+                                            </Button>
+                                            <Button
+                                                v-if="can('delete products')"
+                                                type="button"
+                                                variant="ghost"
+                                                class="size-11 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                                :aria-label="`Eliminar ${p.name}`"
+                                                :title="`Eliminar ${p.name}`"
+                                                :disabled="
+                                                    deleteForm.processing
+                                                "
+                                                @click="remove(p)"
+                                            >
+                                                <Trash2 aria-hidden="true" />
+                                            </Button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Celular: filas con lo esencial; tocar abre la ficha -->
+                    <ul
+                        class="divide-y transition-opacity lg:hidden"
+                        :class="loading ? 'opacity-60' : ''"
+                    >
+                        <li v-for="p in products" :key="p.id">
+                            <component
+                                :is="can('edit products') ? 'button' : 'div'"
+                                :type="
+                                    can('edit products') ? 'button' : undefined
+                                "
+                                class="flex w-full items-center gap-3 px-4 py-3 text-left"
+                                :class="
+                                    can('edit products')
+                                        ? 'active:bg-accent'
+                                        : ''
+                                "
+                                @click="can('edit products') && startEdit(p)"
+                            >
+                                <ImageThumb :src="p.image" :alt="p.name" />
+                                <span class="min-w-0 flex-1">
+                                    <span
+                                        class="block truncate font-semibold text-foreground"
+                                        >{{ p.name }}</span
+                                    >
+                                    <span
+                                        class="mt-1 flex flex-wrap items-center gap-2 text-sm"
+                                    >
+                                        <StockBadge :stock="p.stock" />
+                                        <ExpiryBadge
+                                            v-if="p.expiration_date"
+                                            :date="p.expiration_date"
+                                        />
+                                        <StateBadge
+                                            v-if="p.state !== 'active'"
+                                            label="Inactivo"
+                                        />
+                                    </span>
+                                </span>
+                                <span
+                                    class="shrink-0 text-right text-base font-bold tabular-nums"
+                                >
+                                    {{
+                                        formatMoney(
+                                            finalPriceOf(
+                                                p.unit_price,
+                                                p.promotion_discount,
+                                            ),
+                                        )
+                                    }}
+                                </span>
+                            </component>
+                        </li>
+                    </ul>
+                </template>
+
+                <SimplePager
+                    v-if="pagination"
+                    class="border-t"
+                    :prev-url="pagination.prev_page_url"
+                    :next-url="pagination.next_page_url"
+                    :from="pagination.from"
+                    :to="pagination.to"
+                    :total="pagination.total"
+                    noun="productos"
+                />
+            </section>
+        </div>
+
+        <!-- Ficha del producto en panel lateral -->
+        <FormSheet
+            v-model:open="sheetOpen"
+            wide
+            :title="isEditing ? 'Editar producto' : 'Nuevo producto'"
+            :description="
+                isEditing
+                    ? `${form.name || 'Producto'} · los cambios se ven al instante en caja.`
+                    : 'Con nombre, código, precio y stock ya se puede vender.'
+            "
+        >
+            <form
+                id="product-form"
+                class="space-y-8"
+                novalidate
+                @submit.prevent="submit"
+            >
+                <!-- Lo básico -->
+                <fieldset class="grid gap-4 sm:grid-cols-2">
+                    <legend class="plate-title mb-3 text-lg">Lo básico</legend>
+                    <FieldBlock
+                        label="Nombre"
+                        for="name"
+                        :error="form.errors.name"
+                        class="sm:col-span-2"
+                    >
+                        <input
+                            id="name"
+                            v-model="form.name"
+                            type="text"
+                            required
+                            placeholder="Ej.: Yogurt natural 1 L"
+                            :aria-invalid="!!form.errors.name || undefined"
+                            :class="fieldClass"
+                        />
+                    </FieldBlock>
+                    <FieldBlock
+                        label="Código"
+                        for="code"
+                        hint="Escanea el código de barras aquí o escribe uno propio."
+                        :error="form.errors.code"
+                    >
+                        <div class="relative">
+                            <Barcode
+                                aria-hidden="true"
+                                class="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground"
+                            />
+                            <input
+                                id="code"
+                                v-model="form.code"
+                                type="text"
+                                required
+                                autocomplete="off"
+                                placeholder="7750182006088"
+                                aria-describedby="code-hint"
+                                :aria-invalid="!!form.errors.code || undefined"
+                                :class="[fieldClass, 'pl-10 tabular-nums']"
+                                @keydown.enter.prevent
+                            />
+                        </div>
+                    </FieldBlock>
+                    <FieldBlock
+                        label="Categoría"
+                        for="id_categories"
+                        :error="form.errors.id_categories"
+                    >
                         <select
                             id="id_categories"
                             v-model="form.id_categories"
                             required
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
+                            :aria-invalid="
+                                !!form.errors.id_categories || undefined
+                            "
+                            :class="fieldClass"
                         >
-                            <option value="" disabled>Seleccione</option>
+                            <option value="" disabled>
+                                Elige una categoría
+                            </option>
                             <option
                                 v-for="c in categories"
                                 :key="c.id"
@@ -445,599 +889,435 @@ const remove = (products: Products): void => {
                                 {{ c.name }}
                             </option>
                         </select>
-                        <InputError :message="form.errors.id_categories" />
-                    </div>
-
-                    <!-- Código -->
-                    <div class="space-y-2">
-                        <Label
-                            for="code"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Código</Label
-                        >
-                        <input
-                            id="code"
-                            v-model="form.code"
-                            type="text"
-                            placeholder="Ej: PROD-001"
-                            required
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                        />
-                        <InputError :message="form.errors.code" />
-                    </div>
-
-                    <!-- Nombre -->
-                    <div class="space-y-2">
-                        <Label
-                            for="name"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Nombre</Label
-                        >
-                        <input
-                            id="name"
-                            v-model="form.name"
-                            type="text"
-                            placeholder="Ej: Yogurt Natural"
-                            required
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                        />
-                        <InputError :message="form.errors.name" />
-                    </div>
-
-                    <!-- Descripción -->
-                    <div class="space-y-2 md:col-span-2">
-                        <Label
-                            for="description"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Descripción</Label
-                        >
-                        <input
+                    </FieldBlock>
+                    <FieldBlock
+                        label="Descripción"
+                        for="description"
+                        hint="Se muestra en la tienda online."
+                        :error="form.errors.description"
+                        class="sm:col-span-2"
+                    >
+                        <textarea
                             id="description"
                             v-model="form.description"
-                            type="text"
-                            placeholder="Descripción del producto"
+                            rows="2"
                             required
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
+                            placeholder="Ej.: Yogurt natural sin azúcar, botella de 1 litro."
+                            aria-describedby="description-hint"
+                            :aria-invalid="
+                                !!form.errors.description || undefined
+                            "
+                            :class="[fieldClass, 'h-auto py-2.5']"
                         />
-                        <InputError :message="form.errors.description" />
-                    </div>
+                    </FieldBlock>
+                </fieldset>
 
-                    <!-- Precio Unitario -->
-                    <div class="space-y-2">
-                        <Label
-                            for="unit_price"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Precio Unitario</Label
-                        >
-                        <input
+                <!-- Precio y ganancia -->
+                <fieldset class="grid gap-4 sm:grid-cols-2">
+                    <legend class="plate-title mb-3 text-lg">
+                        Precio y ganancia
+                    </legend>
+                    <FieldBlock
+                        label="Precio de venta"
+                        for="unit_price"
+                        hint="Con IGV incluido, como lo paga el cliente."
+                        :error="form.errors.unit_price"
+                    >
+                        <MoneyField
                             id="unit_price"
                             v-model="form.unit_price"
-                            type="number"
-                            step="0.01"
-                            placeholder="0.00"
                             required
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
+                            describedby="unit_price-hint"
+                            :invalid="!!form.errors.unit_price"
                         />
-                        <InputError :message="form.errors.unit_price" />
-                    </div>
-
-                    <!-- Precio Mayor -->
-                    <div class="space-y-2">
-                        <Label
-                            for="higher_price"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Precio al Mayor</Label
-                        >
-                        <input
+                    </FieldBlock>
+                    <FieldBlock
+                        label="Costo unitario"
+                        for="cost_price"
+                        optional
+                        hint="Lo que te cuesta cada unidad. Se actualiza al recibir compras."
+                        :error="errors.cost_price"
+                    >
+                        <MoneyField
+                            id="cost_price"
+                            v-model="form.cost_price"
+                            placeholder="Sin costo"
+                            describedby="cost_price-hint"
+                            :invalid="!!errors.cost_price"
+                        />
+                    </FieldBlock>
+                    <FieldBlock
+                        label="Precio al por mayor"
+                        for="higher_price"
+                        hint="Déjalo en 0 si no vendes al por mayor."
+                        :error="form.errors.higher_price"
+                    >
+                        <MoneyField
                             id="higher_price"
                             v-model="form.higher_price"
-                            type="number"
-                            step="0.01"
-                            placeholder="0.00"
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
+                            required
+                            describedby="higher_price-hint"
+                            :invalid="!!form.errors.higher_price"
                         />
-                        <InputError :message="form.errors.higher_price" />
-                    </div>
-
-                    <!-- Códigos de barras -->
-                    <div class="space-y-2 md:col-span-2">
-                        <Label
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Códigos de barras adicionales</Label
-                        >
-                        <p class="text-xs text-gray-500 dark:text-gray-400">
-                            El código principal ya se escanea. Agrega el EAN del
-                            pack (con sus unidades) o el del proveedor.
-                        </p>
-                        <div
-                            v-for="(barcode, index) in form.barcodes"
-                            :key="index"
-                            class="flex items-center gap-2"
-                        >
+                    </FieldBlock>
+                    <FieldBlock
+                        label="Descuento"
+                        for="promotion_discount"
+                        hint="Se aplica igual en caja y online."
+                        :error="form.errors.promotion_discount"
+                    >
+                        <div class="relative">
                             <input
-                                v-model="barcode.barcode"
-                                type="text"
-                                inputmode="numeric"
-                                placeholder="7750182006088"
-                                :aria-label="`Código ${index + 1}`"
-                                class="flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-                            />
-                            <input
-                                v-model.number="barcode.units_per_pack"
+                                id="promotion_discount"
+                                v-model.number="form.promotion_discount"
                                 type="number"
-                                min="1"
-                                :aria-label="`Unidades del código ${index + 1}`"
-                                class="w-24 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                                inputmode="numeric"
+                                min="0"
+                                max="100"
+                                aria-describedby="promotion_discount-hint"
+                                :aria-invalid="
+                                    !!form.errors.promotion_discount ||
+                                    undefined
+                                "
+                                :class="[
+                                    fieldClass,
+                                    'pr-9 text-right tabular-nums',
+                                ]"
                             />
-                            <span class="text-xs text-gray-500">unid.</span>
-                            <button
-                                type="button"
-                                class="text-sm text-red-600 hover:underline"
-                                @click="form.barcodes.splice(index, 1)"
+                            <span
+                                aria-hidden="true"
+                                class="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-sm font-semibold text-muted-foreground"
+                                >%</span
                             >
-                                Quitar
-                            </button>
                         </div>
-                        <button
-                            type="button"
-                            class="text-sm font-medium text-blue-600 hover:underline"
-                            @click="
-                                form.barcodes.push({
-                                    barcode: '',
-                                    units_per_pack: 1,
-                                })
-                            "
-                        >
-                            + Agregar código
-                        </button>
-                        <InputError
-                            v-for="(message, key) in form.errors"
-                            v-show="String(key).startsWith('barcodes')"
-                            :key="key"
-                            :message="message"
-                        />
-                    </div>
+                    </FieldBlock>
 
-                    <!-- Stock -->
-                    <div class="space-y-2">
-                        <Label
-                            for="stock"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Stock<template v-if="stockBranchName">
-                                en {{ stockBranchName }}</template
-                            ></Label
+                    <!-- Resultado en vivo: precio final − costo -->
+                    <div
+                        class="grid gap-3 rounded-md bg-muted px-4 py-3 sm:col-span-2 sm:grid-cols-2"
+                        aria-live="polite"
+                    >
+                        <div>
+                            <p class="text-sm text-muted-foreground">
+                                Precio final al cliente
+                            </p>
+                            <p class="figure-poster mt-1 text-3xl">
+                                {{ formatMoney(formFinalPrice) }}
+                            </p>
+                        </div>
+                        <div>
+                            <p class="text-sm text-muted-foreground">
+                                Ganancia por unidad
+                            </p>
+                            <p
+                                v-if="formMargin !== null"
+                                class="figure-poster mt-1 flex items-center gap-2 text-3xl"
+                                :class="
+                                    formMargin > 0
+                                        ? 'text-success'
+                                        : formMargin < 0
+                                          ? 'text-destructive'
+                                          : 'text-foreground'
+                                "
+                            >
+                                <TrendingUp
+                                    v-if="formMargin > 0"
+                                    aria-hidden="true"
+                                    class="size-6"
+                                />
+                                <TrendingDown
+                                    v-else-if="formMargin < 0"
+                                    aria-hidden="true"
+                                    class="size-6"
+                                />
+                                {{ formatMoney(formMargin) }}
+                            </p>
+                            <p class="mt-1 text-sm font-semibold">
+                                <template v-if="formMargin === null">
+                                    <span
+                                        class="font-normal text-muted-foreground"
+                                        >Escribe el costo para ver cuánto
+                                        ganas.</span
+                                    >
+                                </template>
+                                <template v-else-if="formMargin > 0">
+                                    Ganas {{ formMarginPct }} % del precio.
+                                </template>
+                                <template v-else-if="formMargin < 0">
+                                    Pierdes en cada venta: sube el precio o baja
+                                    el descuento.
+                                </template>
+                                <template v-else>No ganas ni pierdes.</template>
+                            </p>
+                        </div>
+                    </div>
+                </fieldset>
+
+                <!-- Stock -->
+                <fieldset class="grid gap-4 sm:grid-cols-2">
+                    <legend class="plate-title mb-3 text-lg">
+                        Stock<template v-if="stockBranchName">
+                            en {{ stockBranchName }}</template
                         >
+                    </legend>
+                    <FieldBlock
+                        :label="
+                            stockBranchName
+                                ? `Stock en ${stockBranchName}`
+                                : 'Stock'
+                        "
+                        for="stock"
+                        hint="Unidades que hay ahora en la tienda."
+                        :error="form.errors.stock || errors.expected_stock"
+                    >
                         <input
                             id="stock"
-                            v-model="form.stock"
+                            v-model.number="form.stock"
                             type="number"
-                            placeholder="0"
+                            inputmode="numeric"
+                            min="0"
                             required
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
+                            aria-describedby="stock-hint"
+                            :aria-invalid="!!form.errors.stock || undefined"
+                            :class="[fieldClass, 'text-right tabular-nums']"
                         />
-                        <InputError :message="form.errors.stock" />
-                    </div>
-
-                    <!-- Fecha Vencimiento -->
-                    <div class="space-y-2">
-                        <Label
-                            for="expiration_date"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Fecha de Vencimiento</Label
-                        >
+                    </FieldBlock>
+                    <FieldBlock
+                        label="Fecha de vencimiento"
+                        for="expiration_date"
+                        :error="form.errors.expiration_date"
+                    >
                         <input
                             id="expiration_date"
                             v-model="form.expiration_date"
                             type="date"
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                        />
-                        <InputError :message="form.errors.expiration_date" />
-                    </div>
-
-                    <!-- Descuento -->
-                    <div class="space-y-2">
-                        <Label
-                            for="promotion_discount"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Descuento %</Label
-                        >
-                        <input
-                            id="promotion_discount"
-                            v-model="form.promotion_discount"
-                            type="number"
-                            min="0"
-                            max="100"
-                            placeholder="0"
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                        />
-                        <InputError :message="form.errors.promotion_discount" />
-                    </div>
-
-                    <!-- Estado -->
-                    <div class="space-y-2">
-                        <Label
-                            for="state"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Estado</Label
-                        >
-                        <select
-                            id="state"
-                            v-model="form.state"
                             required
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
+                            :aria-invalid="
+                                !!form.errors.expiration_date || undefined
+                            "
+                            :class="fieldClass"
+                        />
+                    </FieldBlock>
+                </fieldset>
+
+                <!-- Códigos de barras adicionales -->
+                <fieldset class="space-y-3">
+                    <legend class="plate-title mb-1 text-lg">
+                        Otros códigos de barras
+                    </legend>
+                    <p class="text-sm text-muted-foreground">
+                        El código principal ya se escanea. Agrega el del pack
+                        (con cuántas unidades trae) o el del proveedor.
+                    </p>
+                    <div
+                        v-for="(barcode, index) in form.barcodes"
+                        :key="index"
+                        class="flex items-end gap-2"
+                    >
+                        <label class="grid min-w-0 flex-1 gap-1.5">
+                            <span :class="labelClass"
+                                >Código {{ index + 1 }}</span
+                            >
+                            <input
+                                v-model="barcode.barcode"
+                                type="text"
+                                inputmode="numeric"
+                                autocomplete="off"
+                                placeholder="7750182006088"
+                                :aria-invalid="
+                                    !!errors[`barcodes.${index}.barcode`] ||
+                                    undefined
+                                "
+                                :class="[fieldClass, 'tabular-nums']"
+                                @keydown.enter.prevent
+                            />
+                        </label>
+                        <label class="grid w-28 shrink-0 gap-1.5">
+                            <span :class="labelClass">Unidades</span>
+                            <input
+                                v-model.number="barcode.units_per_pack"
+                                type="number"
+                                inputmode="numeric"
+                                min="1"
+                                :class="[fieldClass, 'text-right tabular-nums']"
+                            />
+                        </label>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            class="size-11 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            :aria-label="`Quitar código ${index + 1}`"
+                            @click="form.barcodes.splice(index, 1)"
                         >
-                            <option value="active">🟢 Activo</option>
-                            <option value="inactive">🔴 Inactivo</option>
+                            <Trash2 aria-hidden="true" />
+                        </Button>
+                    </div>
+                    <InputError
+                        v-for="message in barcodeErrors"
+                        :key="message"
+                        :message="message"
+                    />
+                    <Button
+                        v-if="form.barcodes.length < 10"
+                        type="button"
+                        variant="outline"
+                        :class="touchButton"
+                        @click="addBarcode"
+                    >
+                        <Plus aria-hidden="true" /> Agregar código
+                    </Button>
+                </fieldset>
+
+                <!-- Facturación -->
+                <fieldset class="grid gap-4 sm:grid-cols-2">
+                    <legend class="plate-title mb-3 text-lg">
+                        Boleta y factura
+                    </legend>
+                    <FieldBlock
+                        label="Impuesto (IGV)"
+                        for="tax_affectation"
+                        hint="Casi todo es «Gravado con IGV»."
+                        :error="errors.tax_affectation"
+                    >
+                        <select
+                            id="tax_affectation"
+                            v-model="form.tax_affectation"
+                            aria-describedby="tax_affectation-hint"
+                            :class="fieldClass"
+                        >
+                            <option
+                                v-for="option in TAX_OPTIONS"
+                                :key="option.value"
+                                :value="option.value"
+                            >
+                                {{ option.label }}
+                            </option>
                         </select>
+                    </FieldBlock>
+                    <FieldBlock
+                        label="Se vende por"
+                        for="unit_code"
+                        :error="errors.unit_code"
+                    >
+                        <select
+                            id="unit_code"
+                            v-model="form.unit_code"
+                            :class="fieldClass"
+                        >
+                            <option
+                                v-for="option in UNIT_OPTIONS"
+                                :key="option.value"
+                                :value="option.value"
+                            >
+                                {{ option.label }}
+                            </option>
+                        </select>
+                    </FieldBlock>
+                    <label
+                        class="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border px-3 py-3 sm:col-span-2"
+                    >
+                        <input
+                            v-model="form.icbper"
+                            type="checkbox"
+                            class="mt-0.5 size-5 shrink-0 accent-brand"
+                        />
+                        <span>
+                            <span class="block text-sm font-semibold"
+                                >Es bolsa plástica (impuesto ICBPER)</span
+                            >
+                            <span class="block text-sm text-muted-foreground"
+                                >El impuesto a la bolsa se suma en la
+                                boleta.</span
+                            >
+                        </span>
+                    </label>
+                    <InputError :message="errors.icbper" />
+                </fieldset>
+
+                <!-- Imagen y estado -->
+                <fieldset class="grid gap-4">
+                    <legend class="plate-title mb-3 text-lg">
+                        Imagen y estado
+                    </legend>
+                    <FieldBlock
+                        label="Imagen del producto"
+                        for="image"
+                        optional
+                        :error="errors.image"
+                    >
+                        <ImageField
+                            id="image"
+                            v-model="form.image"
+                            :current="currentImage"
+                            :editing="isEditing"
+                        />
+                    </FieldBlock>
+                    <div class="grid gap-1.5">
+                        <span id="state-label" :class="labelClass">Estado</span>
+                        <div
+                            role="radiogroup"
+                            aria-labelledby="state-label"
+                            class="inline-grid w-full grid-cols-2 gap-1 rounded-md bg-muted p-1 sm:w-80"
+                        >
+                            <label
+                                v-for="option in [
+                                    { value: 'active', label: 'Activo' },
+                                    { value: 'inactive', label: 'Inactivo' },
+                                ]"
+                                :key="option.value"
+                                class="flex h-11 cursor-pointer items-center justify-center rounded text-sm font-semibold transition-colors has-[:checked]:bg-card has-[:checked]:shadow-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring"
+                            >
+                                <input
+                                    v-model="form.state"
+                                    type="radio"
+                                    name="state"
+                                    :value="option.value"
+                                    class="sr-only"
+                                />
+                                {{ option.label }}
+                            </label>
+                        </div>
+                        <p class="text-sm text-muted-foreground">
+                            Un producto inactivo no se vende en caja ni online.
+                        </p>
                         <InputError :message="form.errors.state" />
                     </div>
+                </fieldset>
+            </form>
 
-                    <!-- Imagen -->
-                    <div class="space-y-2 md:col-span-2">
-                        <Label
-                            for="image"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Imagen del producto</Label
-                        >
-                        <div class="flex items-center gap-4">
-                            <!-- Preview -->
-                            <div class="flex-shrink-0">
-                                <img
-                                    v-if="imagePreviewUrl"
-                                    :src="imagePreviewUrl"
-                                    alt="Vista previa"
-                                    class="h-20 w-20 rounded-xl border border-gray-200 object-cover shadow-sm dark:border-gray-700"
-                                />
-                                <div
-                                    v-else
-                                    class="flex h-20 w-20 items-center justify-center rounded-xl border border-dashed border-gray-300 bg-gray-100 text-2xl text-gray-400 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-500"
-                                >
-                                    📷
-                                </div>
-                            </div>
-                            <!-- Input -->
-                            <div class="flex-1">
-                                <input
-                                    id="image"
-                                    type="file"
-                                    accept="image/*"
-                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-blue-700 hover:file:bg-blue-100 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-gray-300 dark:file:bg-blue-900/30 dark:file:text-blue-400 dark:hover:file:bg-blue-900/50"
-                                    @change="onFileChange"
-                                />
-                                <p
-                                    class="mt-1 text-xs text-gray-500 dark:text-gray-400"
-                                >
-                                    JPG, PNG, WEBP · máx. 2 MB.
-                                    {{
-                                        isEditing
-                                            ? 'Deja vacío para conservar la imagen actual.'
-                                            : ''
-                                    }}
-                                </p>
-                                <InputError
-                                    :message="(form.errors as any).image"
-                                />
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Botones -->
-                    <div class="col-span-full flex gap-3 pt-2">
-                        <Button
-                            type="submit"
-                            :disabled="form.processing || deleteForm.processing"
-                            size="lg"
-                        >
-                            <span
-                                v-if="form.processing"
-                                class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"
-                            ></span>
-                            {{ isEditing ? 'Actualizar' : 'Crear Producto' }}
-                        </Button>
-                        <Button
-                            v-if="isEditing"
-                            type="button"
-                            variant="secondary"
-                            @click="resetForm"
-                        >
-                            Cancelar
-                        </Button>
-                    </div>
-                </form>
-            </section>
-
-            <!-- Tabla de Productos -->
-            <section
-                class="rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800"
-            >
-                <div class="border-b border-gray-200 p-6 dark:border-gray-700">
-                    <div class="flex items-center justify-between">
-                        <div class="flex items-center gap-3">
-                            <div
-                                class="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-900/30"
-                            >
-                                <svg
-                                    class="h-5 w-5 text-blue-600 dark:text-blue-400"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"
-                                    />
-                                </svg>
-                            </div>
-                            <div>
-                                <h2
-                                    class="text-lg font-bold text-gray-900 dark:text-white"
-                                >
-                                    Listado de Productos
-                                </h2>
-                                <p
-                                    class="text-sm text-gray-500 dark:text-gray-400"
-                                >
-                                    {{ products.length }} productos registrados
-                                </p>
-                            </div>
-                        </div>
-                        <div
-                            class="flex items-center gap-2 rounded-full bg-blue-50 px-4 py-2 dark:bg-blue-900/30"
-                        >
-                            <span
-                                class="text-sm font-semibold text-blue-700 dark:text-blue-400"
-                                >{{ products.length }}</span
-                            >
-                            <span
-                                class="text-sm text-blue-600 dark:text-blue-400"
-                                >productos</span
-                            >
-                        </div>
-                    </div>
-                </div>
-
-                <div class="overflow-x-auto">
-                    <table class="w-full text-sm">
-                        <thead class="bg-gray-50 dark:bg-gray-900/50">
-                            <tr>
-                                <th
-                                    class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                >
-                                    Imagen
-                                </th>
-                                <th
-                                    class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                >
-                                    Producto
-                                </th>
-                                <th
-                                    class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                >
-                                    Código
-                                </th>
-                                <th
-                                    class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                >
-                                    Categoría
-                                </th>
-                                <th
-                                    class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                >
-                                    Precio
-                                </th>
-                                <th
-                                    class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                >
-                                    Stock
-                                </th>
-                                <th
-                                    class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                >
-                                    Vencimiento
-                                </th>
-                                <th
-                                    class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                >
-                                    Estado
-                                </th>
-                                <th
-                                    class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                >
-                                    Acciones
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr v-if="products.length === 0">
-                                <td colspan="9" class="px-4 py-12 text-center">
-                                    <div
-                                        class="flex flex-col items-center gap-3"
-                                    >
-                                        <svg
-                                            class="h-12 w-12 text-gray-300 dark:text-gray-600"
-                                            fill="none"
-                                            stroke="currentColor"
-                                            viewBox="0 0 24 24"
-                                        >
-                                            <path
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                                stroke-width="2"
-                                                d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"
-                                            />
-                                        </svg>
-                                        <p
-                                            class="text-gray-500 dark:text-gray-400"
-                                        >
-                                            No hay productos registrados
-                                        </p>
-                                        <Button
-                                            type="button"
-                                            @click="editingId = null"
-                                            class="mt-2"
-                                        >
-                                            + Agregar primer producto
-                                        </Button>
-                                    </div>
-                                </td>
-                            </tr>
-                            <tr
-                                v-for="p in products"
-                                :key="p.id"
-                                class="border-t border-gray-100 transition-colors hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-700/50"
-                            >
-                                <td class="px-4 py-3">
-                                    <img
-                                        v-if="p.image"
-                                        :src="p.image"
-                                        :alt="p.name"
-                                        class="h-12 w-12 rounded-lg border border-gray-200 object-cover dark:border-gray-700"
-                                    />
-                                    <div
-                                        v-else
-                                        class="flex h-12 w-12 items-center justify-center rounded-lg bg-gray-100 text-xs text-gray-400 dark:bg-gray-800 dark:text-gray-500"
-                                    >
-                                        📷
-                                    </div>
-                                </td>
-                                <td class="px-4 py-3">
-                                    <div>
-                                        <p
-                                            class="font-semibold text-gray-900 dark:text-white"
-                                        >
-                                            {{ p.name }}
-                                        </p>
-                                        <p
-                                            class="line-clamp-1 text-xs text-gray-500 dark:text-gray-400"
-                                        >
-                                            {{ p.description }}
-                                        </p>
-                                    </div>
-                                </td>
-                                <td class="px-4 py-3">
-                                    <span
-                                        class="rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-700 dark:bg-gray-700 dark:text-gray-300"
-                                        >{{ p.code }}</span
-                                    >
-                                </td>
-                                <td
-                                    class="px-4 py-3 text-gray-600 dark:text-gray-400"
-                                >
-                                    {{
-                                        categories.find(
-                                            (c) => c.id === p.id_categories,
-                                        )?.name || 'Sin categoría'
-                                    }}
-                                </td>
-                                <td class="px-4 py-3">
-                                    <div>
-                                        <p
-                                            class="font-semibold text-gray-900 dark:text-white"
-                                        >
-                                            S/
-                                            {{
-                                                Number(p.unit_price).toFixed(2)
-                                            }}
-                                        </p>
-                                        <p
-                                            v-if="p.higher_price"
-                                            class="text-xs text-gray-500 dark:text-gray-400"
-                                        >
-                                            Mayor: S/
-                                            {{
-                                                Number(p.higher_price).toFixed(
-                                                    2,
-                                                )
-                                            }}
-                                        </p>
-                                    </div>
-                                </td>
-                                <td class="px-4 py-3">
-                                    <span
-                                        class="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium"
-                                        :class="
-                                            p.stock < 10
-                                                ? 'bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-400'
-                                                : 'bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-400'
-                                        "
-                                    >
-                                        <span
-                                            :class="
-                                                p.stock < 10
-                                                    ? 'bg-red-600'
-                                                    : 'bg-green-600'
-                                            "
-                                            class="h-1.5 w-1.5 rounded-full"
-                                        ></span>
-                                        {{ p.stock }} unid.
-                                    </span>
-                                </td>
-                                <td
-                                    class="px-4 py-3 text-gray-600 dark:text-gray-400"
-                                >
-                                    {{
-                                        new Date(
-                                            p.expiration_date,
-                                        ).toLocaleDateString('es-PE')
-                                    }}
-                                </td>
-                                <td class="px-4 py-3">
-                                    <span
-                                        class="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium"
-                                        :class="
-                                            p.state === 'active'
-                                                ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-400'
-                                                : 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-400'
-                                        "
-                                    >
-                                        <span
-                                            :class="
-                                                p.state === 'active'
-                                                    ? 'bg-blue-600'
-                                                    : 'bg-gray-600'
-                                            "
-                                            class="h-1.5 w-1.5 rounded-full"
-                                        ></span>
-                                        {{
-                                            p.state === 'active'
-                                                ? 'Activo'
-                                                : 'Inactivo'
-                                        }}
-                                    </span>
-                                </td>
-                                <td class="px-4 py-3">
-                                    <div class="flex items-center gap-2">
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="secondary"
-                                            @click="startEdit(p)"
-                                        >
-                                            Editar
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="destructive"
-                                            @click="remove(p)"
-                                        >
-                                            Eliminar
-                                        </Button>
-                                    </div>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-                <SimplePager
-                    v-if="pagination"
-                    :prev-url="pagination.prev_page_url"
-                    :next-url="pagination.next_page_url"
-                />
-                <InputError :message="deleteError" class="mt-3 px-6 pb-4" />
-            </section>
-        </main>
+            <template #footer>
+                <Button
+                    v-if="editingProduct && can('delete products')"
+                    type="button"
+                    variant="ghost"
+                    class="mr-auto h-11 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    :disabled="deleteForm.processing || form.processing"
+                    @click="removeEditing"
+                >
+                    <Trash2 aria-hidden="true" /> Eliminar
+                </Button>
+                <Button
+                    type="button"
+                    variant="outline"
+                    :class="touchButton"
+                    @click="sheetOpen = false"
+                >
+                    Cancelar
+                </Button>
+                <Button
+                    type="submit"
+                    form="product-form"
+                    :class="touchButton"
+                    :disabled="form.processing || deleteForm.processing"
+                >
+                    <span
+                        v-if="form.processing"
+                        aria-hidden="true"
+                        class="size-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+                    />
+                    {{ isEditing ? 'Guardar cambios' : 'Crear producto' }}
+                </Button>
+            </template>
+        </FormSheet>
     </AppLayout>
 </template>

@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { Truck } from 'lucide-vue-next';
 import { computed } from 'vue';
+import BarList from '@/components/reports/BarList.vue';
 import EmptyState from '@/components/reports/EmptyState.vue';
 import ReportLayout from '@/components/reports/ReportLayout.vue';
 import StatCard from '@/components/reports/StatCard.vue';
@@ -28,21 +30,32 @@ const totals = computed(() => ({
         0,
     ),
 }));
+
+// El servidor ordena por número de compras; las barras comparan el monto.
+const items = computed(() =>
+    props.topProviders.map((row) => ({
+        key: row.id_provider,
+        label: row.provider?.company_name ?? 'Proveedor eliminado',
+        value: toNumber(row.total_spent),
+        display: formatMoney(row.total_spent),
+        detail: `RUC ${row.provider?.ruc ?? '—'} · ${formatInteger(row.total_buys)} ${toNumber(row.total_buys) === 1 ? 'compra' : 'compras'}`,
+    })),
+);
 </script>
 
 <template>
     <ReportLayout
         title="Proveedores"
-        description="Los 20 proveedores con más compras en el período."
+        description="A quién le compraste más en el período y cuánto le pagaste."
         :period="props.period"
         :href="reports.providers.url()"
     >
         <template #stats>
-            <StatCard label="Compras" :value="formatInteger(totals.buys)" />
             <StatCard
                 label="Monto comprado"
                 :value="formatMoney(totals.spent)"
             />
+            <StatCard label="Compras" :value="formatInteger(totals.buys)" />
             <StatCard
                 label="Proveedores"
                 :value="formatInteger(topProviders.length)"
@@ -51,43 +64,17 @@ const totals = computed(() => ({
 
         <EmptyState
             v-if="topProviders.length === 0"
-            message="Todavía no hay compras registradas."
+            :icon="Truck"
+            message="No registraste compras en este período."
+            hint="Las compras se registran en el módulo Compras."
         />
-        <table v-else class="w-full text-sm">
-            <thead
-                class="bg-slate-50 text-left text-xs text-slate-500 uppercase dark:bg-slate-900 dark:text-slate-400"
+        <template v-else>
+            <h2
+                class="plate-title border-b border-border px-4 py-3 text-lg text-foreground sm:px-5"
             >
-                <tr>
-                    <th scope="col" class="px-4 py-3 font-semibold">
-                        Proveedor
-                    </th>
-                    <th scope="col" class="px-4 py-3 font-semibold">RUC</th>
-                    <th scope="col" class="px-4 py-3 text-right font-semibold">
-                        Compras
-                    </th>
-                    <th scope="col" class="px-4 py-3 text-right font-semibold">
-                        Monto
-                    </th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
-                <tr v-for="row in topProviders" :key="row.id_provider">
-                    <td class="px-4 py-3 font-medium">
-                        {{
-                            row.provider?.company_name ?? 'Proveedor eliminado'
-                        }}
-                    </td>
-                    <td class="px-4 py-3 text-slate-500 tabular-nums">
-                        {{ row.provider?.ruc ?? '—' }}
-                    </td>
-                    <td class="px-4 py-3 text-right tabular-nums">
-                        {{ formatInteger(row.total_buys) }}
-                    </td>
-                    <td class="px-4 py-3 text-right font-medium tabular-nums">
-                        {{ formatMoney(row.total_spent) }}
-                    </td>
-                </tr>
-            </tbody>
-        </table>
+                Los que más te venden
+            </h2>
+            <BarList :items="items" />
+        </template>
     </ReportLayout>
 </template>

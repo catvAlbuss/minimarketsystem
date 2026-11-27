@@ -1,11 +1,40 @@
 <script setup lang="ts">
+import {
+    ArrowRight,
+    ChevronLeft,
+    CircleCheck,
+    ImageOff,
+    LoaderCircle,
+    LocateFixed,
+    Minus,
+    Plus,
+    ShoppingBag,
+    Store,
+    Trash2,
+    Truck,
+    Upload,
+    X,
+} from 'lucide-vue-next';
+import {
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogOverlay,
+    DialogPortal,
+    DialogRoot,
+    DialogTitle,
+} from 'reka-ui';
 import { computed, ref, watch } from 'vue';
 import type {
     CartEntry,
     DeliveryConfig,
+    OnlinePayments,
     Product,
 } from '@/composables/useStorefront';
+import { soles } from './format';
 import TurnstileWidget from './TurnstileWidget.vue';
+
+type PaymentMethod = 'cash' | 'card' | 'yape' | 'plin' | 'online';
 
 const props = defineProps<{
     cartItems: CartEntry[];
@@ -14,7 +43,7 @@ const props = defineProps<{
     checkoutLoading: boolean;
     checkoutMessage: string;
     checkoutError: string;
-    paymentMethod: 'cash' | 'card' | 'yape' | 'plin';
+    paymentMethod: PaymentMethod;
     voucher: 'ticket' | 'invoice';
     document: string;
     customerDni: string;
@@ -39,6 +68,8 @@ const props = defineProps<{
     outOfDeliveryZone: boolean;
     deliveryFee: number;
     deliveryConfig: DeliveryConfig;
+    // Pago en línea con Culqi, si la tienda lo activó (docs/14).
+    onlinePayments?: OnlinePayments;
 }>();
 
 const emit = defineEmits<{
@@ -46,7 +77,7 @@ const emit = defineEmits<{
     decrease: [productId: number];
     remove: [productId: number];
     checkout: [];
-    'update:paymentMethod': [v: 'cash' | 'card' | 'yape' | 'plin'];
+    'update:paymentMethod': [v: PaymentMethod];
     'update:voucher': [v: 'ticket' | 'invoice'];
     'update:document': [v: string];
     'update:customerDni': [v: string];
@@ -64,661 +95,1076 @@ const emit = defineEmits<{
     close: [];
 }>();
 
-const step = ref<1 | 2 | 3>(1);
+const steps = [
+    { id: 1, label: 'Carrito' },
+    { id: 2, label: 'Entrega y datos' },
+    { id: 3, label: 'Pago' },
+] as const;
+type Step = (typeof steps)[number]['id'];
+
+const step = ref<Step>(1);
+const showErrors = ref(false);
 const isEmpty = computed(() => props.cartItems.length === 0);
+const isDone = computed(() => !!props.checkoutMessage && isEmpty.value);
 const requiresPaymentDetails = computed(() =>
     ['yape', 'plin'].includes(props.paymentMethod),
 );
 
-const hasCustomerInfo = computed(
-    () =>
-        props.customerDni.trim().length === 8 &&
-        props.customerName.trim().length >= 2 &&
-        props.customerLastName.trim().length >= 2 &&
-        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(props.customerEmail.trim()),
+const subtotal = computed(() =>
+    props.cartItems.reduce(
+        (sum, row) => sum + row.quantity * Number(row.product.final_price),
+        0,
+    ),
+);
+const savings = computed(() =>
+    props.cartItems.reduce(
+        (sum, row) =>
+            sum +
+            row.quantity *
+                Math.max(
+                    0,
+                    Number(row.product.unit_price) -
+                        Number(row.product.final_price),
+                ),
+        0,
+    ),
 );
 
+const fieldErrors = computed(() => ({
+    dni:
+        props.customerDni.trim().length === 8
+            ? ''
+            : 'Escribe los 8 dígitos de tu DNI.',
+    name: props.customerName.trim().length >= 2 ? '' : 'Escribe tus nombres.',
+    lastName:
+        props.customerLastName.trim().length >= 2
+            ? ''
+            : 'Escribe tus apellidos.',
+    email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(props.customerEmail.trim())
+        ? ''
+        : 'Escribe un correo válido. Ahí te llega tu comprobante.',
+    address:
+        props.deliveryType === 'delivery' &&
+        props.customerAddress.trim().length < 5
+            ? 'Escribe la dirección de entrega.'
+            : '',
+    distance:
+        props.deliveryType === 'delivery' &&
+        (props.estimatedDistance === null || props.estimatedDistance <= 0)
+            ? 'Usa tu ubicación o indica la distancia.'
+            : '',
+    operation:
+        requiresPaymentDetails.value && props.operationNumber.trim().length < 4
+            ? 'Escribe el número de operación.'
+            : '',
+    capture:
+        requiresPaymentDetails.value && !props.paymentCapture
+            ? 'Sube la captura del pago.'
+            : '',
+}));
+
+const hasDeliveryAndCustomer = computed(() => {
+    const e = fieldErrors.value;
+    return (
+        !e.dni &&
+        !e.name &&
+        !e.lastName &&
+        !e.email &&
+        !e.address &&
+        !e.distance &&
+        !props.outOfDeliveryZone
+    );
+});
 const hasPaymentInfo = computed(
-    () =>
-        !requiresPaymentDetails.value ||
-        (props.operationNumber.trim().length >= 4 && !!props.paymentCapture),
+    () => !fieldErrors.value.operation && !fieldErrors.value.capture,
+);
+const captchaReady = computed(
+    () => !props.turnstileSiteKey || !!props.captchaToken,
 );
 
-const hasDeliveryInfo = computed(
-    () =>
-        props.deliveryType === 'store' ||
-        (props.estimatedDistance !== null &&
-            props.estimatedDistance > 0 &&
-            !props.outOfDeliveryZone),
-);
-
-const canGoStep2 = computed(() => !isEmpty.value);
-const canGoStep3 = computed(
-    () => canGoStep2.value && hasCustomerInfo.value && hasPaymentInfo.value,
-);
-const canCheckout = computed(
-    () =>
-        canGoStep3.value &&
-        hasDeliveryInfo.value &&
-        (!props.turnstileSiteKey || !!props.captchaToken) &&
-        !props.checkoutLoading,
-);
-
-const toStep = (next: 1 | 2 | 3) => {
-    if (next === 2 && !canGoStep2.value) return;
-    if (next === 3 && !canGoStep3.value) return;
-    step.value = next;
+const canReach = (target: Step): boolean => {
+    if (target === 1) return true;
+    if (target === 2) return !isEmpty.value;
+    return !isEmpty.value && hasDeliveryAndCustomer.value;
 };
 
-const goNext = () => {
-    if (step.value === 1) toStep(2);
-    else if (step.value === 2) toStep(3);
+const goTo = (target: Step) => {
+    if (target > step.value) {
+        showErrors.value = true;
+        if (!canReach(target)) return;
+    }
+    showErrors.value = false;
+    step.value = target;
 };
 
-const goBack = () => {
-    if (step.value === 3) step.value = 2;
-    else if (step.value === 2) step.value = 1;
+const confirm = () => {
+    showErrors.value = true;
+    if (!hasPaymentInfo.value || !captchaReady.value || props.checkoutLoading)
+        return;
+    emit('checkout');
+};
+
+const errorFor = (key: keyof typeof fieldErrors.value) =>
+    showErrors.value ? fieldErrors.value[key] : '';
+
+/** El carrito se abre desde varios botones: al cerrar, el foco vuelve al que lo abrió. */
+let opener: HTMLElement | null = null;
+const restoreFocus = (event: Event) => {
+    if (opener?.isConnected) {
+        event.preventDefault();
+        opener.focus();
+    }
+    opener = null;
 };
 
 watch(
     () => props.open,
     (isOpen) => {
-        if (isOpen) step.value = 1;
+        if (isOpen) {
+            opener =
+                window.document.activeElement instanceof HTMLElement
+                    ? window.document.activeElement
+                    : null;
+            step.value = 1;
+            showErrors.value = false;
+        }
     },
 );
+
+const value = (event: Event) => (event.target as HTMLInputElement).value;
+const digits = (event: Event, max: number) =>
+    value(event).replace(/\D/g, '').slice(0, max);
+
+const captureName = computed(() => props.paymentCapture?.name ?? '');
+
+const paymentOptions = computed<
+    { id: PaymentMethod; label: string; hint: string }[]
+>(() => [
+    ...(props.onlinePayments?.online
+        ? [
+              {
+                  id: 'online' as const,
+                  label: 'Pagar ahora',
+                  hint: props.onlinePayments.test_mode
+                      ? 'Tarjeta o Yape · modo de prueba'
+                      : 'Tarjeta o Yape · seguro con Culqi',
+              },
+          ]
+        : []),
+    { id: 'yape', label: 'Yape', hint: 'Sube la captura' },
+    { id: 'plin', label: 'Plin', hint: 'Sube la captura' },
+    { id: 'cash', label: 'Efectivo', hint: 'Al recibir o recoger' },
+    { id: 'card', label: 'Tarjeta', hint: 'Al recibir o recoger' },
+]);
+
+const field =
+    'h-12 w-full rounded-md border border-input bg-background px-3 text-base text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 aria-invalid:border-destructive';
+const label = 'mb-1.5 block text-sm font-medium';
+const errorText =
+    'mt-1 text-sm text-destructive dark:text-[color-mix(in_oklch,var(--destructive)_55%,white)]';
+const choice =
+    'flex min-h-14 items-center gap-3 rounded-md border px-3 py-2 text-left transition-colors';
+const choiceOn = 'border-brand ring-1 ring-brand bg-card';
+const choiceOff = 'border-border bg-card hover:bg-secondary';
+const primaryButton =
+    'inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-md bg-brand px-5 text-base font-semibold text-brand-foreground transition-[filter] hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50';
 </script>
 
 <template>
-    <Teleport to="body">
-        <Transition name="fade">
-            <div
-                v-if="open"
-                class="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm"
-                @click="emit('close')"
+    <DialogRoot
+        :open="open"
+        @update:open="(isOpen: boolean) => !isOpen && emit('close')"
+    >
+        <DialogPortal>
+            <DialogOverlay
+                class="fixed inset-0 z-50 bg-foreground/40 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 dark:bg-black/60"
             />
-        </Transition>
-
-        <Transition name="slide">
-            <aside
-                v-if="open"
-                class="fixed top-0 right-0 z-50 flex h-full w-full max-w-xl flex-col border-l border-slate-200 bg-white shadow-2xl"
+            <DialogContent
+                @close-auto-focus="restoreFocus"
+                class="fixed inset-y-0 right-0 z-50 flex w-full flex-col bg-background text-foreground shadow-xl data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:animate-in data-[state=open]:slide-in-from-right sm:max-w-md sm:border-l sm:border-border"
             >
-                <header class="border-b border-slate-200 px-4 py-4 sm:px-5">
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <h2 class="text-base font-bold text-slate-900">
-                                Checkout
-                            </h2>
-                            <p class="text-xs font-medium text-slate-700">
-                                {{ cartCount }} productos en carrito
-                            </p>
-                        </div>
-                        <button
-                            type="button"
-                            class="rounded-lg p-2 text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
-                            @click="emit('close')"
+                <header class="border-b border-border px-4 pt-3 pb-3">
+                    <div class="flex items-center justify-between gap-3">
+                        <DialogTitle class="plate-title text-2xl">
+                            {{ isDone ? 'Pedido listo' : 'Tu carrito' }}
+                        </DialogTitle>
+                        <DialogClose
+                            class="-mr-2 flex size-11 items-center justify-center rounded-md hover:bg-secondary"
+                            aria-label="Cerrar carrito"
                         >
-                            Cerrar
-                        </button>
+                            <X class="size-5" aria-hidden="true" />
+                        </DialogClose>
                     </div>
+                    <DialogDescription class="sr-only">
+                        Revisa tus productos y completa tu pedido en tres pasos.
+                    </DialogDescription>
 
-                    <nav
-                        class="mt-3 grid grid-cols-3 gap-2 text-xs font-semibold"
+                    <ol
+                        v-if="!isEmpty && !isDone"
+                        class="mt-2 grid grid-cols-3 gap-1.5"
+                        aria-label="Pasos del pedido"
                     >
-                        <button
-                            type="button"
-                            class="rounded-lg px-2 py-2 transition"
-                            :class="
-                                step === 1
-                                    ? 'bg-blue-600 text-white'
-                                    : 'bg-slate-100 text-slate-800'
-                            "
-                            @click="toStep(1)"
-                        >
-                            1. Productos
-                        </button>
-                        <button
-                            type="button"
-                            class="rounded-lg px-2 py-2 transition"
-                            :class="
-                                step === 2
-                                    ? 'bg-blue-600 text-white'
-                                    : 'bg-slate-100 text-slate-800'
-                            "
-                            @click="toStep(2)"
-                        >
-                            2. Cliente
-                        </button>
-                        <button
-                            type="button"
-                            class="rounded-lg px-2 py-2 transition"
-                            :class="
-                                step === 3
-                                    ? 'bg-blue-600 text-white'
-                                    : 'bg-slate-100 text-slate-800'
-                            "
-                            @click="toStep(3)"
-                        >
-                            3. Entrega
-                        </button>
-                    </nav>
+                        <li v-for="s in steps" :key="s.id">
+                            <button
+                                type="button"
+                                class="flex min-h-11 w-full flex-col justify-end gap-1.5 text-left text-xs font-medium disabled:cursor-not-allowed"
+                                :class="
+                                    step === s.id
+                                        ? 'text-foreground'
+                                        : 'text-muted-foreground'
+                                "
+                                :aria-current="
+                                    step === s.id ? 'step' : undefined
+                                "
+                                :disabled="s.id > step && !canReach(s.id)"
+                                @click="goTo(s.id)"
+                            >
+                                <span>{{ s.id }}. {{ s.label }}</span>
+                                <span
+                                    class="h-1 w-full rounded-full transition-colors duration-300"
+                                    :class="
+                                        s.id <= step ? 'bg-brand' : 'bg-muted'
+                                    "
+                                    aria-hidden="true"
+                                />
+                            </button>
+                        </li>
+                    </ol>
                 </header>
 
+                <!-- Pedido registrado -->
                 <section
-                    class="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5"
+                    v-if="isDone"
+                    class="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center"
+                    role="status"
                 >
-                    <div v-if="step === 1">
-                        <p
-                            v-if="isEmpty"
-                            class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-800"
-                        >
-                            Tu carrito esta vacio.
-                        </p>
+                    <CircleCheck
+                        class="size-14 text-success"
+                        aria-hidden="true"
+                    />
+                    <p class="text-xl font-semibold">¡Gracias por tu compra!</p>
+                    <p class="max-w-xs text-muted-foreground">
+                        {{ checkoutMessage }} Te escribiremos si hace falta
+                        confirmar algo.
+                    </p>
+                    <DialogClose
+                        class="mt-2 inline-flex h-12 items-center rounded-md bg-brand px-6 font-semibold text-brand-foreground hover:brightness-95"
+                    >
+                        Seguir comprando
+                    </DialogClose>
+                </section>
 
-                        <div v-else class="space-y-3">
-                            <article
+                <!-- Carrito vacío -->
+                <section
+                    v-else-if="isEmpty"
+                    class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
+                >
+                    <ShoppingBag
+                        class="size-12 text-muted-foreground"
+                        aria-hidden="true"
+                    />
+                    <p class="text-lg font-semibold">Tu carrito está vacío</p>
+                    <p class="max-w-xs text-sm text-muted-foreground">
+                        Toca “Agregar” en cualquier producto y aparecerá aquí.
+                    </p>
+                    <DialogClose
+                        class="mt-2 inline-flex h-12 items-center rounded-md border border-border px-6 font-semibold hover:bg-secondary"
+                    >
+                        Ver productos
+                    </DialogClose>
+                </section>
+
+                <template v-else>
+                    <div class="flex-1 overflow-y-auto overscroll-contain">
+                        <!-- Paso 1: carrito -->
+                        <ul
+                            v-if="step === 1"
+                            class="divide-y divide-border px-4"
+                        >
+                            <li
                                 v-for="row in cartItems"
                                 :key="row.product.id"
-                                class="rounded-xl border border-slate-200 bg-white p-3"
+                                class="flex gap-3 py-3"
                             >
-                                <div
-                                    class="flex items-start justify-between gap-3"
+                                <span
+                                    class="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-secondary dark:bg-foreground/90"
                                 >
-                                    <div class="min-w-0">
+                                    <img
+                                        v-if="row.product.image"
+                                        :src="row.product.image"
+                                        alt=""
+                                        loading="lazy"
+                                        class="h-full w-full object-contain p-1 mix-blend-multiply dark:mix-blend-normal"
+                                    />
+                                    <ImageOff
+                                        v-else
+                                        class="size-5 text-muted-foreground dark:text-background/70"
+                                        aria-hidden="true"
+                                    />
+                                </span>
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-start gap-2">
                                         <p
-                                            class="truncate text-sm font-semibold text-slate-900"
+                                            class="line-clamp-2 flex-1 text-sm leading-tight font-medium"
                                         >
                                             {{ row.product.name }}
                                         </p>
-                                        <p
-                                            class="text-xs font-medium text-slate-700"
+                                        <button
+                                            type="button"
+                                            class="-mt-2 -mr-2 flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-destructive"
+                                            :aria-label="`Eliminar ${row.product.name}`"
+                                            @click="
+                                                emit('remove', row.product.id)
+                                            "
                                         >
-                                            S/
+                                            <Trash2
+                                                class="size-4"
+                                                aria-hidden="true"
+                                            />
+                                        </button>
+                                    </div>
+                                    <div
+                                        class="mt-1 flex items-center justify-between gap-3"
+                                    >
+                                        <div
+                                            class="flex h-11 items-stretch overflow-hidden rounded-md border border-border"
+                                            role="group"
+                                            :aria-label="`Cantidad de ${row.product.name}`"
+                                        >
+                                            <button
+                                                type="button"
+                                                class="flex w-11 items-center justify-center hover:bg-secondary"
+                                                :aria-label="`Quitar una unidad de ${row.product.name}`"
+                                                @click="
+                                                    emit(
+                                                        'decrease',
+                                                        row.product.id,
+                                                    )
+                                                "
+                                            >
+                                                <Minus
+                                                    class="size-4"
+                                                    aria-hidden="true"
+                                                />
+                                            </button>
+                                            <output
+                                                class="flex w-9 items-center justify-center font-semibold tabular-nums"
+                                                >{{ row.quantity }}</output
+                                            >
+                                            <button
+                                                type="button"
+                                                class="flex w-11 items-center justify-center hover:bg-secondary disabled:opacity-40"
+                                                :disabled="
+                                                    row.quantity >=
+                                                    row.product.max_quantity
+                                                "
+                                                :aria-label="`Agregar una unidad de ${row.product.name}`"
+                                                @click="
+                                                    emit('add', row.product)
+                                                "
+                                            >
+                                                <Plus
+                                                    class="size-4"
+                                                    aria-hidden="true"
+                                                />
+                                            </button>
+                                        </div>
+                                        <p
+                                            class="text-right font-semibold tabular-nums"
+                                        >
                                             {{
-                                                Number(
-                                                    row.product.final_price,
-                                                ).toFixed(2)
+                                                soles(
+                                                    row.quantity *
+                                                        Number(
+                                                            row.product
+                                                                .final_price,
+                                                        ),
+                                                )
                                             }}
-                                            c/u
                                         </p>
                                     </div>
+                                    <p
+                                        v-if="
+                                            row.quantity >=
+                                            row.product.max_quantity
+                                        "
+                                        class="mt-1 text-xs text-muted-foreground"
+                                    >
+                                        Máximo {{ row.product.max_quantity }}
+                                        por pedido.
+                                    </p>
+                                </div>
+                            </li>
+                        </ul>
+
+                        <!-- Paso 2: entrega y datos -->
+                        <div v-if="step === 2" class="space-y-6 px-4 py-4">
+                            <fieldset>
+                                <legend class="mb-2 font-semibold">
+                                    ¿Cómo recibes tu pedido?
+                                </legend>
+                                <div class="grid grid-cols-2 gap-2">
                                     <button
                                         type="button"
-                                        class="text-xs font-semibold text-rose-700 hover:text-rose-800"
-                                        @click="emit('remove', row.product.id)"
+                                        :class="[
+                                            choice,
+                                            deliveryType === 'store'
+                                                ? choiceOn
+                                                : choiceOff,
+                                        ]"
+                                        :aria-pressed="deliveryType === 'store'"
+                                        @click="
+                                            emit('update:deliveryType', 'store')
+                                        "
                                     >
-                                        Eliminar
+                                        <Store
+                                            class="size-5 shrink-0"
+                                            aria-hidden="true"
+                                        />
+                                        <span class="leading-tight">
+                                            <span class="block font-semibold"
+                                                >Recojo</span
+                                            >
+                                            <span
+                                                class="text-xs text-muted-foreground"
+                                                >Sin costo</span
+                                            >
+                                        </span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        :class="[
+                                            choice,
+                                            deliveryType === 'delivery'
+                                                ? choiceOn
+                                                : choiceOff,
+                                        ]"
+                                        :aria-pressed="
+                                            deliveryType === 'delivery'
+                                        "
+                                        @click="
+                                            emit(
+                                                'update:deliveryType',
+                                                'delivery',
+                                            )
+                                        "
+                                    >
+                                        <Truck
+                                            class="size-5 shrink-0"
+                                            aria-hidden="true"
+                                        />
+                                        <span class="leading-tight">
+                                            <span class="block font-semibold"
+                                                >Delivery</span
+                                            >
+                                            <span
+                                                class="text-xs text-muted-foreground"
+                                                >Hasta
+                                                {{ deliveryConfig.max_km }}
+                                                km</span
+                                            >
+                                        </span>
                                     </button>
                                 </div>
 
                                 <div
-                                    class="mt-3 flex items-center justify-between"
+                                    v-if="deliveryType === 'delivery'"
+                                    class="mt-3 space-y-3 rounded-md bg-secondary p-3"
                                 >
-                                    <div class="flex items-center gap-2">
-                                        <button
-                                            type="button"
-                                            class="h-8 w-8 rounded-lg border border-slate-300 bg-white text-base font-bold text-slate-800 hover:bg-slate-50"
-                                            @click="
-                                                emit('decrease', row.product.id)
-                                            "
-                                        >
-                                            -
-                                        </button>
-                                        <span
-                                            class="min-w-6 text-center text-sm font-bold text-slate-900"
-                                            >{{ row.quantity }}</span
-                                        >
-                                        <button
-                                            type="button"
-                                            class="h-8 w-8 rounded-lg border border-blue-600 bg-blue-600 text-base font-bold text-white hover:bg-blue-700"
-                                            @click="emit('add', row.product)"
-                                        >
-                                            +
-                                        </button>
-                                    </div>
-                                    <p class="text-sm font-bold text-slate-900">
-                                        S/
+                                    <button
+                                        v-if="canLocate"
+                                        type="button"
+                                        class="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md border border-border bg-card text-sm font-semibold hover:bg-background disabled:opacity-60"
+                                        :disabled="locatingCustomer"
+                                        @click="emit('locate')"
+                                    >
+                                        <LoaderCircle
+                                            v-if="locatingCustomer"
+                                            class="size-4 animate-spin"
+                                            aria-hidden="true"
+                                        />
+                                        <LocateFixed
+                                            v-else
+                                            class="size-4"
+                                            aria-hidden="true"
+                                        />
                                         {{
-                                            (
-                                                row.quantity *
-                                                Number(row.product.final_price)
-                                            ).toFixed(2)
+                                            locatingCustomer
+                                                ? 'Buscando tu ubicación…'
+                                                : customerLocated
+                                                  ? 'Actualizar mi ubicación'
+                                                  : 'Usar mi ubicación'
                                         }}
+                                    </button>
+
+                                    <div v-if="!customerLocated">
+                                        <label
+                                            for="delivery-distance"
+                                            :class="label"
+                                            >{{
+                                                canLocate
+                                                    ? 'O escribe la distancia en km'
+                                                    : 'Distancia aproximada en km'
+                                            }}</label
+                                        >
+                                        <input
+                                            id="delivery-distance"
+                                            :value="deliveryDistance"
+                                            type="number"
+                                            inputmode="decimal"
+                                            step="0.1"
+                                            :min="deliveryConfig.min_km"
+                                            :max="deliveryConfig.max_km"
+                                            placeholder="Ej.: 1.5"
+                                            :class="field"
+                                            :aria-invalid="
+                                                !!errorFor('distance')
+                                            "
+                                            aria-describedby="distance-help"
+                                            @input="
+                                                emit(
+                                                    'update:deliveryDistance',
+                                                    value($event)
+                                                        ? Number(value($event))
+                                                        : '',
+                                                )
+                                            "
+                                        />
+                                    </div>
+
+                                    <p
+                                        v-if="locationError"
+                                        role="alert"
+                                        class="text-sm"
+                                    >
+                                        {{ locationError }}
                                     </p>
+                                    <p
+                                        v-if="outOfDeliveryZone"
+                                        role="alert"
+                                        class="text-sm font-medium text-destructive dark:text-[color-mix(in_oklch,var(--destructive)_55%,white)]"
+                                    >
+                                        Estás a unos {{ estimatedDistance }} km
+                                        y esta tienda reparte hasta
+                                        {{ deliveryConfig.max_km }} km. Puedes
+                                        elegir recojo.
+                                    </p>
+                                    <p
+                                        v-else-if="estimatedDistance !== null"
+                                        id="distance-help"
+                                        class="text-sm tabular-nums"
+                                    >
+                                        A unos {{ estimatedDistance }} km ·
+                                        delivery
+                                        <strong>{{
+                                            soles(deliveryFee)
+                                        }}</strong>
+                                    </p>
+                                    <p
+                                        v-else
+                                        id="distance-help"
+                                        class="text-sm text-muted-foreground tabular-nums"
+                                    >
+                                        {{ soles(deliveryConfig.fee_per_km) }}
+                                        por km, de
+                                        {{ deliveryConfig.min_km }} a
+                                        {{ deliveryConfig.max_km }} km.
+                                    </p>
+                                    <p
+                                        v-if="errorFor('distance')"
+                                        :class="errorText"
+                                    >
+                                        {{ errorFor('distance') }}
+                                    </p>
+
+                                    <div>
+                                        <label
+                                            for="customer-address"
+                                            :class="label"
+                                            >Dirección de entrega</label
+                                        >
+                                        <input
+                                            id="customer-address"
+                                            :value="customerAddress"
+                                            type="text"
+                                            autocomplete="street-address"
+                                            placeholder="Calle, número y referencia"
+                                            :class="field"
+                                            :aria-invalid="
+                                                !!errorFor('address')
+                                            "
+                                            @input="
+                                                emit(
+                                                    'update:customerAddress',
+                                                    value($event),
+                                                )
+                                            "
+                                        />
+                                        <p
+                                            v-if="errorFor('address')"
+                                            :class="errorText"
+                                        >
+                                            {{ errorFor('address') }}
+                                        </p>
+                                    </div>
                                 </div>
-                            </article>
-                        </div>
-                    </div>
+                            </fieldset>
 
-                    <div v-if="step === 2" class="space-y-4">
-                        <div>
-                            <p
-                                class="mb-2 text-xs font-bold tracking-wider text-slate-800 uppercase"
-                            >
-                                Metodo de pago
-                            </p>
-                            <div class="grid grid-cols-2 gap-2">
-                                <button
-                                    v-for="method in [
-                                        'cash',
-                                        'card',
-                                        'yape',
-                                        'plin',
-                                    ] as const"
-                                    :key="method"
-                                    type="button"
-                                    class="rounded-lg border px-3 py-2 text-xs font-semibold transition"
-                                    :class="
-                                        paymentMethod === method
-                                            ? 'border-blue-600 bg-blue-50 text-blue-800'
-                                            : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-                                    "
-                                    @click="
-                                        emit('update:paymentMethod', method)
-                                    "
-                                >
-                                    {{
-                                        method === 'cash'
-                                            ? 'Efectivo'
-                                            : method === 'card'
-                                              ? 'Tarjeta'
-                                              : method === 'yape'
-                                                ? 'Yape'
-                                                : 'Plin'
-                                    }}
-                                </button>
-                            </div>
-                        </div>
-
-                        <div
-                            v-if="requiresPaymentDetails"
-                            class="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3"
-                        >
-                            <p class="text-xs font-semibold text-slate-800">
-                                Pago digital
-                            </p>
-                            <input
-                                :value="operationNumber"
-                                type="text"
-                                placeholder="Numero de operacion"
-                                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
-                                @input="
-                                    emit(
-                                        'update:operationNumber',
-                                        ($event.target as HTMLInputElement)
-                                            .value,
-                                    )
-                                "
-                            />
-                            <input
-                                type="file"
-                                accept="image/*"
-                                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 file:mr-3 file:rounded-md file:border-0 file:bg-slate-200 file:px-2 file:py-1 file:text-xs file:font-semibold file:text-slate-800"
-                                @change="
-                                    emit(
-                                        'update:paymentCapture',
-                                        ($event.target as HTMLInputElement)
-                                            .files?.[0] || null,
-                                    )
-                                "
-                            />
-                        </div>
-
-                        <div>
-                            <p
-                                class="mb-2 text-xs font-bold tracking-wider text-slate-800 uppercase"
-                            >
-                                Datos del cliente
-                            </p>
-                            <div class="space-y-2">
-                                <div class="flex items-center gap-2">
+                            <fieldset class="space-y-3">
+                                <legend class="mb-2 font-semibold">
+                                    Tus datos
+                                </legend>
+                                <div>
+                                    <label for="customer-dni" :class="label"
+                                        >DNI</label
+                                    >
                                     <input
+                                        id="customer-dni"
                                         :value="customerDni"
                                         type="text"
+                                        inputmode="numeric"
                                         maxlength="8"
-                                        placeholder="DNI (8 digitos)"
-                                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
+                                        placeholder="8 dígitos"
+                                        :class="field"
+                                        :aria-invalid="!!errorFor('dni')"
                                         @input="
                                             emit(
                                                 'update:customerDni',
-                                                (
-                                                    $event.target as HTMLInputElement
-                                                ).value,
+                                                digits($event, 8),
                                             )
                                         "
                                     />
+                                    <p
+                                        v-if="errorFor('dni')"
+                                        :class="errorText"
+                                    >
+                                        {{ errorFor('dni') }}
+                                    </p>
                                 </div>
-                                <div
-                                    class="grid grid-cols-1 gap-2 sm:grid-cols-2"
-                                >
+                                <div class="grid gap-3 sm:grid-cols-2">
+                                    <div>
+                                        <label
+                                            for="customer-name"
+                                            :class="label"
+                                            >Nombres</label
+                                        >
+                                        <input
+                                            id="customer-name"
+                                            :value="customerName"
+                                            type="text"
+                                            autocomplete="given-name"
+                                            :class="field"
+                                            :aria-invalid="!!errorFor('name')"
+                                            @input="
+                                                emit(
+                                                    'update:customerName',
+                                                    value($event),
+                                                )
+                                            "
+                                        />
+                                        <p
+                                            v-if="errorFor('name')"
+                                            :class="errorText"
+                                        >
+                                            {{ errorFor('name') }}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <label
+                                            for="customer-last-name"
+                                            :class="label"
+                                            >Apellidos</label
+                                        >
+                                        <input
+                                            id="customer-last-name"
+                                            :value="customerLastName"
+                                            type="text"
+                                            autocomplete="family-name"
+                                            :class="field"
+                                            :aria-invalid="
+                                                !!errorFor('lastName')
+                                            "
+                                            @input="
+                                                emit(
+                                                    'update:customerLastName',
+                                                    value($event),
+                                                )
+                                            "
+                                        />
+                                        <p
+                                            v-if="errorFor('lastName')"
+                                            :class="errorText"
+                                        >
+                                            {{ errorFor('lastName') }}
+                                        </p>
+                                    </div>
+                                </div>
+                                <div>
+                                    <label for="customer-email" :class="label"
+                                        >Correo</label
+                                    >
                                     <input
-                                        :value="customerName"
-                                        type="text"
-                                        placeholder="Nombres"
-                                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
+                                        id="customer-email"
+                                        :value="customerEmail"
+                                        type="email"
+                                        inputmode="email"
+                                        autocomplete="email"
+                                        placeholder="nombre@correo.com"
+                                        :class="field"
+                                        :aria-invalid="!!errorFor('email')"
                                         @input="
                                             emit(
-                                                'update:customerName',
-                                                (
-                                                    $event.target as HTMLInputElement
-                                                ).value,
+                                                'update:customerEmail',
+                                                value($event),
                                             )
                                         "
                                     />
-                                    <input
-                                        :value="customerLastName"
-                                        type="text"
-                                        placeholder="Apellidos"
-                                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
-                                        @input="
-                                            emit(
-                                                'update:customerLastName',
-                                                (
-                                                    $event.target as HTMLInputElement
-                                                ).value,
-                                            )
-                                        "
-                                    />
+                                    <p
+                                        v-if="errorFor('email')"
+                                        :class="errorText"
+                                    >
+                                        {{ errorFor('email') }}
+                                    </p>
                                 </div>
-                                <input
-                                    :value="customerEmail"
-                                    type="email"
-                                    placeholder="Email"
-                                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
-                                    @input="
-                                        emit(
-                                            'update:customerEmail',
-                                            ($event.target as HTMLInputElement)
-                                                .value,
-                                        )
-                                    "
-                                />
-                                <div
-                                    class="grid grid-cols-1 gap-2 sm:grid-cols-2"
-                                >
+                                <div>
+                                    <label for="customer-phone" :class="label"
+                                        >Celular
+                                        <span
+                                            class="font-normal text-muted-foreground"
+                                            >(opcional)</span
+                                        ></label
+                                    >
                                     <input
+                                        id="customer-phone"
                                         :value="customerPhone"
-                                        type="text"
+                                        type="tel"
+                                        inputmode="numeric"
+                                        autocomplete="tel-national"
                                         maxlength="9"
-                                        placeholder="Celular"
-                                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
+                                        placeholder="9 dígitos"
+                                        :class="field"
                                         @input="
                                             emit(
                                                 'update:customerPhone',
-                                                (
-                                                    $event.target as HTMLInputElement
-                                                ).value,
-                                            )
-                                        "
-                                    />
-                                    <input
-                                        :value="customerAddress"
-                                        type="text"
-                                        placeholder="Direccion"
-                                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
-                                        @input="
-                                            emit(
-                                                'update:customerAddress',
-                                                (
-                                                    $event.target as HTMLInputElement
-                                                ).value,
+                                                digits($event, 9),
                                             )
                                         "
                                     />
                                 </div>
-                            </div>
+                            </fieldset>
                         </div>
 
-                        <div>
-                            <p
-                                class="mb-2 text-xs font-bold tracking-wider text-slate-800 uppercase"
-                            >
-                                Comprobante
-                            </p>
-                            <div class="grid grid-cols-2 gap-2">
-                                <button
-                                    v-for="v in ['ticket', 'invoice'] as const"
-                                    :key="v"
-                                    type="button"
-                                    class="rounded-lg border px-3 py-2 text-xs font-semibold transition"
-                                    :class="
-                                        voucher === v
-                                            ? 'border-blue-600 bg-blue-50 text-blue-800'
-                                            : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-                                    "
-                                    @click="emit('update:voucher', v)"
+                        <!-- Paso 3: pago -->
+                        <div v-if="step === 3" class="space-y-6 px-4 py-4">
+                            <fieldset>
+                                <legend class="mb-2 font-semibold">
+                                    ¿Cómo pagas?
+                                </legend>
+                                <div class="grid grid-cols-2 gap-2">
+                                    <button
+                                        v-for="option in paymentOptions"
+                                        :key="option.id"
+                                        type="button"
+                                        :class="[
+                                            choice,
+                                            paymentMethod === option.id
+                                                ? choiceOn
+                                                : choiceOff,
+                                        ]"
+                                        :aria-pressed="
+                                            paymentMethod === option.id
+                                        "
+                                        @click="
+                                            emit(
+                                                'update:paymentMethod',
+                                                option.id,
+                                            )
+                                        "
+                                    >
+                                        <span class="leading-tight">
+                                            <span class="block font-semibold">{{
+                                                option.label
+                                            }}</span>
+                                            <span
+                                                class="text-xs text-muted-foreground"
+                                                >{{ option.hint }}</span
+                                            >
+                                        </span>
+                                    </button>
+                                </div>
+
+                                <div
+                                    v-if="requiresPaymentDetails"
+                                    class="mt-3 space-y-3 rounded-md bg-secondary p-3"
                                 >
-                                    {{ v === 'ticket' ? 'Ticket' : 'Factura' }}
-                                </button>
-                            </div>
-                            <input
-                                :value="document"
-                                type="text"
-                                placeholder="RUC o DNI (opcional)"
-                                class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
-                                @input="
-                                    emit(
-                                        'update:document',
-                                        ($event.target as HTMLInputElement)
-                                            .value,
-                                    )
-                                "
-                            />
-                        </div>
-                    </div>
+                                    <p class="text-sm">
+                                        Paga
+                                        <strong class="tabular-nums">{{
+                                            soles(cartTotal)
+                                        }}</strong>
+                                        con
+                                        {{
+                                            paymentMethod === 'yape'
+                                                ? 'Yape'
+                                                : 'Plin'
+                                        }}
+                                        y luego completa estos datos.
+                                    </p>
+                                    <div>
+                                        <label
+                                            for="operation-number"
+                                            :class="label"
+                                            >Número de operación</label
+                                        >
+                                        <input
+                                            id="operation-number"
+                                            :value="operationNumber"
+                                            type="text"
+                                            inputmode="numeric"
+                                            :class="field"
+                                            :aria-invalid="
+                                                !!errorFor('operation')
+                                            "
+                                            @input="
+                                                emit(
+                                                    'update:operationNumber',
+                                                    value($event),
+                                                )
+                                            "
+                                        />
+                                        <p
+                                            v-if="errorFor('operation')"
+                                            :class="errorText"
+                                        >
+                                            {{ errorFor('operation') }}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <span :class="label"
+                                            >Captura del pago</span
+                                        >
+                                        <label
+                                            class="flex min-h-12 cursor-pointer items-center gap-2 rounded-md border border-dashed border-input bg-card px-3 text-sm focus-within:outline-2 focus-within:outline-ring"
+                                        >
+                                            <Upload
+                                                class="size-4 shrink-0"
+                                                aria-hidden="true"
+                                            />
+                                            <span
+                                                class="min-w-0 flex-1 truncate"
+                                            >
+                                                {{
+                                                    captureName ||
+                                                    'Elegir imagen'
+                                                }}
+                                            </span>
+                                            <span
+                                                v-if="captureName"
+                                                class="text-xs font-semibold underline"
+                                                >Cambiar</span
+                                            >
+                                            <input
+                                                type="file"
+                                                accept="image/*"
+                                                class="sr-only"
+                                                :aria-invalid="
+                                                    !!errorFor('capture')
+                                                "
+                                                @change="
+                                                    emit(
+                                                        'update:paymentCapture',
+                                                        (
+                                                            $event.target as HTMLInputElement
+                                                        ).files?.[0] ?? null,
+                                                    )
+                                                "
+                                            />
+                                        </label>
+                                        <p
+                                            v-if="errorFor('capture')"
+                                            :class="errorText"
+                                        >
+                                            {{ errorFor('capture') }}
+                                        </p>
+                                    </div>
+                                </div>
+                            </fieldset>
 
-                    <div v-if="step === 3" class="space-y-4">
-                        <div>
-                            <p
-                                class="mb-2 text-xs font-bold tracking-wider text-slate-800 uppercase"
-                            >
-                                Tipo de entrega
-                            </p>
-                            <div class="grid grid-cols-2 gap-2">
-                                <button
-                                    v-for="type in [
-                                        'store',
-                                        'delivery',
-                                    ] as const"
-                                    :key="type"
-                                    type="button"
-                                    class="rounded-lg border px-3 py-2 text-xs font-semibold transition"
-                                    :class="
-                                        deliveryType === type
-                                            ? 'border-blue-600 bg-blue-50 text-blue-800'
-                                            : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-                                    "
-                                    @click="emit('update:deliveryType', type)"
-                                >
-                                    {{
-                                        type === 'store'
-                                            ? 'Recojo en tienda'
-                                            : 'Entrega a domicilio'
-                                    }}
-                                </button>
-                            </div>
-                        </div>
-
-                        <div
-                            v-if="deliveryType === 'delivery'"
-                            class="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3"
-                        >
-                            <button
-                                v-if="canLocate"
-                                type="button"
-                                class="w-full rounded-lg border border-blue-600 bg-white px-3 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-50 disabled:opacity-60"
-                                :disabled="locatingCustomer"
-                                @click="emit('locate')"
-                            >
-                                {{
-                                    locatingCustomer
-                                        ? 'Obteniendo tu ubicación…'
-                                        : customerLocated
-                                          ? 'Actualizar mi ubicación'
-                                          : 'Usar mi ubicación'
-                                }}
-                            </button>
-
-                            <template v-if="!customerLocated">
+                            <fieldset>
+                                <legend class="mb-2 font-semibold">
+                                    Comprobante
+                                </legend>
+                                <div class="grid grid-cols-2 gap-2">
+                                    <button
+                                        v-for="option in [
+                                            { id: 'ticket', label: 'Boleta' },
+                                            {
+                                                id: 'invoice',
+                                                label: 'Factura',
+                                            },
+                                        ] as const"
+                                        :key="option.id"
+                                        type="button"
+                                        :class="[
+                                            choice,
+                                            'font-semibold',
+                                            voucher === option.id
+                                                ? choiceOn
+                                                : choiceOff,
+                                        ]"
+                                        :aria-pressed="voucher === option.id"
+                                        @click="
+                                            emit('update:voucher', option.id)
+                                        "
+                                    >
+                                        {{ option.label }}
+                                    </button>
+                                </div>
                                 <label
-                                    for="delivery-distance"
-                                    class="block text-xs font-semibold text-slate-800"
+                                    for="voucher-document"
+                                    :class="[label, 'mt-3']"
                                     >{{
-                                        canLocate
-                                            ? 'O indica la distancia en km'
-                                            : 'Distancia aproximada en km'
-                                    }}</label
+                                        voucher === 'invoice'
+                                            ? 'RUC de la empresa'
+                                            : 'DNI o RUC'
+                                    }}
+                                    <span
+                                        v-if="voucher === 'ticket'"
+                                        class="font-normal text-muted-foreground"
+                                        >(opcional)</span
+                                    ></label
                                 >
                                 <input
-                                    id="delivery-distance"
-                                    :value="deliveryDistance"
-                                    type="number"
-                                    step="0.1"
-                                    :min="deliveryConfig.min_km"
-                                    :max="deliveryConfig.max_km"
-                                    placeholder="Ejemplo: 1.5"
-                                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
+                                    id="voucher-document"
+                                    :value="document"
+                                    type="text"
+                                    inputmode="numeric"
+                                    maxlength="11"
+                                    :class="field"
                                     @input="
                                         emit(
-                                            'update:deliveryDistance',
-                                            ($event.target as HTMLInputElement)
-                                                .value
-                                                ? Number(
-                                                      (
-                                                          $event.target as HTMLInputElement
-                                                      ).value,
-                                                  )
-                                                : '',
+                                            'update:document',
+                                            digits($event, 11),
                                         )
                                     "
                                 />
-                            </template>
+                            </fieldset>
 
+                            <TurnstileWidget
+                                v-if="turnstileSiteKey"
+                                :key="captchaResetKey"
+                                :site-key="turnstileSiteKey"
+                                @token="emit('update:captchaToken', $event)"
+                            />
                             <p
-                                v-if="locationError"
-                                role="alert"
-                                class="text-xs font-medium text-amber-700"
+                                v-if="
+                                    showErrors &&
+                                    turnstileSiteKey &&
+                                    !captchaReady
+                                "
+                                :class="errorText"
                             >
-                                {{ locationError }}
+                                Completa la verificación para confirmar.
                             </p>
-                            <p
-                                v-if="outOfDeliveryZone"
-                                role="alert"
-                                class="text-xs font-semibold text-red-700"
+                        </div>
+                    </div>
+
+                    <footer
+                        class="border-t border-border bg-card px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+                    >
+                        <dl class="mb-3 space-y-1 text-sm tabular-nums">
+                            <div class="flex justify-between">
+                                <dt class="text-muted-foreground">
+                                    Productos ({{ cartCount }})
+                                </dt>
+                                <dd>{{ soles(subtotal) }}</dd>
+                            </div>
+                            <div
+                                v-if="savings > 0"
+                                class="flex justify-between font-medium"
                             >
-                                Estás a unos {{ estimatedDistance }} km: esta
-                                tienda reparte hasta
-                                {{ deliveryConfig.max_km }} km. Puedes elegir
-                                recojo en tienda.
-                            </p>
-                            <p
-                                v-else-if="estimatedDistance !== null"
-                                class="text-xs font-medium text-slate-700 tabular-nums"
+                                <dt>Ahorras</dt>
+                                <dd>−{{ soles(savings) }}</dd>
+                            </div>
+                            <div
+                                v-if="deliveryType === 'delivery' && step > 1"
+                                class="flex justify-between"
                             >
-                                Distancia estimada: {{ estimatedDistance }} km ·
-                                Delivery: S/ {{ deliveryFee.toFixed(2) }}
-                            </p>
-                            <p
+                                <dt class="text-muted-foreground">Delivery</dt>
+                                <dd>
+                                    {{
+                                        estimatedDistance === null
+                                            ? 'Por calcular'
+                                            : soles(deliveryFee)
+                                    }}
+                                </dd>
+                            </div>
+                            <div
+                                class="flex items-baseline justify-between pt-1"
+                            >
+                                <dt class="font-semibold">Total</dt>
+                                <dd class="figure-poster text-3xl">
+                                    {{ soles(cartTotal) }}
+                                </dd>
+                            </div>
+                        </dl>
+
+                        <p
+                            v-if="checkoutError"
+                            role="alert"
+                            class="mb-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-foreground"
+                        >
+                            {{ checkoutError }}
+                        </p>
+
+                        <div class="flex gap-2">
+                            <button
+                                v-if="step > 1"
+                                type="button"
+                                class="inline-flex h-12 items-center gap-1 rounded-md border border-border px-4 font-semibold hover:bg-secondary"
+                                @click="goTo((step - 1) as Step)"
+                            >
+                                <ChevronLeft
+                                    class="size-4"
+                                    aria-hidden="true"
+                                />
+                                Atrás
+                            </button>
+                            <button
+                                v-if="step < 3"
+                                type="button"
+                                :class="primaryButton"
+                                @click="goTo((step + 1) as Step)"
+                            >
+                                {{
+                                    step === 1
+                                        ? 'Continuar'
+                                        : 'Continuar al pago'
+                                }}
+                                <ArrowRight class="size-4" aria-hidden="true" />
+                            </button>
+                            <button
                                 v-else
-                                class="text-xs font-medium text-slate-700"
+                                type="button"
+                                :class="primaryButton"
+                                :disabled="checkoutLoading"
+                                @click="confirm"
                             >
-                                Delivery: S/
-                                {{ deliveryConfig.fee_per_km.toFixed(2) }} por
-                                km (entre {{ deliveryConfig.min_km }} y
-                                {{ deliveryConfig.max_km }} km).
-                            </p>
+                                <LoaderCircle
+                                    v-if="checkoutLoading"
+                                    class="size-4 animate-spin"
+                                    aria-hidden="true"
+                                />
+                                {{
+                                    checkoutLoading
+                                        ? 'Enviando pedido…'
+                                        : 'Confirmar pedido'
+                                }}
+                            </button>
                         </div>
-
-                        <TurnstileWidget
-                            v-if="turnstileSiteKey"
-                            :key="captchaResetKey"
-                            :site-key="turnstileSiteKey"
-                            @token="emit('update:captchaToken', $event)"
-                        />
-
-                        <div class="rounded-xl bg-slate-900 px-4 py-3">
-                            <p class="text-xs font-semibold text-slate-200">
-                                Total a pagar
-                            </p>
-                            <p class="text-2xl font-bold text-white">
-                                S/ {{ cartTotal.toFixed(2) }}
-                            </p>
-                        </div>
-                    </div>
-                </section>
-
-                <footer class="border-t border-slate-200 px-4 py-4 sm:px-5">
-                    <p
-                        v-if="checkoutError"
-                        class="mb-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800"
-                    >
-                        {{ checkoutError }}
-                    </p>
-                    <p
-                        v-if="checkoutMessage"
-                        class="mb-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-800"
-                    >
-                        {{ checkoutMessage }}
-                    </p>
-
-                    <div class="flex gap-2">
-                        <button
-                            v-if="step > 1"
-                            type="button"
-                            class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-                            @click="goBack"
-                        >
-                            Atras
-                        </button>
-
-                        <button
-                            v-if="step < 3"
-                            type="button"
-                            class="ml-auto rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                            :disabled="step === 1 ? !canGoStep2 : !canGoStep3"
-                            @click="goNext"
-                        >
-                            Siguiente
-                        </button>
-
-                        <button
-                            v-else
-                            type="button"
-                            class="ml-auto rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-                            :disabled="!canCheckout"
-                            @click="emit('checkout')"
-                        >
-                            {{
-                                checkoutLoading
-                                    ? 'Procesando...'
-                                    : 'Confirmar compra'
-                            }}
-                        </button>
-                    </div>
-                </footer>
-            </aside>
-        </Transition>
-    </Teleport>
+                    </footer>
+                </template>
+            </DialogContent>
+        </DialogPortal>
+    </DialogRoot>
 </template>
-
-<style scoped>
-.fade-enter-active,
-.fade-leave-active {
-    transition: opacity 0.2s ease;
-}
-
-.fade-enter-from,
-.fade-leave-to {
-    opacity: 0;
-}
-
-.slide-enter-active,
-.slide-leave-active {
-    transition: transform 0.25s ease;
-}
-
-.slide-enter-from,
-.slide-leave-to {
-    transform: translateX(100%);
-}
-</style>

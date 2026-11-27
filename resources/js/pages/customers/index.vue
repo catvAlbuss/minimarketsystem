@@ -1,18 +1,31 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
+import { Cake, Pencil, Plus, Trash2, UserRound } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 import CustomerController from '@/actions/App/Http/Controllers/CustomerController';
-import InputError from '@/components/InputError.vue';
+import RoutePlate from '@/components/hyper/RoutePlate.vue';
+import {
+    controlClass,
+    dangerRowActionClass,
+    primaryButtonClass,
+    rowActionClass,
+} from '@/components/people/controls';
+import EmptyRows from '@/components/people/EmptyRows.vue';
+import FigureStrip from '@/components/people/FigureStrip.vue';
+import FormField from '@/components/people/FormField.vue';
+import FormSheet from '@/components/people/FormSheet.vue';
+import Initials from '@/components/people/Initials.vue';
+import ListSkeleton from '@/components/people/ListSkeleton.vue';
+import SearchBox from '@/components/people/SearchBox.vue';
+import StatePill from '@/components/people/StatePill.vue';
 import SimplePager from '@/components/SimplePager.vue';
-import { Label } from '@/components/ui/label';
+import { useAlerts } from '@/composables/useAlerts';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { formatInteger } from '@/lib/format';
 import { type BreadcrumbItem } from '@/types';
 
 const breadcrumbs: BreadcrumbItem[] = [
-    {
-        title: 'Clientes',
-        href: './customers',
-    },
+    { title: 'Clientes', href: CustomerController.index.url() },
 ];
 
 type Customer = {
@@ -28,7 +41,7 @@ type Customer = {
     state: string;
 };
 
-type props = {
+type Props = {
     // Paginado por cursor en el servidor: nunca llegan todos los clientes.
     customers: {
         data: Customer[];
@@ -39,10 +52,13 @@ type props = {
     filters: { search: string };
 };
 
-const props = defineProps<props>();
-const customer = computed(() => props.customers.data);
+const props = defineProps<Props>();
+const customers = computed(() => props.customers.data);
+const alerts = useAlerts();
 
+// ── Búsqueda en el servidor (con espera de 300 ms) ──
 const search = ref(props.filters.search);
+const searching = ref(false);
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 watch(search, () => {
     clearTimeout(searchTimer);
@@ -56,13 +72,48 @@ watch(search, () => {
                     preserveState: true,
                     preserveScroll: true,
                     replace: true,
+                    onStart: () => (searching.value = true),
+                    onFinish: () => (searching.value = false),
                 },
             ),
         300,
     );
 });
 
+const figures = computed(() => [
+    { label: 'Clientes', value: formatInteger(props.stats.total) },
+    {
+        label: 'Activos',
+        value: formatInteger(props.stats.active),
+        tone: 'success' as const,
+    },
+    {
+        label: 'Cumplen años este mes',
+        value: formatInteger(props.stats.birthdays_this_month),
+        tone:
+            props.stats.birthdays_this_month > 0
+                ? ('attention' as const)
+                : undefined,
+        note:
+            props.stats.birthdays_this_month > 0
+                ? 'Buen momento para un saludo o un descuento'
+                : undefined,
+    },
+]);
+
+const rangeLabel = computed(() => {
+    const count = customers.value.length;
+    if (props.filters.search) {
+        return `${count} ${count === 1 ? 'resultado' : 'resultados'} para “${props.filters.search}”`;
+    }
+
+    return `Mostrando ${count} de ${formatInteger(props.stats.total)} clientes`;
+});
+
+// ── Formulario en panel lateral ──
+const sheetOpen = ref(false);
 const editingId = ref<number | null>(null);
+const isEditing = computed(() => editingId.value !== null);
 
 const form = useForm({
     dni: '',
@@ -81,12 +132,21 @@ const deleteError = computed(
     () => (deleteForm.errors as Record<string, string | undefined>).delete,
 );
 
-const isEditing = computed(() => editingId.value !== null);
-
 const resetForm = (): void => {
     editingId.value = null;
     form.reset();
     form.clearErrors();
+};
+
+watch(sheetOpen, (open) => {
+    if (!open) {
+        resetForm();
+    }
+});
+
+const startCreate = (): void => {
+    resetForm();
+    sheetOpen.value = true;
 };
 
 const startEdit = (customer: Customer): void => {
@@ -101,12 +161,17 @@ const startEdit = (customer: Customer): void => {
     form.address = customer.address;
     form.score = customer.score;
     form.state = customer.state;
+    sheetOpen.value = true;
 };
 
 const submit = (): void => {
+    const wasEditing = isEditing.value;
     const options = {
         preserveScroll: true,
-        onSuccess: () => resetForm(),
+        onSuccess: () => {
+            sheetOpen.value = false;
+            alerts.toast(wasEditing ? 'Cliente actualizado' : 'Cliente creado');
+        },
     };
     if (isEditing.value && editingId.value !== null) {
         form.put(CustomerController.update.url(editingId.value), options);
@@ -115,682 +180,494 @@ const submit = (): void => {
     form.post(CustomerController.store.url(), options);
 };
 
-const remove = (customer: Customer): void => {
-    if (!confirm(`Eliminar cliente "${customer.name}"?`)) {
+const remove = async (customer: Customer): Promise<void> => {
+    const confirmed = await alerts.confirm(
+        `¿Eliminar a ${customer.name} ${customer.last_name}?`,
+        'Sus ventas anteriores se conservan, pero ya no aparecerá en la lista.',
+        { confirmText: 'Sí, eliminar', danger: true },
+    );
+    if (!confirmed) {
         return;
     }
 
     deleteForm.delete(CustomerController.destroy.url(customer.id), {
         preserveScroll: true,
+        onSuccess: () => alerts.toast('Cliente eliminado'),
     });
 };
+
+const fullName = (customer: Customer) =>
+    `${customer.name} ${customer.last_name}`.trim();
 </script>
 
 <template>
     <Head title="Clientes" />
 
     <AppLayout :breadcrumbs="breadcrumbs">
-        <!-- Main Content -->
-        <main class="min-h-screen bg-gray-50 p-6 dark:bg-gray-900">
-            <!-- Header -->
-            <div class="mb-6 flex items-center justify-between">
-                <div>
-                    <h1
-                        class="text-2xl font-bold text-gray-900 dark:text-white"
-                    >
-                        Gestión de Clientes
-                    </h1>
-                </div>
-            </div>
-
-            <!-- KPIs Cards -->
-            <div
-                class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        <div class="space-y-6">
+            <RoutePlate
+                as="h1"
+                title="Clientes"
+                subtitle="Las personas que te compran. Busca por nombre, DNI o celular."
             >
-                <!-- Total Clientes -->
-                <div
-                    class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:shadow-md dark:border-gray-700 dark:bg-gray-800"
+                <button
+                    type="button"
+                    :class="primaryButtonClass"
+                    @click="startCreate"
                 >
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <p
-                                class="text-sm font-medium text-gray-600 dark:text-gray-400"
-                            >
-                                Total Clientes
-                            </p>
-                            <h3
-                                class="mt-1 text-3xl font-bold text-gray-900 dark:text-white"
-                            >
-                                {{ props.stats.total }}
-                            </h3>
-                        </div>
-                        <div
-                            class="flex h-12 w-12 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-900/30"
-                        >
-                            <svg
-                                class="h-6 w-6 text-blue-600 dark:text-blue-400"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
-                                />
-                            </svg>
-                        </div>
-                    </div>
-                </div>
+                    <Plus class="size-5" aria-hidden="true" />
+                    Nuevo cliente
+                </button>
+            </RoutePlate>
 
-                <!-- Clientes Activos -->
-                <div
-                    class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:shadow-md dark:border-gray-700 dark:bg-gray-800"
-                >
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <p
-                                class="text-sm font-medium text-gray-600 dark:text-gray-400"
-                            >
-                                Clientes Activos
-                            </p>
-                            <h3
-                                class="mt-1 text-3xl font-bold text-green-600 dark:text-green-400"
-                            >
-                                {{ props.stats.active }}
-                            </h3>
-                        </div>
-                        <div
-                            class="flex h-12 w-12 items-center justify-center rounded-lg bg-green-50 dark:bg-green-900/30"
-                        >
-                            <svg
-                                class="h-6 w-6 text-green-600 dark:text-green-400"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                                />
-                            </svg>
-                        </div>
-                    </div>
-                </div>
+            <FigureStrip :figures="figures" />
 
-                <!-- Puntos Totales -->
-                <div
-                    class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:shadow-md dark:border-gray-700 dark:bg-gray-800"
-                >
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <p
-                                class="text-sm font-medium text-gray-600 dark:text-gray-400"
-                            >
-                                Puntos Totales
-                            </p>
-                            <h3
-                                class="mt-1 text-3xl font-bold text-amber-600 dark:text-amber-400"
-                            >
-                                {{
-                                    customer.reduce(
-                                        (sum, c) => sum + (c.score || 0),
-                                        0,
-                                    )
-                                }}
-                            </h3>
-                        </div>
-                        <div
-                            class="flex h-12 w-12 items-center justify-center rounded-lg bg-amber-50 dark:bg-amber-900/30"
-                        >
-                            <svg
-                                class="h-6 w-6 text-amber-600 dark:text-amber-400"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"
-                                />
-                            </svg>
-                        </div>
-                    </div>
-                </div>
+            <p
+                v-if="deleteError"
+                role="alert"
+                class="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-base font-medium text-destructive"
+            >
+                {{ deleteError }}
+            </p>
 
-                <!-- Cumpleaños este Mes -->
-                <div
-                    class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:shadow-md dark:border-gray-700 dark:bg-gray-800"
-                >
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <p
-                                class="text-sm font-medium text-gray-600 dark:text-gray-400"
-                            >
-                                Cumpleaños este Mes
-                            </p>
-                            <h3
-                                class="mt-1 text-3xl font-bold text-pink-600 dark:text-pink-400"
-                            >
-                                {{ props.stats.birthdays_this_month }}
-                            </h3>
-                        </div>
-                        <div
-                            class="flex h-12 w-12 items-center justify-center rounded-lg bg-pink-50 dark:bg-pink-900/30"
-                        >
-                            <svg
-                                class="h-6 w-6 text-pink-600 dark:text-pink-400"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                                />
-                            </svg>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Formulario de Cliente -->
             <section
-                class="mb-6 rounded-xl border border-gray-200 bg-white p-6 shadow-sm dark:border-gray-700 dark:bg-gray-800"
+                aria-labelledby="customers-list-title"
+                class="animate-rise overflow-hidden rounded-lg border border-border bg-card"
             >
-                <div class="mb-5 flex items-center gap-3">
-                    <div
-                        class="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-900/30"
-                    >
-                        <svg
-                            class="h-5 w-5 text-blue-600 dark:text-blue-400"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
-                        >
-                            <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                stroke-width="2"
-                                d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-                            />
-                        </svg>
-                    </div>
-
-                    <div>
-                        <h2
-                            class="text-lg font-bold text-gray-900 dark:text-white"
-                        >
-                            {{ isEditing ? 'Editar cliente' : 'Nuevo cliente' }}
-                        </h2>
-                    </div>
-                </div>
-
-                <form
-                    class="grid gap-5 md:grid-cols-2 lg:grid-cols-3"
-                    @submit.prevent="submit"
+                <div
+                    class="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center sm:justify-between"
                 >
-                    <!-- Nombre -->
-                    <div class="space-y-2">
-                        <Label
-                            for="name"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Nombre</Label
-                        >
-                        <input
-                            id="name"
-                            v-model="form.name"
-                            type="text"
-                            placeholder="Ej: Juan"
-                            required
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                        />
-                        <InputError :message="form.errors.name" />
-                    </div>
-
-                    <!-- Apellido -->
-                    <div class="space-y-2">
-                        <Label
-                            for="last_name"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Apellido</Label
-                        >
-                        <input
-                            id="last_name"
-                            v-model="form.last_name"
-                            type="text"
-                            placeholder="Ej: Pérez"
-                            required
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                        />
-                        <InputError :message="form.errors.last_name" />
-                    </div>
-
-                    <!-- DNI -->
-                    <div class="space-y-2">
-                        <Label
-                            for="dni"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >DNI</Label
-                        >
-                        <input
-                            id="dni"
-                            v-model="form.dni"
-                            type="text"
-                            placeholder="Ej: 12345678"
-                            required
-                            :readonly="isEditing"
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                        />
-                        <InputError :message="form.errors.dni" />
-                    </div>
-
-                    <!-- Celular -->
-                    <div class="space-y-2">
-                        <Label
-                            for="phone"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Celular</Label
-                        >
-                        <input
-                            id="phone"
-                            v-model="form.phone"
-                            type="tel"
-                            placeholder="Ej: 987654321"
-                            required
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                        />
-                        <InputError :message="form.errors.phone" />
-                    </div>
-
-                    <!-- Email -->
-                    <div class="space-y-2">
-                        <Label
-                            for="email"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Email</Label
-                        >
-                        <input
-                            id="email"
-                            v-model="form.email"
-                            type="email"
-                            placeholder="Ej: juan@email.com"
-                            required
-                            :readonly="isEditing"
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                        />
-                        <InputError :message="form.errors.email" />
-                    </div>
-
-                    <!-- Dirección -->
-                    <div class="space-y-2 md:col-span-2">
-                        <Label
-                            for="address"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Dirección</Label
-                        >
-                        <input
-                            id="address"
-                            v-model="form.address"
-                            type="text"
-                            placeholder="Ej: Av. Principal 123, Distrito"
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                        />
-                        <InputError :message="form.errors.address" />
-                    </div>
-
-                    <!-- Cumpleaños -->
-                    <div class="space-y-2">
-                        <Label
-                            for="birthday"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Cumpleaños</Label
-                        >
-                        <input
-                            id="birthday"
-                            v-model="form.birthday"
-                            type="date"
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                        />
-                        <InputError :message="form.errors.birthday" />
-                    </div>
-
-                    <!-- Puntos/Score -->
-                    <div class="space-y-2">
-                        <Label
-                            for="score"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Puntos</Label
-                        >
-                        <input
-                            id="score"
-                            v-model="form.score"
-                            type="number"
-                            min="0"
-                            placeholder="0"
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                        />
-                        <InputError :message="form.errors.score" />
-                    </div>
-
-                    <!-- Estado -->
-                    <div class="space-y-2">
-                        <Label
-                            for="state"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Estado</Label
-                        >
-                        <select
-                            id="state"
-                            v-model="form.state"
-                            required
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                        >
-                            <option value="active">🟢 Activo</option>
-                            <option value="inactive">🔴 Inactivo</option>
-                        </select>
-                        <InputError :message="form.errors.state" />
-                    </div>
-
-                    <!-- Botones -->
-                    <div class="col-span-full flex gap-3 pt-2">
-                        <button
-                            type="submit"
-                            :disabled="form.processing || deleteForm.processing"
-                            class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 transition-all hover:scale-105 hover:bg-blue-700 hover:shadow-blue-600/50 focus:ring-2 focus:ring-blue-500/50 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100 dark:bg-blue-500 dark:shadow-blue-500/30 dark:hover:bg-blue-600 dark:hover:shadow-blue-500/50"
-                        >
-                            <span
-                                v-if="form.processing"
-                                class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"
-                            ></span>
-                            {{ isEditing ? 'Actualizar' : 'Crear Cliente' }}
-                        </button>
-                        <button
-                            v-if="isEditing"
-                            type="button"
-                            :disabled="form.processing || deleteForm.processing"
-                            @click="resetForm"
-                            class="rounded-lg border border-gray-300 bg-white px-6 py-2.5 text-sm font-medium text-gray-700 transition-all hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
-                        >
-                            Cancelar
-                        </button>
-                    </div>
-                </form>
-            </section>
-
-            <!-- Tabla de Clientes -->
-            <section
-                class="rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800"
-            >
-                <div class="border-b border-gray-200 p-6 dark:border-gray-700">
-                    <div class="flex items-center justify-between">
-                        <div class="flex items-center gap-3">
-                            <div
-                                class="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-900/30"
-                            >
-                                <svg
-                                    class="h-5 w-5 text-blue-600 dark:text-blue-400"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"
-                                    />
-                                </svg>
-                            </div>
-                            <div>
-                                <h2
-                                    class="text-lg font-bold text-gray-900 dark:text-white"
-                                >
-                                    Listado de Clientes
-                                </h2>
-                                <p
-                                    class="text-sm text-gray-500 dark:text-gray-400"
-                                >
-                                    {{ props.stats.total }} clientes registrados
-                                </p>
-                            </div>
-                        </div>
-                        <div
-                            class="flex items-center gap-2 rounded-full bg-blue-50 px-4 py-2 dark:bg-blue-900/30"
-                        >
-                            <span
-                                class="text-sm font-semibold text-blue-700 dark:text-blue-400"
-                                >{{ props.stats.total }}</span
-                            >
-                            <span
-                                class="text-sm text-blue-600 dark:text-blue-400"
-                                >clientes</span
-                            >
-                        </div>
-                    </div>
-                </div>
-
-                <div class="px-6 pb-4">
-                    <input
+                    <SearchBox
                         v-model="search"
-                        type="search"
-                        aria-label="Buscar cliente"
-                        placeholder="Buscar por nombre, apellido o DNI/RUC…"
-                        class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                        label="Buscar cliente"
+                        placeholder="Nombre, DNI o celular"
+                        :loading="searching"
                     />
+                    <h2
+                        id="customers-list-title"
+                        class="text-sm text-muted-foreground tabular-nums"
+                        aria-live="polite"
+                    >
+                        {{ rangeLabel }}
+                    </h2>
                 </div>
 
-                <div class="overflow-x-auto">
-                    <table class="w-full text-sm">
-                        <thead class="bg-gray-50 dark:bg-gray-900/50">
+                <ListSkeleton v-if="searching && customers.length === 0" />
+
+                <EmptyRows
+                    v-else-if="customers.length === 0 && filters.search"
+                    :icon="UserRound"
+                    title="Nadie con ese dato"
+                    text="Revisa el DNI o el nombre, o registra al cliente ahora."
+                >
+                    <button
+                        type="button"
+                        :class="primaryButtonClass"
+                        @click="startCreate"
+                    >
+                        <Plus class="size-5" aria-hidden="true" />
+                        Nuevo cliente
+                    </button>
+                </EmptyRows>
+
+                <EmptyRows
+                    v-else-if="customers.length === 0"
+                    :icon="UserRound"
+                    title="Aún no hay clientes"
+                    text="Registra a tus clientes frecuentes para darles puntos y saludarlos en su cumpleaños."
+                >
+                    <button
+                        type="button"
+                        :class="primaryButtonClass"
+                        @click="startCreate"
+                    >
+                        <Plus class="size-5" aria-hidden="true" />
+                        Registrar el primero
+                    </button>
+                </EmptyRows>
+
+                <div
+                    v-else
+                    :aria-busy="searching"
+                    class="transition-opacity"
+                    :class="searching ? 'opacity-60' : ''"
+                >
+                    <!-- Escritorio y tablet: tabla -->
+                    <table class="hidden w-full text-base md:table">
+                        <thead
+                            class="border-b border-border bg-muted/50 text-left text-sm text-muted-foreground"
+                        >
                             <tr>
-                                <th
-                                    class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                >
+                                <th scope="col" class="px-4 py-3 font-semibold">
                                     Cliente
                                 </th>
-                                <th
-                                    class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                >
+                                <th scope="col" class="px-4 py-3 font-semibold">
                                     DNI
                                 </th>
                                 <th
-                                    class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
+                                    scope="col"
+                                    class="hidden px-4 py-3 font-semibold lg:table-cell"
                                 >
                                     Contacto
                                 </th>
                                 <th
-                                    class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                >
-                                    Cumpleaños
-                                </th>
-                                <th
-                                    class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
+                                    scope="col"
+                                    class="px-4 py-3 text-right font-semibold"
                                 >
                                     Puntos
                                 </th>
-                                <th
-                                    class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                >
+                                <th scope="col" class="px-4 py-3 font-semibold">
                                     Estado
                                 </th>
-                                <th
-                                    class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
-                                >
-                                    Acciones
+                                <th scope="col" class="px-4 py-3">
+                                    <span class="sr-only">Acciones</span>
                                 </th>
                             </tr>
                         </thead>
-                        <tbody>
-                            <tr v-if="customer.length === 0">
-                                <td colspan="7" class="px-4 py-12 text-center">
-                                    <div
-                                        class="flex flex-col items-center gap-3"
-                                    >
-                                        <svg
-                                            class="h-12 w-12 text-gray-300 dark:text-gray-600"
-                                            fill="none"
-                                            stroke="currentColor"
-                                            viewBox="0 0 24 24"
-                                        >
-                                            <path
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                                stroke-width="2"
-                                                d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
-                                            />
-                                        </svg>
-                                        <p
-                                            class="text-gray-500 dark:text-gray-400"
-                                        >
-                                            No hay clientes registrados
-                                        </p>
-                                    </div>
-                                </td>
-                            </tr>
+                        <tbody class="divide-y divide-border">
                             <tr
-                                v-for="c in customer"
+                                v-for="c in customers"
                                 :key="c.id"
-                                class="border-t border-gray-100 transition-colors hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-700/50"
+                                class="hover:bg-muted/40"
                             >
-                                <td class="px-4 py-3">
+                                <td class="px-4 py-2.5">
                                     <div class="flex items-center gap-3">
-                                        <div
-                                            class="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-900/50"
-                                        >
-                                            <span
-                                                class="text-sm font-bold text-blue-700 dark:text-blue-400"
-                                                >{{
-                                                    c.name
-                                                        .charAt(0)
-                                                        .toUpperCase()
-                                                }}</span
-                                            >
-                                        </div>
-                                        <div>
+                                        <Initials :name="fullName(c)" />
+                                        <div class="min-w-0">
                                             <p
-                                                class="font-semibold text-gray-900 dark:text-white"
+                                                class="truncate font-semibold text-foreground"
                                             >
-                                                {{ c.name }} {{ c.last_name }}
+                                                {{ fullName(c) }}
                                             </p>
                                             <p
-                                                class="text-xs text-gray-500 dark:text-gray-400"
+                                                class="max-w-64 truncate text-sm text-muted-foreground"
                                             >
-                                                {{ c.address?.substring(0, 30)
-                                                }}{{
-                                                    c.address?.length > 30
-                                                        ? '...'
-                                                        : ''
+                                                {{
+                                                    c.address || 'Sin dirección'
                                                 }}
                                             </p>
                                         </div>
                                     </div>
                                 </td>
-                                <td class="px-4 py-3">
-                                    <span
-                                        class="rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-700 dark:bg-gray-700 dark:text-gray-300"
-                                        >{{ c.dni }}</span
-                                    >
-                                </td>
-                                <td class="px-4 py-3">
-                                    <div class="space-y-1">
-                                        <p
-                                            class="text-gray-600 dark:text-gray-400"
-                                        >
-                                            {{ c.phone || '-' }}
-                                        </p>
-                                        <p
-                                            class="text-gray-600 dark:text-gray-400"
-                                        >
-                                            {{ c.email || '-' }}
-                                        </p>
-                                    </div>
+                                <td class="px-4 py-2.5 tabular-nums">
+                                    {{ c.dni }}
                                 </td>
                                 <td
-                                    class="px-4 py-3 text-gray-600 dark:text-gray-400"
+                                    class="hidden px-4 py-2.5 text-sm lg:table-cell"
                                 >
-                                    {{
-                                        c.birthday
-                                            ? new Date(
-                                                  c.birthday,
-                                              ).toLocaleDateString('es-PE')
-                                            : '-'
-                                    }}
-                                </td>
-                                <td class="px-4 py-3">
-                                    <span
-                                        class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-700 dark:bg-amber-900/50 dark:text-amber-400"
+                                    <a
+                                        v-if="c.phone"
+                                        :href="`tel:${c.phone}`"
+                                        class="block text-foreground tabular-nums hover:underline"
+                                        >{{ c.phone }}</a
                                     >
-                                        ⭐ {{ c.score || 0 }}
-                                    </span>
-                                </td>
-                                <td class="px-4 py-3">
                                     <span
-                                        class="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium"
-                                        :class="
-                                            c.state === 'active'
-                                                ? 'bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-400'
-                                                : 'bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-400'
-                                        "
+                                        class="block max-w-56 truncate text-muted-foreground"
+                                        >{{ c.email || '—' }}</span
                                     >
-                                        <span
-                                            :class="
-                                                c.state === 'active'
-                                                    ? 'bg-green-600'
-                                                    : 'bg-red-600'
-                                            "
-                                            class="h-1.5 w-1.5 rounded-full"
-                                        ></span>
-                                        {{
-                                            c.state === 'active'
-                                                ? 'Activo'
-                                                : 'Inactivo'
-                                        }}
-                                    </span>
                                 </td>
-                                <td class="px-4 py-3">
-                                    <div class="flex items-center gap-2">
+                                <td
+                                    class="px-4 py-2.5 text-right font-semibold tabular-nums"
+                                >
+                                    {{ formatInteger(c.score || 0) }}
+                                </td>
+                                <td class="px-4 py-2.5">
+                                    <StatePill :state="c.state" />
+                                </td>
+                                <td class="px-2 py-1.5">
+                                    <div class="flex justify-end gap-1">
                                         <button
                                             type="button"
+                                            :class="rowActionClass"
                                             :disabled="
                                                 form.processing ||
                                                 deleteForm.processing
                                             "
                                             @click="startEdit(c)"
-                                            class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-all hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
                                         >
+                                            <Pencil
+                                                class="size-4"
+                                                aria-hidden="true"
+                                            />
                                             Editar
+                                            <span class="sr-only">{{
+                                                fullName(c)
+                                            }}</span>
                                         </button>
                                         <button
                                             type="button"
+                                            :class="dangerRowActionClass"
                                             :disabled="
                                                 form.processing ||
                                                 deleteForm.processing
                                             "
                                             @click="remove(c)"
-                                            class="rounded-lg bg-red-50 px-3 py-1.5 text-xs font-medium text-red-600 transition-all hover:bg-red-100 disabled:opacity-50 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50"
                                         >
-                                            Eliminar
+                                            <Trash2
+                                                class="size-4"
+                                                aria-hidden="true"
+                                            />
+                                            <span class="sr-only"
+                                                >Eliminar
+                                                {{ fullName(c) }}</span
+                                            >
                                         </button>
                                     </div>
                                 </td>
                             </tr>
                         </tbody>
                     </table>
+
+                    <!-- Celular: lista de filas -->
+                    <ul class="divide-y divide-border md:hidden">
+                        <li v-for="c in customers" :key="c.id" class="p-4">
+                            <div class="flex items-start gap-3">
+                                <Initials :name="fullName(c)" />
+                                <div class="min-w-0 flex-1">
+                                    <p
+                                        class="font-semibold break-words text-foreground"
+                                    >
+                                        {{ fullName(c) }}
+                                    </p>
+                                    <p
+                                        class="text-sm text-muted-foreground tabular-nums"
+                                    >
+                                        DNI {{ c.dni }}
+                                        <template v-if="c.phone">
+                                            ·
+                                            <a
+                                                :href="`tel:${c.phone}`"
+                                                class="text-foreground underline"
+                                                >{{ c.phone }}</a
+                                            >
+                                        </template>
+                                    </p>
+                                    <div
+                                        class="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1"
+                                    >
+                                        <StatePill :state="c.state" />
+                                        <span
+                                            class="text-sm text-muted-foreground tabular-nums"
+                                        >
+                                            {{ formatInteger(c.score || 0) }}
+                                            puntos
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="mt-3 grid grid-cols-2 gap-2">
+                                <button
+                                    type="button"
+                                    class="justify-center border border-input"
+                                    :class="rowActionClass"
+                                    :disabled="
+                                        form.processing || deleteForm.processing
+                                    "
+                                    @click="startEdit(c)"
+                                >
+                                    <Pencil class="size-4" aria-hidden="true" />
+                                    Editar
+                                </button>
+                                <button
+                                    type="button"
+                                    class="justify-center border border-destructive/30"
+                                    :class="dangerRowActionClass"
+                                    :disabled="
+                                        form.processing || deleteForm.processing
+                                    "
+                                    @click="remove(c)"
+                                >
+                                    <Trash2 class="size-4" aria-hidden="true" />
+                                    Eliminar
+                                </button>
+                            </div>
+                        </li>
+                    </ul>
                 </div>
+
                 <SimplePager
-                    :prev-url="props.customers.prev_page_url"
-                    :next-url="props.customers.next_page_url"
+                    class="border-t border-border"
+                    :prev-url="
+                        customers.length ? props.customers.prev_page_url : null
+                    "
+                    :next-url="
+                        customers.length ? props.customers.next_page_url : null
+                    "
                 />
-                <InputError :message="deleteError" class="mt-3 px-6 pb-4" />
             </section>
-        </main>
+        </div>
+
+        <FormSheet
+            v-model:open="sheetOpen"
+            :title="isEditing ? 'Editar cliente' : 'Nuevo cliente'"
+            :description="
+                isEditing
+                    ? 'Cambia lo que necesites y guarda.'
+                    : 'Con el DNI y el celular basta para empezar a darle puntos.'
+            "
+            :submit-label="isEditing ? 'Guardar cambios' : 'Crear cliente'"
+            :processing="form.processing"
+            @submit="submit"
+        >
+            <div class="grid gap-4 sm:grid-cols-2">
+                <FormField
+                    id="c-name"
+                    label="Nombres"
+                    :error="form.errors.name"
+                >
+                    <input
+                        id="c-name"
+                        v-model="form.name"
+                        type="text"
+                        required
+                        autocomplete="given-name"
+                        placeholder="Ej.: Rosa"
+                        :class="controlClass"
+                        :aria-invalid="!!form.errors.name || undefined"
+                    />
+                </FormField>
+                <FormField
+                    id="c-last-name"
+                    label="Apellidos"
+                    :error="form.errors.last_name"
+                >
+                    <input
+                        id="c-last-name"
+                        v-model="form.last_name"
+                        type="text"
+                        required
+                        autocomplete="family-name"
+                        placeholder="Ej.: Quispe Mamani"
+                        :class="controlClass"
+                        :aria-invalid="!!form.errors.last_name || undefined"
+                    />
+                </FormField>
+                <FormField
+                    id="c-dni"
+                    label="DNI"
+                    :hint="isEditing ? undefined : '8 dígitos'"
+                    :locked="isEditing"
+                    :error="form.errors.dni"
+                >
+                    <input
+                        id="c-dni"
+                        v-model="form.dni"
+                        type="text"
+                        inputmode="numeric"
+                        maxlength="8"
+                        required
+                        :disabled="isEditing"
+                        placeholder="12345678"
+                        :class="[controlClass, 'tabular-nums']"
+                        :aria-invalid="!!form.errors.dni || undefined"
+                    />
+                </FormField>
+                <FormField
+                    id="c-phone"
+                    label="Celular"
+                    hint="9 dígitos"
+                    :error="form.errors.phone"
+                >
+                    <input
+                        id="c-phone"
+                        v-model="form.phone"
+                        type="tel"
+                        inputmode="numeric"
+                        maxlength="9"
+                        required
+                        autocomplete="tel"
+                        placeholder="987654321"
+                        :class="[controlClass, 'tabular-nums']"
+                        :aria-invalid="!!form.errors.phone || undefined"
+                    />
+                </FormField>
+                <FormField
+                    id="c-email"
+                    class="sm:col-span-2"
+                    label="Correo"
+                    :locked="isEditing"
+                    :error="form.errors.email"
+                >
+                    <input
+                        id="c-email"
+                        v-model="form.email"
+                        type="email"
+                        required
+                        :disabled="isEditing"
+                        autocomplete="email"
+                        placeholder="rosa@correo.com"
+                        :class="controlClass"
+                        :aria-invalid="!!form.errors.email || undefined"
+                    />
+                </FormField>
+                <FormField
+                    id="c-address"
+                    class="sm:col-span-2"
+                    label="Dirección"
+                    :error="form.errors.address"
+                >
+                    <input
+                        id="c-address"
+                        v-model="form.address"
+                        type="text"
+                        required
+                        autocomplete="street-address"
+                        placeholder="Ej.: Jr. Junín 245, Huancayo"
+                        :class="controlClass"
+                        :aria-invalid="!!form.errors.address || undefined"
+                    />
+                </FormField>
+                <FormField
+                    id="c-birthday"
+                    label="Cumpleaños"
+                    :error="form.errors.birthday"
+                >
+                    <span class="flex items-center gap-2">
+                        <Cake
+                            class="size-5 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                        />
+                        <input
+                            id="c-birthday"
+                            v-model="form.birthday"
+                            type="date"
+                            required
+                            :class="controlClass"
+                            :aria-invalid="!!form.errors.birthday || undefined"
+                        />
+                    </span>
+                </FormField>
+                <FormField
+                    id="c-score"
+                    label="Puntos"
+                    :error="form.errors.score"
+                >
+                    <input
+                        id="c-score"
+                        v-model.number="form.score"
+                        type="number"
+                        min="0"
+                        required
+                        :class="[controlClass, 'text-right tabular-nums']"
+                        :aria-invalid="!!form.errors.score || undefined"
+                    />
+                </FormField>
+                <FormField
+                    id="c-state"
+                    label="Estado"
+                    :error="form.errors.state"
+                >
+                    <select
+                        id="c-state"
+                        v-model="form.state"
+                        required
+                        :class="controlClass"
+                    >
+                        <option value="active">Activo</option>
+                        <option value="inactive">Inactivo</option>
+                    </select>
+                </FormField>
+            </div>
+        </FormSheet>
     </AppLayout>
 </template>

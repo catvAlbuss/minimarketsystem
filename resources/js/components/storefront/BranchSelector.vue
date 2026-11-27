@@ -1,13 +1,23 @@
 <script setup lang="ts">
-type Branch = {
-    id: number;
-    name: string;
-    address: string;
-    opening_time: string;
-    closing_time: string;
-};
+import { Check, ChevronDown, Clock, MapPin, X } from 'lucide-vue-next';
+import {
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogOverlay,
+    DialogPortal,
+    DialogRoot,
+    DialogTitle,
+    DialogTrigger,
+} from 'reka-ui';
+import { computed, ref } from 'vue';
+import type { Branch } from '@/composables/useStorefront';
 
-defineProps<{
+/**
+ * "¿Dónde recibes tu pedido?": la sede define el stock y desde dónde sale el delivery o dónde
+ * se recoge. En el celular se abre como hoja inferior; en la PC como panel centrado.
+ */
+const props = defineProps<{
     branches: Branch[];
     selectedBranchId: number | null;
     loading: boolean;
@@ -16,88 +26,166 @@ defineProps<{
 const emit = defineEmits<{
     'update:branch': [id: number | null];
 }>();
+
+const open = ref(false);
+const selected = computed(
+    () => props.branches.find((b) => b.id === props.selectedBranchId) ?? null,
+);
+const hours = (branch: Branch) =>
+    `${branch.opening_time?.slice(0, 5)} a ${branch.closing_time?.slice(0, 5)}`;
+
+const choose = (id: number | null) => {
+    emit('update:branch', id);
+    open.value = false;
+};
+
+const option =
+    'flex min-h-14 w-full items-start gap-3 rounded-md border px-3 py-3 text-left transition-colors';
 </script>
 
 <template>
-    <section class="rounded-2xl border border-blue-100 bg-white p-5 shadow-sm">
-        <div class="mb-4 flex items-center justify-between">
-            <div>
-                <h2 class="text-base font-bold text-slate-900">
-                    Elige tu sucursal
-                </h2>
-                <p class="text-xs text-slate-400">
-                    Filtra el catálogo por tienda
-                </p>
-            </div>
-            <span
-                class="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-lg"
-                >🏪</span
-            >
-        </div>
-
-        <div
-            v-if="loading"
-            class="flex items-center gap-2 text-sm text-slate-400"
+    <DialogRoot v-model:open="open">
+        <DialogTrigger
+            class="flex min-h-11 w-full items-center gap-2.5 rounded-md text-left transition-colors hover:bg-secondary sm:w-auto sm:px-2"
+            :disabled="loading"
         >
-            <span
-                class="inline-block h-4 w-4 animate-spin rounded-full border-2 border-blue-400 border-t-transparent"
-            ></span>
-            Cargando sucursales...
-        </div>
+            <MapPin
+                class="size-5 shrink-0 text-foreground"
+                aria-hidden="true"
+            />
+            <span class="min-w-0 flex-1 leading-tight">
+                <span class="block text-xs text-muted-foreground"
+                    >¿Dónde recibes tu pedido?</span
+                >
+                <span
+                    v-if="loading"
+                    class="block h-4 w-32 animate-pulse rounded-sm bg-muted"
+                />
+                <span v-else class="block truncate text-sm font-semibold">
+                    {{
+                        selected
+                            ? `Desde ${selected.name}`
+                            : 'Todas las sedes · elige la tuya'
+                    }}
+                </span>
+            </span>
+            <ChevronDown
+                class="size-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+            />
+        </DialogTrigger>
 
-        <div v-else class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            <!-- All branches button -->
-            <button
-                type="button"
-                class="group flex flex-col items-center justify-center gap-1 rounded-xl border-2 py-3 text-sm font-semibold transition-all"
-                :class="
-                    selectedBranchId === null
-                        ? 'border-blue-500 bg-blue-50 text-blue-700 shadow-sm'
-                        : 'border-slate-200 text-slate-500 hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-600'
-                "
-                @click="emit('update:branch', null)"
+        <DialogPortal>
+            <DialogOverlay
+                class="fixed inset-0 z-50 bg-foreground/40 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 dark:bg-black/60"
+            />
+            <DialogContent
+                class="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col rounded-t-xl border border-border bg-background shadow-xl data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 max-sm:data-[state=closed]:slide-out-to-bottom max-sm:data-[state=open]:slide-in-from-bottom sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-full sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95"
             >
-                <span class="text-lg">🌐</span>
-                <span>Todas</span>
-            </button>
-
-            <!-- Per branch -->
-            <button
-                v-for="branch in branches"
-                :key="branch.id"
-                type="button"
-                class="group flex flex-col rounded-xl border-2 p-3 text-left transition-all"
-                :class="
-                    selectedBranchId === branch.id
-                        ? 'border-blue-500 bg-blue-50 shadow-sm'
-                        : 'border-slate-200 hover:border-blue-300 hover:bg-blue-50/50'
-                "
-                @click="emit('update:branch', branch.id)"
-            >
-                <div class="flex items-start justify-between gap-2">
-                    <p
-                        class="text-sm font-semibold transition"
-                        :class="
-                            selectedBranchId === branch.id
-                                ? 'text-blue-700'
-                                : 'text-slate-800 group-hover:text-blue-700'
-                        "
+                <div
+                    class="flex items-start justify-between gap-3 border-b border-border px-4 py-4"
+                >
+                    <div>
+                        <DialogTitle class="text-lg font-semibold"
+                            >¿Dónde recibes tu pedido?</DialogTitle
+                        >
+                        <DialogDescription
+                            class="mt-0.5 text-sm text-muted-foreground"
+                        >
+                            Verás los precios y el stock de la sede que elijas.
+                            Desde ahí sale tu delivery o recoges tu pedido.
+                        </DialogDescription>
+                    </div>
+                    <DialogClose
+                        class="-mt-1 -mr-1 flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-secondary"
+                        aria-label="Cerrar"
                     >
-                        {{ branch.name }}
-                    </p>
-                    <span
-                        v-if="selectedBranchId === branch.id"
-                        class="mt-1 h-2 w-2 flex-shrink-0 rounded-full bg-blue-500"
-                    ></span>
+                        <X class="size-5" aria-hidden="true" />
+                    </DialogClose>
                 </div>
-                <p class="mt-1 line-clamp-1 text-xs text-slate-400">
-                    📍 {{ branch.address }}
-                </p>
-                <p class="mt-0.5 text-xs text-slate-300">
-                    🕐 {{ branch.opening_time?.slice(0, 5) }} –
-                    {{ branch.closing_time?.slice(0, 5) }}
-                </p>
-            </button>
-        </div>
-    </section>
+
+                <ul class="space-y-2 overflow-y-auto p-4">
+                    <li>
+                        <button
+                            type="button"
+                            :class="[
+                                option,
+                                selectedBranchId === null
+                                    ? 'border-brand ring-1 ring-brand'
+                                    : 'border-border hover:bg-secondary',
+                            ]"
+                            :aria-pressed="selectedBranchId === null"
+                            @click="choose(null)"
+                        >
+                            <span class="flex-1">
+                                <span class="block font-semibold"
+                                    >Todas las sedes</span
+                                >
+                                <span
+                                    class="block text-sm text-muted-foreground"
+                                    >Mira todo el catálogo y elige al
+                                    pagar.</span
+                                >
+                            </span>
+                            <Check
+                                v-if="selectedBranchId === null"
+                                class="size-5 shrink-0"
+                                aria-hidden="true"
+                            />
+                        </button>
+                    </li>
+                    <li v-for="branch in branches" :key="branch.id">
+                        <button
+                            type="button"
+                            :class="[
+                                option,
+                                selectedBranchId === branch.id
+                                    ? 'border-brand ring-1 ring-brand'
+                                    : 'border-border hover:bg-secondary',
+                            ]"
+                            :aria-pressed="selectedBranchId === branch.id"
+                            @click="choose(branch.id)"
+                        >
+                            <span class="min-w-0 flex-1">
+                                <span class="block font-semibold">{{
+                                    branch.name
+                                }}</span>
+                                <span
+                                    v-if="branch.address"
+                                    class="mt-0.5 flex items-start gap-1.5 text-sm text-muted-foreground"
+                                >
+                                    <MapPin
+                                        class="mt-0.5 size-3.5 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    {{ branch.address }}
+                                </span>
+                                <span
+                                    v-if="branch.opening_time"
+                                    class="mt-0.5 flex items-center gap-1.5 text-sm text-muted-foreground tabular-nums"
+                                >
+                                    <Clock
+                                        class="size-3.5 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    {{ hours(branch) }}
+                                </span>
+                            </span>
+                            <Check
+                                v-if="selectedBranchId === branch.id"
+                                class="size-5 shrink-0"
+                                aria-hidden="true"
+                            />
+                        </button>
+                    </li>
+                    <li
+                        v-if="branches.length === 0"
+                        class="rounded-md border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground"
+                    >
+                        Esta tienda aún no publicó sus sedes.
+                    </li>
+                </ul>
+            </DialogContent>
+        </DialogPortal>
+    </DialogRoot>
 </template>

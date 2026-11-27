@@ -1,21 +1,26 @@
 <script setup lang="ts">
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, usePage } from '@inertiajs/vue3';
 import {
+    ChevronRight,
+    FileText,
     Package,
-    Truck,
-    Receipt,
     ShoppingBag,
-    MapPin,
-    Clock,
-    CheckCircle,
+    Truck,
 } from 'lucide-vue-next';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { computed } from 'vue';
+import SaleController from '@/actions/App/Http/Controllers/SaleController';
+import RoutePlate from '@/components/hyper/RoutePlate.vue';
+import { primaryButtonClass } from '@/components/people/controls';
+import EmptyRows from '@/components/people/EmptyRows.vue';
+import FigureStrip from '@/components/people/FigureStrip.vue';
+import OrderRow from '@/components/people/OrderRow.vue';
+import type { CustomerOrder } from '@/components/people/orderTypes';
 import AppLayout from '@/layouts/app/AppSidebarLayout.vue';
+import { formatInteger, formatMoney } from '@/lib/format';
+import { dashboard, home } from '@/routes';
 
-defineProps<{
-    myOrders: Array<any>;
+const props = defineProps<{
+    myOrders: CustomerOrder[];
     ordersCount: number;
     totalSpent: number;
     pendingDeliveries: number;
@@ -23,317 +28,153 @@ defineProps<{
     userRole: string;
 }>();
 
-type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
+const page = usePage();
+const firstName = computed(
+    () =>
+        (
+            (page.props.auth as { user?: { name?: string } } | undefined)?.user
+                ?.name ?? ''
+        ).split(' ')[0],
+);
+const storeName = computed(
+    () => (page.props.tenant as { name?: string } | null)?.name ?? 'la tienda',
+);
 
-const getStatusBadge = (
-    status: string,
-    deliveryType: string,
-): { variant: BadgeVariant; label: string; icon: any } => {
-    if (status === 'completed') {
-        return deliveryType === 'delivery'
-            ? { variant: 'default', label: 'Enviado', icon: Truck }
-            : { variant: 'default', label: 'Completado', icon: CheckCircle };
-    }
-    if (status === 'pending_activation') {
-        return {
-            variant: 'secondary',
-            label: 'Pendiente de pago',
-            icon: Clock,
-        };
-    }
-    if (status === 'processing') {
-        return { variant: 'outline', label: 'Procesando', icon: Package };
-    }
-    if (status === 'shipped') {
-        return { variant: 'default', label: 'En camino', icon: Truck };
-    }
-    if (status === 'rejected') {
-        return { variant: 'destructive', label: 'Rechazado', icon: Clock };
-    }
-    if (status === 'expired') {
-        return { variant: 'outline', label: 'Expirado', icon: Clock };
-    }
-    return { variant: 'secondary', label: status, icon: Clock };
-};
+const figures = computed(() => [
+    { label: 'Pedidos', value: formatInteger(props.ordersCount) },
+    { label: 'Total comprado', value: formatMoney(props.totalSpent) },
+    {
+        label: 'Envíos en camino',
+        value: formatInteger(props.pendingDeliveries),
+        tone: props.pendingDeliveries > 0 ? ('attention' as const) : undefined,
+    },
+]);
 
-const getPaymentMethodLabel = (method: string) => {
-    const methods: Record<string, string> = {
-        cash: 'Efectivo',
-        card: 'Tarjeta',
-        yape: 'Yape',
-        plin: 'Plin',
-    };
-    return methods[method] || method;
-};
-
-const formatDate = (date: string) => {
-    return new Date(date).toLocaleDateString('es-PE', {
-        day: '2-digit',
-        month: 'long',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-    });
-};
+const shortcuts = [
+    {
+        href: SaleController.myOrders.url(),
+        label: 'Mis pedidos',
+        text: 'Todo lo que compraste',
+        icon: Package,
+    },
+    {
+        href: SaleController.myDeliveries.url(),
+        label: 'Mis envíos',
+        text: 'Dónde está tu pedido',
+        icon: Truck,
+    },
+    {
+        href: SaleController.myInvoices.url(),
+        label: 'Mis comprobantes',
+        text: 'Boletas y facturas',
+        icon: FileText,
+    },
+];
 </script>
 
 <template>
-    <Head title="Mi Dashboard" />
+    <Head title="Mi cuenta" />
 
-    <AppLayout :breadcrumbs="[{ title: 'Dashboard', href: '/dashboard' }]">
-        <div class="space-y-6 p-6">
-            <!-- Header -->
-            <div class="flex items-center justify-between">
-                <div>
-                    <h1 class="text-2xl font-bold">Mi Dashboard</h1>
-                    <p class="text-muted-foreground">Bienvenido de vuelta</p>
-                </div>
-                <Badge variant="outline" class="capitalize">{{
-                    roleLabel
-                }}</Badge>
-            </div>
+    <AppLayout :breadcrumbs="[{ title: 'Mi cuenta', href: dashboard.url() }]">
+        <div class="space-y-6">
+            <RoutePlate
+                as="h1"
+                :title="firstName ? `Hola, ${firstName}` : 'Mi cuenta'"
+                :subtitle="`Tus compras en ${storeName}, en un solo lugar.`"
+            >
+                <Link :href="home.url()" :class="primaryButtonClass">
+                    <ShoppingBag class="size-5" aria-hidden="true" />
+                    Seguir comprando
+                </Link>
+            </RoutePlate>
 
-            <!-- Stats Cards -->
-            <div class="grid gap-4 md:grid-cols-3">
-                <Card>
-                    <CardHeader
-                        class="flex flex-row items-center justify-between space-y-0 pb-2"
-                    >
-                        <CardTitle class="text-sm font-medium"
-                            >Mis Pedidos</CardTitle
-                        >
-                        <ShoppingBag class="h-4 w-4 text-muted-foreground" />
-                    </CardHeader>
-                    <CardContent>
-                        <div class="text-2xl font-bold">{{ ordersCount }}</div>
-                        <p class="text-xs text-muted-foreground">
-                            Total de compras realizadas
-                        </p>
-                    </CardContent>
-                </Card>
+            <FigureStrip :figures="figures" />
 
-                <Card>
-                    <CardHeader
-                        class="flex flex-row items-center justify-between space-y-0 pb-2"
-                    >
-                        <CardTitle class="text-sm font-medium"
-                            >Total Gastado</CardTitle
-                        >
-                        <Receipt class="h-4 w-4 text-muted-foreground" />
-                    </CardHeader>
-                    <CardContent>
-                        <div class="text-2xl font-bold">
-                            S/ {{ totalSpent.toFixed(2) }}
-                        </div>
-                        <p class="text-xs text-muted-foreground">
-                            En todas tus compras
-                        </p>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader
-                        class="flex flex-row items-center justify-between space-y-0 pb-2"
-                    >
-                        <CardTitle class="text-sm font-medium"
-                            >Envíos Pendientes</CardTitle
-                        >
-                        <Truck class="h-4 w-4 text-muted-foreground" />
-                    </CardHeader>
-                    <CardContent>
-                        <div class="text-2xl font-bold">
-                            {{ pendingDeliveries }}
-                        </div>
-                        <p class="text-xs text-muted-foreground">
-                            En proceso de entrega
-                        </p>
-                    </CardContent>
-                </Card>
-            </div>
-
-            <!-- Recent Orders -->
-            <div class="space-y-4">
-                <div class="flex items-center justify-between">
-                    <h2 class="text-xl font-semibold">Mis Compras Recientes</h2>
-                    <Link href="/my-orders">
-                        <Button variant="outline" size="sm"
-                            >Ver todas mis compras</Button
-                        >
-                    </Link>
-                </div>
-
-                <div v-if="myOrders.length === 0" class="py-12 text-center">
-                    <ShoppingBag
-                        class="mx-auto h-12 w-12 text-muted-foreground/50"
+            <nav
+                aria-label="Mi cuenta"
+                class="grid overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-3"
+            >
+                <Link
+                    v-for="(shortcut, index) in shortcuts"
+                    :key="shortcut.href"
+                    :href="shortcut.href"
+                    class="flex min-h-16 items-center gap-3 border-border px-4 py-3 hover:bg-muted/40"
+                    :class="
+                        index > 0 ? 'border-t sm:border-t-0 sm:border-l' : ''
+                    "
+                >
+                    <component
+                        :is="shortcut.icon"
+                        class="size-6 shrink-0 text-brand"
+                        aria-hidden="true"
                     />
-                    <h3 class="mt-4 text-lg font-medium">
-                        No tienes compras aún
-                    </h3>
-                    <p class="text-muted-foreground">
-                        Explora nuestro catálogo y realiza tu primera compra
-                    </p>
-                    <Link href="/" class="mt-4 inline-block">
-                        <Button>Ir a la tienda</Button>
+                    <span class="min-w-0 flex-1">
+                        <span class="block font-semibold text-foreground">{{
+                            shortcut.label
+                        }}</span>
+                        <span class="block text-sm text-muted-foreground">{{
+                            shortcut.text
+                        }}</span>
+                    </span>
+                    <ChevronRight
+                        class="size-5 text-muted-foreground"
+                        aria-hidden="true"
+                    />
+                </Link>
+            </nav>
+
+            <section
+                aria-labelledby="recent-orders-title"
+                class="animate-rise overflow-hidden rounded-lg border border-border bg-card"
+            >
+                <div
+                    class="flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5"
+                >
+                    <h2
+                        id="recent-orders-title"
+                        class="plate-title text-lg text-foreground"
+                    >
+                        Tus últimos pedidos
+                    </h2>
+                    <Link
+                        v-if="myOrders.length"
+                        :href="SaleController.myOrders.url()"
+                        class="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-foreground underline-offset-4 hover:underline"
+                    >
+                        Ver todos
+                        <ChevronRight class="size-4" aria-hidden="true" />
                     </Link>
                 </div>
 
-                <div v-else class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                    <Card
+                <EmptyRows
+                    v-if="myOrders.length === 0"
+                    :icon="ShoppingBag"
+                    title="Todavía no compraste"
+                    text="Cuando hagas tu primer pedido, aquí verás su estado y sus productos."
+                >
+                    <Link :href="home.url()" :class="primaryButtonClass">
+                        <ShoppingBag class="size-5" aria-hidden="true" />
+                        Ir a la tienda
+                    </Link>
+                </EmptyRows>
+
+                <div v-else>
+                    <OrderRow
                         v-for="order in myOrders"
                         :key="order.id"
-                        class="overflow-hidden"
+                        :order="order"
                     >
-                        <CardHeader class="pb-3">
-                            <div class="flex items-center justify-between">
-                                <div class="flex items-center gap-2">
-                                    <component
-                                        :is="
-                                            getStatusBadge(
-                                                order.status,
-                                                order.delivery_type,
-                                            ).icon
-                                        "
-                                        class="h-4 w-4"
-                                    />
-                                    <Badge
-                                        :variant="
-                                            getStatusBadge(
-                                                order.status,
-                                                order.delivery_type,
-                                            ).variant
-                                        "
-                                    >
-                                        {{
-                                            getStatusBadge(
-                                                order.status,
-                                                order.delivery_type,
-                                            ).label
-                                        }}
-                                    </Badge>
-                                </div>
-                                <span class="text-sm text-muted-foreground">
-                                    {{ order.voucher_number }}
-                                </span>
-                            </div>
-                        </CardHeader>
-
-                        <CardContent class="space-y-4">
-                            <!-- Products -->
-                            <div class="space-y-2">
-                                <div
-                                    v-for="detail in order.sale_details.slice(
-                                        0,
-                                        3,
-                                    )"
-                                    :key="detail.id"
-                                    class="flex items-center gap-2 text-sm"
-                                >
-                                    <Package
-                                        class="h-4 w-4 text-muted-foreground"
-                                    />
-                                    <span class="flex-1 truncate">{{
-                                        detail.product?.name
-                                    }}</span>
-                                    <span class="text-muted-foreground"
-                                        >x{{ detail.quantity }}</span
-                                    >
-                                </div>
-                                <p
-                                    v-if="order.sale_details.length > 3"
-                                    class="text-xs text-muted-foreground"
-                                >
-                                    +{{ order.sale_details.length - 3 }}
-                                    productos más
-                                </p>
-                            </div>
-
-                            <div class="space-y-2 border-t pt-3">
-                                <div class="flex justify-between text-sm">
-                                    <span class="text-muted-foreground"
-                                        >Fecha:</span
-                                    >
-                                    <span>{{
-                                        formatDate(order.created_at)
-                                    }}</span>
-                                </div>
-
-                                <div class="flex justify-between text-sm">
-                                    <span class="text-muted-foreground"
-                                        >Pago:</span
-                                    >
-                                    <span class="capitalize">{{
-                                        getPaymentMethodLabel(
-                                            order.payment_method,
-                                        )
-                                    }}</span>
-                                </div>
-
-                                <div
-                                    v-if="order.delivery_type === 'delivery'"
-                                    class="flex items-start gap-2 text-sm"
-                                >
-                                    <MapPin
-                                        class="mt-0.5 h-4 w-4 text-muted-foreground"
-                                    />
-                                    <span class="text-sm">{{
-                                        order.customer_address ||
-                                        'Dirección de entrega'
-                                    }}</span>
-                                </div>
-                                <div
-                                    v-else
-                                    class="flex items-center gap-2 text-sm text-muted-foreground"
-                                >
-                                    <CheckCircle class="h-4 w-4" />
-                                    <span>Recojo en tienda</span>
-                                </div>
-
-                                <div
-                                    class="flex items-center justify-between border-t pt-2"
-                                >
-                                    <span class="font-medium">Total:</span>
-                                    <span class="text-lg font-bold"
-                                        >S/
-                                        {{
-                                            parseFloat(order.total).toFixed(2)
-                                        }}</span
-                                    >
-                                </div>
-                            </div>
-
-                            <div class="flex gap-2">
-                                <Link
-                                    :href="`/sales/${order.id}`"
-                                    class="flex-1"
-                                >
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        class="w-full"
-                                    >
-                                        <Receipt class="mr-2 h-4 w-4" />
-                                        Ver comprobante
-                                    </Button>
-                                </Link>
-                                <Link
-                                    v-if="order.delivery_type === 'delivery'"
-                                    href="/my-deliveries"
-                                    class="flex-1"
-                                >
-                                    <Button
-                                        variant="secondary"
-                                        size="sm"
-                                        class="w-full"
-                                    >
-                                        <Truck class="mr-2 h-4 w-4" />
-                                        Seguir envío
-                                    </Button>
-                                </Link>
-                            </div>
-                        </CardContent>
-                    </Card>
+                        <Link
+                            v-if="order.delivery_type === 'delivery'"
+                            :href="SaleController.myDeliveries.url()"
+                            class="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-foreground underline underline-offset-4"
+                        >
+                            <Truck class="size-4" aria-hidden="true" />
+                            Seguir el envío
+                        </Link>
+                    </OrderRow>
                 </div>
-            </div>
+            </section>
         </div>
     </AppLayout>
 </template>

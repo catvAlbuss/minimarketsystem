@@ -229,6 +229,10 @@
     --accent-foreground: oklch(0.97 0.005 250);
     --border: oklch(0.31 0.022 258);
     --input: oklch(0.36 0.022 258);
+    /* Rojo y verde de estado más claros sobre asfalto: el texto de error mantiene contraste AA. */
+    --destructive: oklch(0.68 0.19 25);
+    --success: oklch(0.7 0.14 152);
+    --warning: oklch(0.78 0.14 75);
     --rail: oklch(0.14 0.018 258);
     --sidebar-background: var(--rail);
     --sidebar: var(--rail);
