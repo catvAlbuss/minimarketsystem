@@ -14,7 +14,8 @@ export interface Provider {
     status: string;
 }
 
-export interface User {
+// Personal que registra compras (no confundir con User de autenticación en ./auth).
+export interface StaffMember {
     id: number;
     name: string;
     lastname: string;
@@ -48,7 +49,7 @@ export interface Buy {
     created_at?: string;
     buy_details_count?: number;
     provider?: Pick<Provider, 'id' | 'company_name'>;
-    user?: Pick<User, 'id' | 'name' | 'lastname'>;
+    user?: Pick<StaffMember, 'id' | 'name' | 'lastname'>;
 }
 
 export interface BuyDetail {

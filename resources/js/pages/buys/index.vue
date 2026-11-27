@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/AppLayout.vue';
 import buysRoutes from '@/routes/buys';
 import { type BreadcrumbItem } from '@/types';
-import type { Provider, User, Buy, Product } from '@/types/buys';
+import type { Provider, StaffMember as User, Buy, Product } from '@/types/buys';
 
 const breadcrumbs: BreadcrumbItem[] = [
     {

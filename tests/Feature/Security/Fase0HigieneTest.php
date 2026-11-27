@@ -148,3 +148,15 @@ test('Buy usa payment_status', function () {
         ->and(Schema::hasColumn('buys', 'state'))->toBeFalse()
         ->and(Buy::where('payment_status', 'pending')->count())->toBe(0);
 });
+
+test('S-H9: si desactivan a un usuario conectado, su sesión se cierra en la siguiente petición', function () {
+    $user = staffUser('cashier', ['branch_id' => Branch::first()->id]);
+    $this->actingAs($user)->get(route('dashboard'))->assertOk();
+
+    $user->update(['state' => 'inactive']);
+
+    $this->get(route('dashboard'))
+        ->assertRedirect(route('login'))
+        ->assertSessionHasErrors('email');
+    $this->assertGuest();
+});
