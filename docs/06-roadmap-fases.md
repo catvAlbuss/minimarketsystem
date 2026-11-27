@@ -100,7 +100,7 @@
 
 ## Fase 4 — POS con código de barras + facturación electrónica
 
-- [x] `product_barcodes` (unidad, pack, proveedor; GS1 validado), búsqueda cacheada por minimarket, `sales/scan`, lector USB en toda la caja y multiplicador `6*código` ✅ (2026-11-27). Pendiente: cámara con `@zxing/browser` (dependencia nueva, a aprobar), EAN de balanza, etiquetas, nueva pantalla de caja (Fase 5, diseño).
+- [x] `product_barcodes` (unidad, pack, proveedor; GS1 validado), búsqueda cacheada por minimarket, `sales/scan`, lector USB en toda la caja, multiplicador `6*código` y cámara con `BarcodeDetector` nativo (Chrome/Edge) ✅ (2026-11-27). Pendiente: cámara en Safari/iOS con `@zxing/browser` (dependencia nueva, a aprobar), EAN de balanza, etiquetas, nueva pantalla de caja (Fase 5, diseño).
 - [x] Turnos de caja: apertura con fondo, ventas asociadas al turno, cierre con arqueo por medio de pago y diferencia; un turno abierto por cajero; cierra el cajero o el admin de la sucursal ✅ (2026-11-27). Pendiente: hacer obligatorio el turno por configuración del minimarket, ticket de cierre.
 - [ ] Series y correlativos por sucursal (`document_series`): van con la facturación electrónica.
 - [ ] Facturación electrónica con tu API: contrato, cliente, ficha fiscal y cola `sunat` portados de MultiFarma ([11](11-facturacion-electronica.md)).

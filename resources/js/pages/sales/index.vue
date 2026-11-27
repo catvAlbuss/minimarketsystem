@@ -4,6 +4,7 @@ import axios from 'axios';
 import { computed, ref, watch } from 'vue';
 import CustomerController from '@/actions/App/Http/Controllers/CustomerController';
 import SaleController from '@/actions/App/Http/Controllers/SaleController';
+import CameraScanner from '@/components/CameraScanner.vue';
 import { useBarcodeScanner } from '@/composables/useBarcodeScanner';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { type BreadcrumbItem } from '@/types';
@@ -146,6 +147,10 @@ const searchNow = async () => {
     } else {
         loadCatalog(); // no es un código: búsqueda por nombre
     }
+};
+
+const onCameraScan = (code: string) => {
+    void scanCode(code);
 };
 
 // Lector USB con el foco en cualquier parte de la caja (no hace falta hacer clic en el buscador).
@@ -474,6 +479,7 @@ const submitSale = async () => {
                     >
                         {{ scanMessage }}
                     </p>
+                    <CameraScanner class="mt-2" @scan="onCameraScan" />
                 </div>
 
                 <!-- Tabs de Sucursales (Solo si hay más de 1) -->
