@@ -70,6 +70,15 @@
 - **S-L6** `'ORDER-'.time()` choca con dos órdenes en el mismo segundo → `Str::ulid()`.
 - **S-L7** `customer_lat`, `customer_lng` y `customer_address` faltan en `Sale::$fillable` y se pierden.
 
+## Avance
+
+| Bloque | Estado | Detalle |
+|--------|--------|---------|
+| 1. Higiene inmediata | ✅ 2026-11-27 | Pest 3 instalado (58 tests en verde sobre PostgreSQL); `SystemSeeder` seguro para producción + `DemoSeeder` solo local/testing; usuario técnico con contraseña aleatoria, inactivo y sin roles; una migración ya no crea usuarios; login rechaza usuarios inactivos; registro público desactivado; logs con contraseñas y cookies eliminados; dashboard del cajero corregido; tablas `notifications` y columnas `approved_at`/`shipped_at`/`delivered_at`; ubicación del cliente en `$fillable`; arranque bloqueado en producción con `APP_DEBUG=true`; dompdf y symfony/yaml actualizados (`composer audit` limpio); filtro `only_offers` del storefront arreglado (no funcionaba) |
+| 2–6 | Pendiente | — |
+
+Pendientes detectados fuera de la auditoría: 2 errores de TypeScript previos (`TwoFactorSetupModal.vue`, `types/index.ts`); falta un middleware que cierre la sesión de usuarios desactivados mientras estaban conectados (parte de S-H9, bloque 6).
+
 ## Plan de corrección
 
 Cada bloque va en su propio commit, con un test de Pest que demuestra el fallo antes y el arreglo después.

@@ -4,6 +4,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 return new class extends Migration
 {
@@ -13,12 +14,16 @@ return new class extends Migration
             $table->unsignedBigInteger('id_branches')->nullable()->after('id');
         });
 
-        $branchId = DB::table('branches')
+        // Solo hace falta una sucursal por defecto si hay categorías antiguas que rellenar.
+        // En una instalación nueva no se crean usuarios ni sucursales desde una migración.
+        $needsBackfill = DB::table('categories')->whereNull('id_branches')->exists();
+
+        $branchId = ! $needsBackfill ? null : DB::table('branches')
             ->where('state', 'active')
             ->orderBy('id')
             ->value('id');
 
-        if (! $branchId) {
+        if ($needsBackfill && ! $branchId) {
             $userId = DB::table('users')->where('email', 'systemcashier@minimarket.local')->value('id');
 
             if (! $userId) {
@@ -30,7 +35,8 @@ return new class extends Migration
                     'phone' => '900000000',
                     'address' => 'Sistema',
                     'email' => 'systemcashier@minimarket.local',
-                    'password' => bcrypt('password'),
+                    // Contraseña aleatoria: es un usuario técnico que nunca inicia sesión.
+                    'password' => bcrypt(Str::random(64)),
                     'children' => '0',
                     'affiliate' => 'AFP',
                     'insured' => 'EsSalud',
@@ -39,7 +45,7 @@ return new class extends Migration
                     'retention' => 'no',
                     'entry_to_payroll' => 'no',
                     'role' => 'cashier',
-                    'state' => 'active',
+                    'state' => 'inactive',
                     'created_at' => $now,
                     'updated_at' => $now,
                 ]);
@@ -58,7 +64,9 @@ return new class extends Migration
             ]);
         }
 
-        DB::table('categories')->whereNull('id_branches')->update(['id_branches' => $branchId]);
+        if ($needsBackfill) {
+            DB::table('categories')->whereNull('id_branches')->update(['id_branches' => $branchId]);
+        }
 
         Schema::table('categories', function (Blueprint $table) {
             $table->unsignedBigInteger('id_branches')->nullable(false)->change();

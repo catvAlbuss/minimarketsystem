@@ -6,10 +6,10 @@ import CategoriesFilter from '@/components/storefront/CategoriesFilter.vue';
 import ProductsGrid from '@/components/storefront/ProductsGrid.vue';
 import PromotionsGrid from '@/components/storefront/PromotionsGrid.vue';
 import { useStorefront } from '@/composables/useStorefront';
-import { dashboard, login, register } from '@/routes';
+import { dashboard, login } from '@/routes';
 
 // ── Props ──────────────────────────────────────────────────────────────────
-const props = withDefaults(defineProps<{ canRegister: boolean }>(), { canRegister: true });
+defineProps<{ canRegister?: boolean }>();
 
 // ── Storefront state ───────────────────────────────────────────────────────
 const {
@@ -154,9 +154,6 @@ const handlePageChange = (page: number) => {
                         <Link :href="login()"
                             class="hidden rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 sm:block">
                             Iniciar sesión</Link>
-                        <Link v-if="props.canRegister" :href="register()"
-                            class="hidden rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 sm:block">
-                            Registrarse</Link>
                     </template>
 
                     <!-- Cart button -->

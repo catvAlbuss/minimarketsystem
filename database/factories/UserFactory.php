@@ -24,8 +24,22 @@ class UserFactory extends Factory
     public function definition(): array
     {
         return [
-            'name' => fake()->name(),
+            'name' => fake()->firstName(),
+            'lastname' => fake()->lastName(),
+            'dni' => fake()->unique()->numberBetween(10000000, 99999999),
+            'phone' => fake()->numberBetween(900000000, 999999999),
+            'address' => fake()->streetAddress(),
             'email' => fake()->unique()->safeEmail(),
+            'children' => '0',
+            'affiliate' => 'AFP',
+            'insured' => 'EsSalud',
+            'work_modality' => 'fullTime',
+            'entry_date' => now(),
+            'retention' => 'no',
+            'entry_to_payroll' => 'no',
+            // Rol con menos privilegios por defecto; los tests de personal lo cambian con un estado.
+            'role' => 'cliente',
+            'state' => 'active',
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),

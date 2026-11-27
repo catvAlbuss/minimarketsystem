@@ -2,16 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Provider;
-use App\Http\Controllers\Controller;
-
-use Illuminate\Http\Request;
-
 use App\Models\Products;
+use App\Models\Provider;
+use Illuminate\Http\Request;
 // use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
-
 
 class ProviderController extends Controller
 {
@@ -22,12 +17,12 @@ class ProviderController extends Controller
     {
         //
 
-
         $providers = Provider::all();
         $products = Products::all();
+
         return Inertia::render('providers/index', [
             'providers' => $providers,
-            'products' => $products
+            'products' => $products,
         ]);
     }
 
@@ -44,12 +39,6 @@ class ProviderController extends Controller
      */
     public function store(Request $request)
     {
-        //
-
-
-        Log:
-        info($request);
-
         $validate = $request->validate([
             'id_products' => ['required', 'integer'],
             'ruc' => ['required', 'string', 'max:11'],
@@ -60,7 +49,7 @@ class ProviderController extends Controller
             'address' => ['required', 'string'],
             'category' => ['required', 'in:wholesaler,retailer,distributor,manufacturer'],
             'description_products' => ['required', 'string'],
-            'status' => ['required', 'in:active,inactive']
+            'status' => ['required', 'in:active,inactive'],
         ]);
 
         Provider::create([
@@ -73,8 +62,9 @@ class ProviderController extends Controller
             'address' => $validate['address'],
             'category' => $validate['category'],
             'description_products' => $validate['description_products'],
-            'status' => $validate['status']
+            'status' => $validate['status'],
         ]);
+
         return to_route('providers.index');
     }
 
@@ -116,7 +106,7 @@ class ProviderController extends Controller
             'address' => ['required', 'string'],
             'category' => ['required', 'in:wholesaler,retailer,distributor,manufacturer'],
             'description_products' => ['required', 'string'],
-            'status' => ['required', 'in:active,inactive']
+            'status' => ['required', 'in:active,inactive'],
         ]);
 
         $payload = [
@@ -129,10 +119,11 @@ class ProviderController extends Controller
             'address' => $validate['address'],
             'category' => $validate['category'],
             'description_products' => $validate['description_products'],
-            'status' => $validate['status']
+            'status' => $validate['status'],
         ];
 
         $prov->update($payload);
+
         return to_route('providers.index');
     }
 
@@ -149,6 +140,7 @@ class ProviderController extends Controller
         //
         $prov = Provider::query()->findOrFail($providerid);
         $prov->delete();
+
         return to_route('providers.index');
     }
 }

@@ -7,7 +7,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
-import { register } from '@/routes';
 import { store } from '@/routes/login';
 import { request } from '@/routes/password';
 
@@ -112,14 +111,6 @@ defineProps<{
                         <Spinner v-if="processing" class="mr-2 h-4 w-4" />
                         {{ processing ? 'Iniciando...' : 'Iniciar Sesión' }}
                     </Button>
-                </div>
-
-                <!-- Link para registrarse -->
-                <div class="text-center text-sm text-gray-500 mt-4" v-if="canRegister">
-                    ¿No tienes una cuenta?
-                    <TextLink :href="register()" :tabindex="5" class="font-medium text-blue-600 hover:text-blue-700 transition-colors ml-1">
-                        Regístrate gratis
-                    </TextLink>
                 </div>
             </Form>
 

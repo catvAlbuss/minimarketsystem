@@ -6,7 +6,6 @@ use App\Concerns\HasBranchScope;
 use App\Models\Branch;
 use App\Models\User;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -81,7 +80,6 @@ class UserController extends Controller
 
     public function update(Request $request, string $userId)
     {
-        Log::info($request->all());
         $user = User::query()->findOrFail($userId);
 
         // Non-global can only edit their own branch's users

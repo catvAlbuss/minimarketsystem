@@ -9,11 +9,10 @@ use App\Models\Products;
 use App\Models\Sale;
 use App\Models\SaleDetail;
 use App\Models\User;
-use Illuminate\Http\Request;
-use Inertia\Inertia;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Inertia\Inertia;
 
 class SaleController extends Controller
 {
@@ -21,25 +20,24 @@ class SaleController extends Controller
 
     public function index(Request $request)
     {
-        $search     = $request->string('search')->trim();
-        $branchId   = $request->integer('branch_id') ?: ($this->isGlobalUser() ? null : $this->currentBranchId());
+        $search = $request->string('search')->trim();
+        $branchId = $request->integer('branch_id') ?: ($this->isGlobalUser() ? null : $this->currentBranchId());
         $categoryId = $request->integer('category_id') ?: null;
-        $state      = $request->query('state');
+        $state = $request->query('state');
 
         // Only allow selecting all branches if global user. Non global users are forced into their branch.
         $actualBranchId = $this->isGlobalUser() ? $branchId : $this->currentBranchId();
 
         $products = Products::with('category.branch')
-            ->when(! $this->isGlobalUser(), fn($q) => $this->scopeByBranchOnProducts($q))
-            ->when($search, fn($q) => $q->where(
-                fn($s) =>
-                $s->where('name', 'like', "%{$search}%")
+            ->when(! $this->isGlobalUser(), fn ($q) => $this->scopeByBranchOnProducts($q))
+            ->when($search, fn ($q) => $q->where(
+                fn ($s) => $s->where('name', 'like', "%{$search}%")
                     ->orWhere('code', 'like', "%{$search}%")
                     ->orWhere('description', 'like', "%{$search}%")
             ))
-            ->when($actualBranchId,   fn($q) => $q->whereHas('category', fn($c) => $c->where('id_branches', $actualBranchId)))
-            ->when($categoryId, fn($q) => $q->where('id_categories', $categoryId))
-            ->when($state,      fn($q) => $q->where('state', $state))
+            ->when($actualBranchId, fn ($q) => $q->whereHas('category', fn ($c) => $c->where('id_branches', $actualBranchId)))
+            ->when($categoryId, fn ($q) => $q->where('id_categories', $categoryId))
+            ->when($state, fn ($q) => $q->where('state', $state))
             ->orderBy('name')
             ->get();
 
@@ -97,7 +95,7 @@ class SaleController extends Controller
             $sale = Sale::create([
                 'id_customers' => $validateData['id_customers'],
                 'id_users' => auth()->id() ?? 1,
-                'voucher_number' => 'VNT-' . strtoupper(uniqid()),
+                'voucher_number' => 'VNT-'.strtoupper(uniqid()),
                 'igv' => $validateData['igv'],
                 'total' => $validateData['total'],
                 'payment_method' => $validateData['payment_method'],
@@ -134,6 +132,7 @@ class SaleController extends Controller
 
         if ($request->wantsJson()) {
             $sale = Sale::latest()->first();
+
             return response()->json(['success' => true, 'sale_id' => $sale->id]);
         }
 
@@ -146,7 +145,7 @@ class SaleController extends Controller
 
         $pdf = Pdf::loadView('pdf.sale_ticket', compact('sale'));
 
-        return $pdf->stream('ticket_venta_' . $sale->voucher_number . '.pdf');
+        return $pdf->stream('ticket_venta_'.$sale->voucher_number.'.pdf');
     }
 
     public function show(Request $request, $id = null)
@@ -155,16 +154,16 @@ class SaleController extends Controller
         $user = auth()->user();
         $isGlobal = $this->isGlobalUser();
         $branchId = $this->currentBranchId();
-        
+
         // Search and pagination parameters
         $search = $request->string('search')->trim();
         $perPage = $request->integer('per_page', 20);
         $dateFrom = $request->date('date_from');
         $dateTo = $request->date('date_to');
         $status = $request->query('status');
-        
+
         $salesQuery = Sale::with(['customer', 'user', 'saleDetails.product.category.branch']);
-        
+
         // If client role, only show their own orders
         if ($user->role === 'cliente') {
             $salesQuery->where('id_customers', $user->id);
@@ -176,18 +175,18 @@ class SaleController extends Controller
                 });
             }
         }
-        
+
         // Apply search filters
         if ($search) {
             $salesQuery->where(function ($q) use ($search) {
                 $q->where('voucher_number', 'like', "%{$search}%")
-                  ->orWhereHas('customer', function ($cq) use ($search) {
-                      $cq->where('name', 'like', "%{$search}%")
-                         ->orWhere('dni', 'like', "%{$search}%");
-                  });
+                    ->orWhereHas('customer', function ($cq) use ($search) {
+                        $cq->where('name', 'like', "%{$search}%")
+                            ->orWhere('dni', 'like', "%{$search}%");
+                    });
             });
         }
-        
+
         // Date range filter
         if ($dateFrom) {
             $salesQuery->whereDate('created_at', '>=', $dateFrom);
@@ -195,12 +194,12 @@ class SaleController extends Controller
         if ($dateTo) {
             $salesQuery->whereDate('created_at', '<=', $dateTo);
         }
-        
+
         // Status filter
         if ($status) {
             $salesQuery->where('status', $status);
         }
-        
+
         $sales = $salesQuery->latest()->paginate($perPage)->withQueryString();
 
         return Inertia::render('sales/show', [
@@ -287,6 +286,7 @@ class SaleController extends Controller
 
         $sale->update([
             'status' => 'processing',
+            'approved_at' => now(),
         ]);
 
         return back()->with('success', 'Venta aprobada exitosamente. Se está preparando el pedido.');
@@ -334,7 +334,7 @@ class SaleController extends Controller
      */
     public function deliver(Request $request, Sale $sale)
     {
-        if (!in_array($sale->status, ['shipped', 'in_transit', 'out_for_delivery'])) {
+        if (! in_array($sale->status, ['shipped', 'in_transit', 'out_for_delivery'])) {
             return back()->with('error', 'La venta debe estar en proceso de entrega.');
         }
 
@@ -351,7 +351,7 @@ class SaleController extends Controller
      */
     public function reject(Request $request, Sale $sale)
     {
-        if (!in_array($sale->status, ['pending_activation', 'processing'])) {
+        if (! in_array($sale->status, ['pending_activation', 'processing'])) {
             return back()->with('error', 'No se puede rechazar una venta en este estado.');
         }
 
@@ -381,8 +381,8 @@ class SaleController extends Controller
 
         // Obtener el customer asociado al usuario
         $customer = $user->customer;
-        
-        if (!$customer) {
+
+        if (! $customer) {
             return Inertia::render('MyDeliveries', [
                 'deliveries' => [],
             ]);
@@ -415,11 +415,11 @@ class SaleController extends Controller
     {
         /** @var \App\Models\User $user */
         $user = auth()->user();
-        
+
         // Obtener el customer asociado al usuario
         $customer = $user->customer;
-        
-        if (!$customer) {
+
+        if (! $customer) {
             return Inertia::render('MyOrders', [
                 'orders' => [
                     'data' => [],
@@ -446,11 +446,11 @@ class SaleController extends Controller
     {
         /** @var \App\Models\User $user */
         $user = auth()->user();
-        
+
         // Obtener el customer asociado al usuario
         $customer = $user->customer;
-        
-        if (!$customer) {
+
+        if (! $customer) {
             return Inertia::render('MyInvoices', [
                 'invoices' => [
                     'data' => [],

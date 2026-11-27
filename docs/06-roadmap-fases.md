@@ -6,7 +6,7 @@
 ## Fase 0 — Saneamiento y herramientas
 
 - [ ] Ordenar y commitear el trabajo pendiente de la rama `emes` (~30 archivos sin commit).
-- [ ] Instalar Pest y hacer pasar la suite existente; añadir PHPStan (Larastan).
+- [x] Instalar Pest y hacer pasar la suite existente (58 tests, PostgreSQL). — [ ] PHPStan (Larastan).
 - [ ] Corregir los bugs críticos C1–C6 y altos A1–A3 de la [auditoría](00-auditoria-estado-actual.md), cada uno con su test.
 - [ ] POS: precios y totales calculados en el servidor; stock con `lockForUpdate` y validación de stock suficiente.
 - [ ] `php artisan boost:install` (Claude Code, guidelines, MCP) y `CLAUDE.md` con las convenciones.

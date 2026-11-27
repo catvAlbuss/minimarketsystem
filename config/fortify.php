@@ -144,7 +144,8 @@ return [
     */
 
     'features' => [
-        Features::registration(),
+        // Registro público desactivado hasta las cuentas Hyper (Fase 6). Ver docs/12-fase-0-seguridad.md (S-H8).
+        // Features::registration(),
         Features::resetPasswords(),
         Features::emailVerification(),
         Features::twoFactorAuthentication([

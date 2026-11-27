@@ -20,37 +20,37 @@ class DashboardController extends Controller
     public function index()
     {
         /** @var \App\Models\User $user */
-        $user     = auth()->user();
+        $user = auth()->user();
         $isGlobal = $user->isGlobalRole();
         $branchId = $user->scopedBranchId();
-        $role     = $user->role;
+        $role = $user->role;
 
         // ── Base queries scoped by branch ───────────────────────────────
-        $salesQ    = Sale::query();
+        $salesQ = Sale::query();
         $productsQ = Products::query()->where('state', 'active');
-        $buysQ     = Buy::query();
+        $buysQ = Buy::query();
 
         if (! $isGlobal && $branchId) {
             $salesQ->whereHas(
                 'saleDetails.product.category',
-                fn($q) => $q->where('id_branches', $branchId)
+                fn ($q) => $q->where('id_branches', $branchId)
             );
             $productsQ->whereHas(
                 'category',
-                fn($q) => $q->where('id_branches', $branchId)
+                fn ($q) => $q->where('id_branches', $branchId)
             );
             $buysQ->whereHas(
                 'buyDetails.product.category',
-                fn($q) => $q->where('id_branches', $branchId)
+                fn ($q) => $q->where('id_branches', $branchId)
             );
         }
 
         // ── Stats ────────────────────────────────────────────────────────
-        $todaySales   = (clone $salesQ)->whereDate('created_at', today())->count();
+        $todaySales = (clone $salesQ)->whereDate('created_at', today())->count();
         $todayRevenue = (clone $salesQ)->whereDate('created_at', today())->sum('total');
         $totalRevenue = (clone $salesQ)->sum('total');
-        $lowStock     = (clone $productsQ)->where('stock', '<=', 5)->count();
-        $totalProds   = (clone $productsQ)->count();
+        $lowStock = (clone $productsQ)->where('stock', '<=', 5)->count();
+        $totalProds = (clone $productsQ)->count();
         $withDiscount = (clone $productsQ)->where('promotion_discount', '>', 0)->count();
 
         // ── Role-specific data ───────────────────────────────────────────
@@ -70,7 +70,7 @@ class DashboardController extends Controller
         // Cajero/Asistente: pending approvals count
         if (in_array($role, ['cashier', 'asistente', 'cajero'])) {
             $roleData['pending_sales'] = Sale::where('status', 'pending_activation')->count();
-            $roleData['pending_buys'] = Buy::where('state', 'pending')->count();
+            $roleData['pending_buys'] = Buy::where('payment_status', 'pending')->count();
         }
 
         // Logistic: inventory summary
@@ -127,21 +127,21 @@ class DashboardController extends Controller
 
         return Inertia::render('Dashboard', [
             'stats' => [
-                'today_sales'   => $todaySales,
+                'today_sales' => $todaySales,
                 'today_revenue' => round((float) $todayRevenue, 2),
                 'total_revenue' => round((float) $totalRevenue, 2),
-                'low_stock'     => $lowStock,
+                'low_stock' => $lowStock,
                 'total_products' => $totalProds,
                 'with_discount' => $withDiscount,
             ],
-            'roleData'   => $roleData,
-            'branches'   => $branches,
+            'roleData' => $roleData,
+            'branches' => $branches,
             'userBranch' => $user->branch
                 ? ['id' => $user->branch->id, 'name' => $user->branch->name]
                 : null,
-            'isGlobal'   => $isGlobal,
-            'roleLabel'  => $roleLabel,
-            'userRole'   => $role,
+            'isGlobal' => $isGlobal,
+            'roleLabel' => $roleLabel,
+            'userRole' => $role,
         ]);
     }
 
@@ -162,7 +162,7 @@ class DashboardController extends Controller
         $salesQ = Sale::query()->with(['customer', 'user', 'saleDetails.product']);
 
         if (! $isGlobal && $branchId) {
-            $salesQ->whereHas('saleDetails.product.category', fn($q) => $q->where('id_branches', $branchId));
+            $salesQ->whereHas('saleDetails.product.category', fn ($q) => $q->where('id_branches', $branchId));
         }
 
         $salesByDay = $salesQ->select(
@@ -203,7 +203,7 @@ class DashboardController extends Controller
             ->orderByDesc('total_sold');
 
         if (! $isGlobal && $branchId) {
-            $topProductsQ->whereHas('product.category', fn($q) => $q->where('id_branches', $branchId));
+            $topProductsQ->whereHas('product.category', fn ($q) => $q->where('id_branches', $branchId));
         }
 
         $topProducts = $topProductsQ->take(20)->get();
@@ -236,7 +236,7 @@ class DashboardController extends Controller
             ->orderByDesc('total_buys');
 
         if (! $isGlobal && $branchId) {
-            $providersQ->whereHas('buyDetails.product.category', fn($q) => $q->where('id_branches', $branchId));
+            $providersQ->whereHas('buyDetails.product.category', fn ($q) => $q->where('id_branches', $branchId));
         }
 
         $topProviders = $providersQ->take(20)->get();
@@ -310,7 +310,7 @@ class DashboardController extends Controller
         abort_unless($user->can('view analytics'), 403);
 
         $topCombos = SaleDetail::query()
-            ->whereHas('product', fn($q) => $q->where('promotion_discount', '>', 0))
+            ->whereHas('product', fn ($q) => $q->where('promotion_discount', '>', 0))
             ->select(
                 'id_products',
                 DB::raw('SUM(quantity) as total_sold'),
@@ -339,8 +339,8 @@ class DashboardController extends Controller
 
         $staffQ = User::query()
             ->select('id', 'name', 'lastname', 'email')
-            ->withCount(['sales' => fn($q) => $q->whereMonth('created_at', now()->month)])
-            ->withSum(['sales' => fn($q) => $q->whereMonth('created_at', now()->month)], 'total');
+            ->withCount(['sales' => fn ($q) => $q->whereMonth('created_at', now()->month)])
+            ->withSum(['sales' => fn ($q) => $q->whereMonth('created_at', now()->month)], 'total');
 
         if (! $isGlobal && $branchId) {
             $staffQ->where('branch_id', $branchId);

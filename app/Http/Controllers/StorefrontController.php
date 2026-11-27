@@ -12,9 +12,8 @@ use App\Models\SaleDetail;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
@@ -30,10 +29,10 @@ class StorefrontController extends Controller
             ->get(['id', 'name', 'address', 'opening_time', 'closing_time']);
 
         return response()->json([
-            'data' => $branches->map(fn(Branch $branch) => [
-                'id'           => $branch->id,
-                'name'         => $branch->name,
-                'address'      => $branch->address,
+            'data' => $branches->map(fn (Branch $branch) => [
+                'id' => $branch->id,
+                'name' => $branch->name,
+                'address' => $branch->address,
                 'opening_time' => $branch->opening_time,
                 'closing_time' => $branch->closing_time,
             ])->values(),
@@ -59,7 +58,7 @@ class StorefrontController extends Controller
             ->get(['id', 'id_branches', 'name', 'description']);
 
         return response()->json([
-            'data' => $categories->map(fn(Category $category) => [
+            'data' => $categories->map(fn (Category $category) => [
                 'id' => $category->id,
                 'name' => $category->name,
                 'description' => $category->description,
@@ -97,12 +96,12 @@ class StorefrontController extends Controller
             })
             ->when(! empty($validated['search']), function ($query) use ($validated) {
                 $query->where(function ($nestedQuery) use ($validated) {
-                    $nestedQuery->where('name', 'like', '%' . $validated['search'] . '%')
-                        ->orWhere('description', 'like', '%' . $validated['search'] . '%')
-                        ->orWhere('code', 'like', '%' . $validated['search'] . '%');
+                    $nestedQuery->where('name', 'like', '%'.$validated['search'].'%')
+                        ->orWhere('description', 'like', '%'.$validated['search'].'%')
+                        ->orWhere('code', 'like', '%'.$validated['search'].'%');
                 });
             })
-            ->when(($validated['only_offers'] ?? false) === true, function ($query) {
+            ->when($request->boolean('only_offers'), function ($query) {
                 $query->where('promotion_discount', '>', 0);
             })
             ->orderBy('name')
@@ -110,7 +109,7 @@ class StorefrontController extends Controller
             ->withQueryString();
 
         return response()->json([
-            'data' => $products->getCollection()->map(fn(Products $product) => $this->productPayload($product))->values(),
+            'data' => $products->getCollection()->map(fn (Products $product) => $this->productPayload($product))->values(),
             'meta' => [
                 'current_page' => $products->currentPage(),
                 'last_page' => $products->lastPage(),
@@ -145,8 +144,8 @@ class StorefrontController extends Controller
                 $first = $group->first();
 
                 $items = $group
-                    ->filter(fn(Promotion $promotion) => $promotion->product && $promotion->product->state === 'active' && $promotion->product->stock > 0)
-                    ->map(fn(Promotion $promotion) => [
+                    ->filter(fn (Promotion $promotion) => $promotion->product && $promotion->product->state === 'active' && $promotion->product->stock > 0)
+                    ->map(fn (Promotion $promotion) => [
                         'id' => $promotion->product->id,
                         'name' => $promotion->product->name,
                         'image' => $promotion->product->image,
@@ -176,7 +175,7 @@ class StorefrontController extends Controller
 
         $customer = Customer::where('dni', $validated['dni'])->first();
 
-        if (!$customer) {
+        if (! $customer) {
             return response()->json(['message' => 'Customer not found'], 404);
         }
 
@@ -189,7 +188,7 @@ class StorefrontController extends Controller
                 'email' => $customer->email,
                 'phone' => $customer->phone,
                 'address' => $customer->address,
-            ]
+            ],
         ]);
     }
 
@@ -314,7 +313,7 @@ class StorefrontController extends Controller
             $deliveryFee = 0.00;
 
             if ($deliveryType === 'delivery' && $deliveryDistance !== null) {
-                $deliveryFee = round((float)$deliveryDistance * 0.50, 2);
+                $deliveryFee = round((float) $deliveryDistance * 0.50, 2);
             }
             $total += $deliveryFee;
 
@@ -349,7 +348,7 @@ class StorefrontController extends Controller
 
             return [
                 'sale' => $sale->fresh(),
-                'items' => collect($saleRows)->map(fn(array $row) => [
+                'items' => collect($saleRows)->map(fn (array $row) => [
                     'product_id' => $row['product']->id,
                     'name' => $row['product']->name,
                     'quantity' => $row['quantity'],
@@ -414,6 +413,7 @@ class StorefrontController extends Controller
     private function discountedUnitPrice(float $unitPrice, int $discount): float
     {
         $discount = min(max($discount, 0), 100);
+
         return round($unitPrice * (1 - ($discount / 100)), 2);
     }
 
@@ -478,10 +478,9 @@ class StorefrontController extends Controller
     private function generateVoucherNumber(): string
     {
         do {
-            $voucherNumber = 'WS-' . now()->format('YmdHis') . '-' . Str::upper(Str::random(6));
+            $voucherNumber = 'WS-'.now()->format('YmdHis').'-'.Str::upper(Str::random(6));
         } while (Sale::query()->where('voucher_number', $voucherNumber)->exists());
 
         return $voucherNumber;
     }
 }
-

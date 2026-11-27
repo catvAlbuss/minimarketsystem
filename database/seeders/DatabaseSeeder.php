@@ -2,7 +2,6 @@
 
 namespace Database\Seeders;
 
-use App\Models\User;
 // use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
@@ -13,16 +12,11 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // Ejecutar seeders de permisos, roles y usuarios
-        $this->call([
-            PermissionsTableSeeder::class,
-            RolesTableSeeder::class,
-            UsersTableSeeder::class,
-            GuestCustomerSeeder::class,
-            SystemBranchSeeder::class,
-            CategoriesTableSeeder::class,
-            ProductsTableSeeder::class,
-            SalesTableSeeder::class,
-        ]);
+        $this->call(SystemSeeder::class);
+
+        // Cuentas demo con contraseña conocida: nunca fuera de local/testing.
+        if (app()->environment(['local', 'testing'])) {
+            $this->call(DemoSeeder::class);
+        }
     }
 }

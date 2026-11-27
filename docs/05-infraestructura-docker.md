@@ -72,6 +72,7 @@ Implementado y verificado: imagen de desarrollo, servicios `app`, `vite`, `queue
 
 - **Migraciones como dueño**: Laravel 12 no soporta la opción `direct` de conexión que usa MultiFarma (Laravel 13). Por eso `./mini migrate | seed | test | fresh` inyectan `DB_USERNAME=mini_owner` solo para esos comandos; la web, la cola y el scheduler usan `mini_app`.
 - **Puertos**: PostgreSQL, Redis y Mailpit se publican solo en `127.0.0.1`.
+- **PHP 8.4**: `composer.json` exige `php ^8.4` (la versión del contenedor y de producción); el PHP 8.3 del WSL ya no sirve para correr la app fuera de Docker.
 - **`.env` local**: se pasó de MySQL a PostgreSQL/Redis/Mailpit. La configuración anterior quedó en `.env.backup` (ignorado por git).
 
 ## 5. Producción en el VPS

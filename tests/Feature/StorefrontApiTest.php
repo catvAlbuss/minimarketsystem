@@ -7,12 +7,11 @@ use App\Models\Promotion;
 use App\Models\Sale;
 use App\Models\SaleDetail;
 use App\Models\User;
-use Database\Seeders\DatabaseSeeder;
-use Illuminate\Support\Facades\DB;
+use Database\Seeders\SystemSeeder;
 use Illuminate\Support\Facades\Schema;
 
 beforeEach(function () {
-    $this->seed(DatabaseSeeder::class);
+    $this->seed(SystemSeeder::class);
 });
 
 it('has required storefront schema changes', function () {
@@ -20,10 +19,9 @@ it('has required storefront schema changes', function () {
     expect(Schema::hasColumn('products', 'image'))->toBeTrue();
     expect(Schema::hasColumn('promotions', 'image'))->toBeTrue();
 
-    $info = collect(DB::select('PRAGMA table_info(categories)'));
-    $branchColumn = $info->firstWhere('name', 'id_branches');
+    $branchColumn = collect(Schema::getColumns('categories'))->firstWhere('name', 'id_branches');
 
-    expect((int) $branchColumn->notnull)->toBe(1);
+    expect($branchColumn['nullable'])->toBeFalse();
 });
 
 it('filters products by branch and only offers', function () {

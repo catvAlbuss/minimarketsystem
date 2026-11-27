@@ -24,7 +24,24 @@ class Sale extends Model
         'operation_number',
         'status',
         'date_time',
+        // Antes faltaban: SaleController::store y ship/deliver los perdían en silencio (S-L7, A1).
+        'customer_lat',
+        'customer_lng',
+        'customer_address',
+        'approved_at',
+        'shipped_at',
+        'delivered_at',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'date_time' => 'datetime',
+            'approved_at' => 'datetime',
+            'shipped_at' => 'datetime',
+            'delivered_at' => 'datetime',
+        ];
+    }
 
     public function customer(): BelongsTo
     {
