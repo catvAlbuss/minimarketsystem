@@ -80,11 +80,11 @@ class Tenant extends Model
      * Cacheado 5 minutos e invalidado al guardar la suscripción. Para autorizar escrituras se usa
      * Entitlements, que lee la base.
      *
-     * @return array{status: string, current_period_end: mixed, grace_ends_at: mixed}|null
+     * @return array{status: string, current_period_end: mixed, grace_ends_at: mixed, features: array<string, bool>}|null
      */
     public function subscriptionSummary(): ?array
     {
-        return Cache::remember(self::subscriptionCacheKey($this->id), 300, fn (): ?array => $this->subscription()->first()?->only(['status', 'current_period_end', 'grace_ends_at']));
+        return Cache::remember(self::subscriptionCacheKey($this->id), 300, fn (): ?array => $this->subscription()->first()?->only(['status', 'current_period_end', 'grace_ends_at', 'features']));
     }
 
     public static function forgetSubscriptionSummary(int $tenantId): void

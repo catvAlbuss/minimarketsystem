@@ -58,7 +58,7 @@ abstract class TestCase extends BaseTestCase
         $plan = Plan::query()->firstOrCreate(['code' => 'test-ilimitado'], [
             'name' => 'Pruebas', 'billing_cycle' => 'monthly', 'price_cents' => 0, 'is_public' => false,
             'limits' => ['branches' => null, 'users' => null],
-            'features' => ['storefront' => true, 'delivery' => true, 'custom_domain' => true, 'marketplace' => true, 'reports' => true],
+            'features' => ['storefront' => true, 'delivery' => true, 'custom_domain' => true, 'marketplace' => true, 'reports' => true, 'transfers' => true],
         ]);
         $subscription = new Subscription(['tenant_id' => $tenant->id, 'status' => Subscription::ACTIVE, 'current_period_end' => now()->addYear()]);
         $subscription->applyPlan($plan);

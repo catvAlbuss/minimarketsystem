@@ -16,40 +16,28 @@ const breadcrumbs: BreadcrumbItem[] = [
     },
 ];
 
-type Branches = {
-    id: number;
-    id_users: number | null;
-    name: string;
-    address: string;
-    opening_time: string;
-    closing_time: string;
-    state: string;
-};
-
 type Category = {
     id: number;
     name: string;
     description: string;
-    id_branches: number;
-    name_branches: string;
+    products_count: number;
 };
 
+// Categorías del catálogo del minimarket, compartidas por todas las sucursales (ADR-010).
 type props = {
     categories: Category[];
-    branches: Branches[];
+    // Editar o borrar afecta a todas las sucursales: solo la administración general.
+    canManage: boolean;
 };
 
 const props = defineProps<props>();
 const categories = computed(() => props.categories);
-const branches = computed(() => props.branches);
 
 const editingId = ref<number | null>(null);
 
 const form = useForm({
     name: '',
     description: '',
-    id_branches: props.branches?.[0]?.id ?? '',
-    name_branches: props.branches?.[0]?.name ?? '',
 });
 
 const deleteForm = useForm({});
@@ -72,14 +60,9 @@ const startEdit = (categories: Category): void => {
     form.clearErrors();
     form.name = categories.name;
     form.description = categories.description;
-    form.id_branches = categories.id_branches ?? props.branches?.[0]?.id ?? '';
-    form.name_branches =
-        categories.name_branches ?? props.branches?.[0]?.name ?? '';
 };
 
 const submit = (): void => {
-    const data = JSON.stringify(form);
-    console.log('Submitting form with data:', data);
     const options = {
         preserveScroll: true,
         onSuccess: () => resetForm(),
@@ -352,34 +335,6 @@ const remove = (categories: Category): void => {
                         <InputError :message="form.errors.name" />
                     </div>
 
-                    <!-- Sucursal -->
-                    <div class="space-y-1">
-                        <Label
-                            for="id_branches"
-                            class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Sucursal</Label
-                        >
-
-                        <select
-                            id="id_branches"
-                            v-model="form.id_branches"
-                            required
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100 dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                        >
-                            <option value="" disabled>Seleccione</option>
-
-                            <option
-                                v-for="b in branches"
-                                :key="b.id"
-                                :value="b.id"
-                            >
-                                {{ b.name }}
-                            </option>
-                        </select>
-
-                        <InputError :message="form.errors.id_branches" />
-                    </div>
-
                     <!-- Descripción -->
                     <div class="space-y-1 md:col-span-2">
                         <Label
@@ -506,7 +461,7 @@ const remove = (categories: Category): void => {
                                 <th
                                     class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
                                 >
-                                    Sucursal
+                                    Productos
                                 </th>
                                 <th
                                     class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300"
@@ -586,11 +541,14 @@ const remove = (categories: Category): void => {
                                     class="px-4 py-3 text-gray-600 dark:text-gray-400"
                                 >
                                     <p class="line-clamp-2">
-                                        {{ category.name_branches }}
+                                        {{ category.products_count }}
                                     </p>
                                 </td>
                                 <td class="px-4 py-3">
-                                    <div class="flex items-center gap-2">
+                                    <div
+                                        v-if="props.canManage"
+                                        class="flex items-center gap-2"
+                                    >
                                         <Button
                                             type="button"
                                             variant="secondary"

@@ -12,6 +12,7 @@ use App\Http\Controllers\ProductsController;
 use App\Http\Controllers\PromotionController;
 use App\Http\Controllers\ProviderController;
 use App\Http\Controllers\SaleController;
+use App\Http\Controllers\StockTransferController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -110,6 +111,13 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
 
         // ── Inventario ──────────────────────────────────────────────────────
         Route::get('inventory/kardex', [InventoryController::class, 'kardex'])->middleware('permission:view inventory')->name('inventory.kardex');
+        // Transferencias entre sucursales (planes con sedes, ADR-010).
+        Route::get('inventory/transfers', [StockTransferController::class, 'index'])->middleware('permission:view inventory')->name('inventory.transfers.index');
+        Route::middleware('permission:manage inventory')->group(function (): void {
+            Route::post('inventory/transfers', [StockTransferController::class, 'store'])->name('inventory.transfers.store');
+            Route::post('inventory/transfers/{transfer}/receive', [StockTransferController::class, 'receive'])->name('inventory.transfers.receive');
+            Route::post('inventory/transfers/{transfer}/cancel', [StockTransferController::class, 'cancel'])->name('inventory.transfers.cancel');
+        });
 
         // ── Reportes y analítica ────────────────────────────────────────────
         Route::middleware('permission:view reports')->group(function (): void {

@@ -118,7 +118,8 @@ class RolesTableSeeder extends Seeder
                 'view branches',
                 'view users',
                 'view reports', 'view analytics', 'view staff performance',
-                'view inventory',
+                // Logística mueve mercadería entre sucursales (transferencias, ADR-010).
+                'view inventory', 'manage inventory',
             ]);
         }
 
@@ -145,7 +146,7 @@ class RolesTableSeeder extends Seeder
             $log->syncPermissions([
                 'view products', 'view categories',
                 'view providers',
-                'view inventory',
+                'view inventory', 'manage inventory',
             ]);
         }
 

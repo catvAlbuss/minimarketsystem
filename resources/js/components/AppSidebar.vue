@@ -2,6 +2,7 @@
 import { Link, usePage } from '@inertiajs/vue3';
 
 import {
+    ArrowLeftRight,
     BadgePercent,
     ChartColumn,
     FileText,
@@ -64,7 +65,20 @@ const permissions = computed<string[]>(
     () => (page.props.auth.user?.permissions as string[] | undefined) ?? [],
 );
 
-type GatedNavItem = NavItem & { permission?: string | string[] };
+type GatedNavItem = NavItem & {
+    permission?: string | string[];
+    // Función del plan (p. ej. transferencias solo en planes con sedes).
+    feature?: string;
+};
+
+const planFeatures = computed<Record<string, boolean>>(
+    () =>
+        (
+            page.props.subscription as {
+                features?: Record<string, boolean>;
+            } | null
+        )?.features ?? {},
+);
 type NavGroup = { label: string; items: GatedNavItem[] };
 
 const safeRouteUrl = (resolver: () => string, fallback = '#') => {
@@ -88,6 +102,10 @@ const isActive = (href: NavItem['href']) => {
 
 /** Un ítem sin permiso declarado es visible para todos; con varios, basta uno. */
 const canSee = (item: GatedNavItem): boolean => {
+    if (item.feature && !planFeatures.value[item.feature]) {
+        return false;
+    }
+
     if (!item.permission) {
         return true;
     }
@@ -163,6 +181,13 @@ const navGroups: NavGroup[] = [
                 href: '/inventory/kardex',
                 icon: ListOrdered,
                 permission: 'view inventory',
+            },
+            {
+                title: 'Transferencias',
+                href: '/inventory/transfers',
+                icon: ArrowLeftRight,
+                permission: 'view inventory',
+                feature: 'transfers',
             },
         ],
     },

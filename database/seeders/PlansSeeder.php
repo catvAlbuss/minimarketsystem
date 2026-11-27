@@ -12,10 +12,10 @@ use Illuminate\Database\Seeder;
 class PlansSeeder extends Seeder
 {
     public const PLANS = [
-        'individual' => ['Individual', 4900, ['branches' => 1, 'users' => 2], ['storefront' => true, 'delivery' => false, 'custom_domain' => false, 'marketplace' => true, 'reports' => false]],
-        'negocio' => ['Negocio', 8900, ['branches' => 1, 'users' => 5], ['storefront' => true, 'delivery' => true, 'custom_domain' => false, 'marketplace' => true, 'reports' => true]],
-        'multisede' => ['Multisede', 17900, ['branches' => 5, 'users' => 15], ['storefront' => true, 'delivery' => true, 'custom_domain' => true, 'marketplace' => true, 'reports' => true]],
-        'empresarial' => ['Empresarial', 39900, ['branches' => null, 'users' => null], ['storefront' => true, 'delivery' => true, 'custom_domain' => true, 'marketplace' => true, 'reports' => true]],
+        'individual' => ['Individual', 4900, ['branches' => 1, 'users' => 2], ['storefront' => true, 'delivery' => false, 'custom_domain' => false, 'marketplace' => true, 'reports' => false, 'transfers' => false]],
+        'negocio' => ['Negocio', 8900, ['branches' => 1, 'users' => 5], ['storefront' => true, 'delivery' => true, 'custom_domain' => false, 'marketplace' => true, 'reports' => true, 'transfers' => false]],
+        'multisede' => ['Multisede', 17900, ['branches' => 5, 'users' => 15], ['storefront' => true, 'delivery' => true, 'custom_domain' => true, 'marketplace' => true, 'reports' => true, 'transfers' => true]],
+        'empresarial' => ['Empresarial', 39900, ['branches' => null, 'users' => null], ['storefront' => true, 'delivery' => true, 'custom_domain' => true, 'marketplace' => true, 'reports' => true, 'transfers' => true]],
     ];
 
     public function run(): void

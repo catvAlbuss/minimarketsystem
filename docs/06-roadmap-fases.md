@@ -81,7 +81,22 @@
 - [ ] **3.3** Cobro automático con Culqi — **externo**: pendiente de las claves de la cuenta de Culqi.
 - [x] 2FA (TOTP) para administradores de plataforma, con códigos no reutilizables y obligatorio en producción ✅.
 - [x] "Entrar como" el dueño para soporte ✅: token de un solo uso (60 s), sesión de soporte en solo lectura con aviso, auditoría inmutable (`platform_audit_logs`).
-- [ ] Catálogo compartido entre sedes y transferencias (plan Multisede, ADR-008).
+- [x] **3.4 Multisede ✅ (2026-11-27)**: catálogo compartido entre sedes, stock por sucursal y transferencias (ADR-010, reemplaza a ADR-008).
+
+**ADR-010 (decisión, 2026-11-27): catálogo compartido y stock por sucursal**
+- **Contexto:** el producto pertenecía a una sucursal a través de su categoría (ADR-008). Una cadena con 3 locales repetía el mismo producto 3 veces, con códigos que chocaban, y no podía mover mercadería entre locales.
+- **Decisión:**
+  - **Catálogo:** productos y categorías son del minimarket. Nombre, código, precio y promoción del catálogo se comparten entre sedes; el precio por sede (`branch_product.price_override`) queda para más adelante.
+  - **Stock:** vive en `inventory_stocks (branch_id, product_id, quantity)`, que es su **única fuente**; se eliminó `products.stock` para que no haya dos números que difieran.
+  - **"Manejar" un producto:** una sucursal lo maneja si tiene su fila de stock, aunque esté en 0. Lo empieza a manejar al darlo de alta, al recibir una compra o al recibir una transferencia.
+  - **Sucursal de cada operación:** es siempre la del usuario; un usuario global la elige (`operatingBranchId()`). Nunca se deduce de los productos. Las promociones tienen su propio `branch_id`.
+  - **Kardex:** registra cada movimiento con su sucursal. El invariante es por sucursal: saldo = suma de sus movimientos.
+  - **Transferencias:** se envían (sale del origen y queda en tránsito, `transfer_out`) y luego se reciben (entra al destino, `transfer_in`) o se anulan (vuelve al origen). La transición es atómica. Solo en planes con la función `transfers` (Multisede y Empresarial) y con el permiso `manage inventory`, que ahora también tiene logística.
+- **Permisos del catálogo:**
+  - Las categorías las edita y borra la administración general (usuarios globales).
+  - Un producto lo edita el personal de una sucursal que lo maneja, y lo borra solo si es la única que lo maneja.
+  - Riesgo aceptado mientras no exista el precio por sede: un administrador de sucursal cambia el precio de todo el catálogo.
+- **Concurrencia:** las filas calientes son ahora las de `inventory_stocks`. Caja y tienda las bloquean en orden de producto con `FOR NO KEY UPDATE` (`lockBalances`), y el ledger mueve N productos en 4 consultas.
 
 ## Fase 4 — POS con código de barras + facturación electrónica
 

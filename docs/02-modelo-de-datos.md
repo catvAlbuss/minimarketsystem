@@ -59,10 +59,11 @@ products             tenant_id, category_id, global_product_id?, sku (unique por
 product_barcodes     tenant_id, product_id, barcode, type, units_per_pack — unique(tenant_id, barcode)
 branch_product       tenant_id, branch_id, product_id, price_override?, is_available
 
-inventory_stocks     tenant_id, branch_id, product_id, quantity, reserved — unique(branch_id, product_id)
+inventory_stocks     tenant_id, branch_id, product_id, quantity (≥ 0) — unique(branch_id, product_id)   ✅ ADR-010: única fuente del stock
 stock_movements      tenant_id, branch_id, product_id, type, quantity (±), unit_cost, reference (morph),
                      user_id, created_at              (kardex inmutable)
-stock_transfers      tenant_id, from_branch_id, to_branch_id, status, items   (solo planes con sedes)
+stock_transfers      tenant_id, code, from_branch_id, to_branch_id, status [sent|received|cancelled], sent/received/cancelled by+at   ✅
+stock_transfer_items tenant_id, stock_transfer_id, product_id, quantity — unique(stock_transfer_id, product_id)   ✅ (solo planes con sedes)
 product_batches      tenant_id, branch_id, product_id, lot, expires_at, quantity   (vencimientos)
 
 customers            tenant_id, customer_account_id?, document_type, document_number, name, last_name,
