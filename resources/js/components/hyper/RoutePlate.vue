@@ -30,10 +30,7 @@ withDefaults(
                 >
                     {{ title }}
                 </component>
-                <p
-                    v-if="subtitle"
-                    class="mt-1 text-sm text-muted-foreground"
-                >
+                <p v-if="subtitle" class="mt-1 text-sm text-muted-foreground">
                     {{ subtitle }}
                 </p>
             </div>

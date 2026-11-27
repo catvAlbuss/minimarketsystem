@@ -41,7 +41,8 @@ defineProps<{ stops: RouteStop[]; ink?: string }>();
                 class="relative z-10 mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-4 bg-card"
                 :class="{
                     'border-[var(--line)]': stop.state === 'done',
-                    'border-now bg-now ring-4 ring-now/30': stop.state === 'now',
+                    'border-now bg-now ring-4 ring-now/30':
+                        stop.state === 'now',
                     'border-border': stop.state === 'pending',
                     'border-destructive': stop.state === 'void',
                 }"

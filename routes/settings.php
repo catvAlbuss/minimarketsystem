@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\BrandingController;
+use App\Http\Controllers\PaymentSettingsController;
 use App\Http\Controllers\Settings\PasswordController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\TwoFactorAuthenticationController;
@@ -33,4 +34,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Marca de la tienda (logo, color, portada): administración general del minimarket.
     Route::get('settings/branding', [BrandingController::class, 'edit'])->name('branding.edit');
     Route::post('settings/branding', [BrandingController::class, 'update'])->name('branding.update');
+
+    // Pagos en línea con las llaves de Culqi del minimarket (docs/14).
+    Route::get('settings/payments', [PaymentSettingsController::class, 'edit'])->name('payments.edit');
+    Route::put('settings/payments', [PaymentSettingsController::class, 'update'])->name('payments.update');
 });

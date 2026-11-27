@@ -2,14 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Storefront\PayOnlineOrder;
 use App\Actions\Storefront\PlaceOnlineOrder;
 use App\Http\Requests\Storefront\CheckoutRequest;
 use App\Models\Branch;
 use App\Models\Category;
 use App\Models\InventoryStock;
+use App\Models\PaymentGatewaySetting;
 use App\Models\Products;
 use App\Models\Promotion;
 use App\Models\SaleDetail;
+use App\Payments\PaymentFailed;
 use App\Support\Pricing;
 use App\Tenancy\TenantCache;
 use Closure;
@@ -39,7 +42,11 @@ class StorefrontController extends Controller
                     'lng' => $branch->lng,
                 ])->values(),
                 // Tarifa vigente: el carrito estima el total con los mismos valores que cobra el servidor.
-                'meta' => ['delivery' => config('storefront.delivery')],
+                'meta' => [
+                    'delivery' => config('storefront.delivery'),
+                    // Pago en línea con Culqi Checkout: solo la llave pública viaja al navegador.
+                    'payments' => $this->onlinePayments(),
+                ],
             ];
         }));
     }
@@ -178,9 +185,25 @@ class StorefrontController extends Controller
     /**
      * Checkout anónimo: CheckoutRequest valida (y aplica las funciones del plan); PlaceOnlineOrder registra el pedido.
      */
-    public function checkout(CheckoutRequest $request, PlaceOnlineOrder $placeOnlineOrder)
+    public function checkout(CheckoutRequest $request, PlaceOnlineOrder $placeOnlineOrder, PayOnlineOrder $payOnlineOrder)
     {
+        $token = $request->validated('payment_token');
+        $gateway = $token ? PaymentGatewaySetting::query()->where('provider', 'culqi')->first() : null;
+        if ($token && ! $gateway?->isUsable()) {
+            return response()->json(['message' => 'Esta tienda todavía no acepta pagos en línea. Paga con Yape a la tienda o al recibir.'], 422);
+        }
+
         $sale = $placeOnlineOrder->handle($request->validated(), $request->file('payment_capture'), $request->ip());
+
+        // Pago en línea después de apartar el stock: si la pasarela lo rechaza, el pedido se anula y el
+        // stock vuelve (PayOnlineOrder).
+        if ($token) {
+            try {
+                $payOnlineOrder->handle($sale, $gateway, $token, (string) $request->validated('payer_email'));
+            } catch (PaymentFailed $failed) {
+                return response()->json(['message' => $failed->getMessage(), 'errors' => ['payment' => [$failed->getMessage()]]], 402);
+            }
+        }
 
         return response()->json([
             'message' => 'Pedido registrado. La tienda lo confirmará en breve.',
@@ -200,6 +223,20 @@ class StorefrontController extends Controller
                 ])->values(),
             ],
         ], 201);
+    }
+
+    /** @return array{online: bool, public_key: string|null, test_mode: bool, checkout_js: string} */
+    private function onlinePayments(): array
+    {
+        $gateway = PaymentGatewaySetting::query()->where('provider', 'culqi')->first();
+        $usable = (bool) $gateway?->isUsable();
+
+        return [
+            'online' => $usable,
+            'public_key' => $usable ? $gateway->public_key : null,
+            'test_mode' => $usable && $gateway->isTestMode(),
+            'checkout_js' => (string) config('services.culqi.checkout_js'),
+        ];
     }
 
     private function productPayload(Products $product): array

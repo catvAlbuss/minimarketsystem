@@ -68,6 +68,9 @@ final class CheckoutRequest extends FormRequest
                 'max:'.$delivery['max_km'],
             ],
             'operation_number' => ['nullable', 'string', 'max:50'],
+            // Pago en línea (docs/14): token de Culqi Checkout (tarjeta o Yape); nunca datos de tarjeta.
+            'payment_token' => ['nullable', 'string', 'max:120', 'regex:/^[A-Za-z0-9_]+$/'],
+            'payer_email' => ['required_with:payment_token', 'nullable', 'email', 'max:120'],
             'payment_capture' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:'.$limits['payment_capture_max_kb']],
             // CAPTCHA (S-H12): frena scripts que cambian de IP para esquivar el límite.
             'captcha_token' => [Rule::requiredIf(Turnstile::enabled()), new Turnstile],

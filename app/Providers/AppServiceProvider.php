@@ -3,6 +3,9 @@
 namespace App\Providers;
 
 use App\Models\Tenant;
+use App\Payments\CulqiGateway;
+use App\Payments\FakeGateway;
+use App\Payments\PaymentGateway;
 use App\Rules\Turnstile;
 use App\Tenancy\RowLevelSecurity;
 use App\Tenancy\TenantContext;
@@ -33,6 +36,11 @@ class AppServiceProvider extends ServiceProvider
                 DB::select('SELECT set_config(?, ?, false)', [RowLevelSecurity::SETTING, (string) $tenantId]);
             },
         ));
+
+        // Pasarela de pago: la simulada solo fuera de producción (docs/14).
+        $this->app->bind(PaymentGateway::class, fn (): PaymentGateway => config('services.payments_driver') === 'fake' && ! $this->app->isProduction()
+            ? new FakeGateway
+            : new CulqiGateway);
     }
 
     /**

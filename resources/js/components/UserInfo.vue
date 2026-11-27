@@ -21,9 +21,7 @@ const showAvatar = computed(
 </script>
 
 <template>
-    <Avatar
-        class="h-9 w-9 overflow-hidden rounded-md"
-    >
+    <Avatar class="h-9 w-9 overflow-hidden rounded-md">
         <AvatarImage
             v-if="showAvatar"
             :src="user.avatar!"
@@ -37,14 +35,9 @@ const showAvatar = computed(
     </Avatar>
 
     <div class="grid flex-1 text-left text-sm leading-tight">
-        <span
-            class="truncate font-semibold"
-            >{{ user.name }}</span
-        >
-        <span
-            v-if="showEmail"
-            class="truncate text-xs opacity-70"
-            >{{ user.email }}</span
-        >
+        <span class="truncate font-semibold">{{ user.name }}</span>
+        <span v-if="showEmail" class="truncate text-xs opacity-70">{{
+            user.email
+        }}</span>
     </div>
 </template>

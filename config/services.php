@@ -45,4 +45,12 @@ return [
         'token' => env('APIS_PERU_TOKEN'),
     ],
 
+    // Pasarela de cada minimarket (docs/14): "culqi" usa sus llaves; "fake" simula pagos para probar en
+    // local sin cuenta (no se permite en producción).
+    'culqi' => [
+        'base_url' => env('CULQI_BASE_URL', 'https://api.culqi.com/v2'),
+        'checkout_js' => env('CULQI_CHECKOUT_JS', 'https://js.culqi.com/checkout-js'),
+    ],
+    'payments_driver' => env('PAYMENTS_DRIVER', 'culqi'),
+
 ];

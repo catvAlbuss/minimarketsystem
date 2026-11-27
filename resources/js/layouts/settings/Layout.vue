@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Link } from '@inertiajs/vue3';
+import { Link, usePage } from '@inertiajs/vue3';
+import { computed } from 'vue';
 import Heading from '@/components/Heading.vue';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -11,7 +12,7 @@ import { show } from '@/routes/two-factor';
 import { edit as editPassword } from '@/routes/user-password';
 import { type NavItem } from '@/types';
 
-const sidebarNavItems: NavItem[] = [
+const accountItems: NavItem[] = [
     {
         title: 'Perfil',
         href: editProfile(),
@@ -30,12 +31,29 @@ const sidebarNavItems: NavItem[] = [
     },
 ];
 
+// Ajustes de la tienda (marca, pagos): solo la administración general del minimarket.
+const page = usePage();
+const managesStore = computed(() =>
+    ((page.props.auth.user?.roles as string[] | undefined) ?? []).some((role) =>
+        ['root', 'managment', 'administrator_general'].includes(role),
+    ),
+);
+const sidebarNavItems = computed<NavItem[]>(() => [
+    ...accountItems,
+    ...(managesStore.value
+        ? [
+              { title: 'Marca de la tienda', href: '/settings/branding' },
+              { title: 'Pagos en línea', href: '/settings/payments' },
+          ]
+        : []),
+]);
+
 const { isCurrentUrl } = useCurrentUrl();
 </script>
 
 <template>
     <div
-        class="rounded-2xl border border-blue-100 bg-white/90 px-4 py-6 shadow-sm dark:border-slate-800 dark:bg-slate-950/80"
+        class="rounded-lg border bg-card px-4 py-6"
     >
         <Heading
             title="Configuración"
