@@ -3,7 +3,7 @@
 > Estado: En revisión · Actualizado: 2026-11-27
 > Cada fase termina en una rama mergeable con `./mini check` en verde. No se empieza una fase con la anterior a medias.
 
-## Fase 0 — Saneamiento y herramientas
+## Fase 0 — Saneamiento y herramientas ✅ (cerrada 2026-11-27)
 
 - [ ] Ordenar y commitear el trabajo pendiente de la rama `emes` (~30 archivos sin commit).
 - [x] Instalar Pest y hacer pasar la suite existente (58 tests, PostgreSQL). — [ ] PHPStan (Larastan).

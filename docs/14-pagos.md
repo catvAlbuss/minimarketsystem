@@ -63,7 +63,18 @@ La misma tienda vende en mostrador y online sobre el mismo inventario. Por eso B
 - `tenant_payment_settings`: proveedor, llaves cifradas, modo prueba o producción, medios habilitados.
 - Webhooks por tenant: `/webhooks/payments/{provider}/{tenant}`, con verificación de firma cuando exista y **confirmación consultando la API** siempre.
 
-## 6. Decisiones pendientes
+## 6. Aclaración: Culqi para el alquiler y para las ventas de cada empresa
+
+**Sí, para los dos, pero con cuentas separadas:**
+
+| | Cuenta de Culqi | Quién recibe el dinero | Qué hace Hyper |
+|---|---|---|---|
+| Alquiler del servicio (A) | **La de Hyper** | Hyper | Cobra la suscripción mensual o anual |
+| Ventas online de cada minimarket (B) | **La de cada minimarket** (su RUC, su cuenta bancaria) | El minimarket, directo | Solo integra: guarda sus llaves cifradas y crea los cargos en su nombre |
+
+Así cada bodega recibe su dinero sin pasar por Hyper, asume sus propios contracargos y Hyper queda fuera del régimen BCRP de 2027. Cada minimarket se afilia a Culqi por su cuenta (la afiliación es gratuita) y pega sus llaves en el panel. Hasta que lo haga, sigue vendiendo con Yape o Plin a su número y captura del pago, como hoy.
+
+## 7. Decisiones pendientes
 
 1. Confirmar con Culqi la tasa para el rubro supermercados/bodegas y si un SaaS puede gestionar varias cuentas de comercio.
 2. ¿Se ofrece Izipay desde el inicio o solo Culqi?
