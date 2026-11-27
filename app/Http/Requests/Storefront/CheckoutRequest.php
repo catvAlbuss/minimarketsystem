@@ -74,12 +74,14 @@ final class CheckoutRequest extends FormRequest
             'payment_capture' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:'.$limits['payment_capture_max_kb']],
             // CAPTCHA (S-H12): frena scripts que cambian de IP para esquivar el límite.
             'captcha_token' => [Rule::requiredIf(Turnstile::enabled()), new Turnstile],
-            'customer' => ['nullable', 'array'],
-            'customer.dni' => ['required_with:customer', 'regex:/^\d{8}$/'],
-            'customer.name' => ['required_with:customer', 'string', 'max:100'],
-            'customer.last_name' => ['required_with:customer', 'string', 'max:100'],
+            // Datos de contacto obligatorios (como las grandes cadenas): sin ellos la tienda no sabe a quién
+            // entregar ni cómo avisar. El DNI es opcional salvo factura (RUC); el correo, recomendado.
+            'customer' => ['required', 'array'],
+            'customer.name' => ['required', 'string', 'max:100'],
+            'customer.last_name' => ['required', 'string', 'max:100'],
+            'customer.phone' => ['required', 'regex:/^9\d{8}$/'],
+            'customer.dni' => ['nullable', Rule::requiredIf(fn () => $this->input('voucher') === 'invoice'), $this->input('voucher') === 'invoice' ? 'regex:/^(10|15|17|20)\d{9}$/' : 'regex:/^\d{8}$/'],
             'customer.email' => ['nullable', 'email', 'max:255'],
-            'customer.phone' => ['nullable', 'regex:/^\d{9}$/'],
             'customer.address' => ['nullable', 'required_if:delivery_type,delivery', 'string', 'max:255'],
         ];
     }
@@ -94,6 +96,13 @@ final class CheckoutRequest extends FormRequest
             'delivery_distance.min' => 'La distancia mínima para delivery es de :min km.',
             'delivery_distance.max' => 'Solo hacemos delivery hasta :max km.',
             'customer.address.required_if' => 'Indica la dirección de entrega.',
+            'customer.required' => 'Déjanos tu nombre y tu celular para avisarte de tu pedido.',
+            'customer.name.required' => 'Escribe tu nombre.',
+            'customer.last_name.required' => 'Escribe tu apellido.',
+            'customer.phone.required' => 'Escribe tu celular: ahí te avisamos de tu pedido.',
+            'customer.phone.regex' => 'El celular tiene 9 dígitos y empieza con 9.',
+            'customer.dni.required' => 'Para factura escribe el RUC de la empresa.',
+            'customer.dni.regex' => $this->input('voucher') === 'invoice' ? 'El RUC tiene 11 dígitos (empieza con 10, 15, 17 o 20).' : 'El DNI tiene 8 dígitos.',
         ];
     }
 

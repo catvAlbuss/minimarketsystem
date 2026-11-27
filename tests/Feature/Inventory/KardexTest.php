@@ -55,7 +55,7 @@ test('una venta en caja queda en el kardex con su documento y quién la hizo', f
 });
 
 test('un pedido online y su rechazo quedan en el kardex', function () {
-    $this->postJson('/api/storefront/checkout', ['items' => [['product_id' => $this->product->id, 'quantity' => 4]]])->assertCreated();
+    $this->postJson('/api/storefront/checkout', [...contacto(), 'items' => [['product_id' => $this->product->id, 'quantity' => 4]]])->assertCreated();
     $sale = Sale::latest('id')->first();
 
     $this->actingAs($this->cajero)->post(route('sales.reject', $sale));
@@ -65,7 +65,7 @@ test('un pedido online y su rechazo quedan en el kardex', function () {
 });
 
 test('la expiración de un pedido devuelve el stock con su motivo', function () {
-    $this->postJson('/api/storefront/checkout', ['items' => [['product_id' => $this->product->id, 'quantity' => 2]]])->assertCreated();
+    $this->postJson('/api/storefront/checkout', [...contacto(), 'items' => [['product_id' => $this->product->id, 'quantity' => 2]]])->assertCreated();
     $this->travel(3)->hours();
 
     $this->artisan('storefront:expire-pending');
@@ -130,7 +130,7 @@ test('el kardex cuadra con el stock tras un día mezclado de operaciones', funct
 
     $venta([['id' => $this->product->id, 'quantity' => 5], ['id' => $otro->id, 'quantity' => 2]])->assertOk();
     $venta([['id' => $otro->id, 'quantity' => 40]])->assertConflict(); // rechazada: no deja rastro
-    $this->postJson('/api/storefront/checkout', ['items' => [['product_id' => $otro->id, 'quantity' => 3]]])->assertCreated();
+    $this->postJson('/api/storefront/checkout', [...contacto(), 'items' => [['product_id' => $otro->id, 'quantity' => 3]]])->assertCreated();
     $this->actingAs(staffUser('root'))->delete(route('sales.destroy', Sale::where('status', 'completed')->first()));
     app(StockLedger::class)->move($this->product->id, $this->branch->id, -1, StockMovement::ADJUSTMENT, null, 'Merma');
 

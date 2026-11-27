@@ -29,6 +29,7 @@ function checkout(array $overrides = []): array
         'payment_method' => 'cash',
         'voucher' => 'ticket',
         'delivery_type' => 'store',
+        ...contacto(),
         ...$overrides,
     ];
 }
@@ -183,7 +184,7 @@ test('S-L1: la captura de pago se guarda en disco privado y solo la ve el person
     Storage::fake('local');
     Storage::fake('public');
 
-    $this->post('/api/storefront/checkout', [
+    $this->post('/api/storefront/checkout', [...contacto(),
         'items' => json_encode([['product_id' => $this->product->id, 'quantity' => 1]]),
         'payment_method' => 'yape',
         'operation_number' => '123456',
@@ -207,12 +208,12 @@ test('S-L1: la captura de pago se guarda en disco privado y solo la ve el person
 test('S-L1: solo se aceptan imágenes, y si el pedido falla la captura se borra', function () {
     Storage::fake('local');
 
-    $this->post('/api/storefront/checkout', [
+    $this->post('/api/storefront/checkout', [...contacto(),
         'items' => json_encode([['product_id' => $this->product->id, 'quantity' => 1]]),
         'payment_capture' => UploadedFile::fake()->create('pago.svg', 10, 'image/svg+xml'),
     ], ['Accept' => 'application/json'])->assertJsonValidationErrors('payment_capture');
 
-    $this->post('/api/storefront/checkout', [
+    $this->post('/api/storefront/checkout', [...contacto(),
         'items' => json_encode([['product_id' => $this->product->id, 'quantity' => 999]]),
         'payment_capture' => UploadedFile::fake()->image('pago.png'),
     ], ['Accept' => 'application/json']);
@@ -304,7 +305,7 @@ test('B5: un pedido con el pago ya subido tiene más tiempo antes de expirar; la
     Storage::fake('local');
     config(['storefront.pending_order_ttl_minutes' => 60, 'storefront.pending_with_payment_ttl_minutes' => 1440]);
 
-    $this->post('/api/storefront/checkout', [
+    $this->post('/api/storefront/checkout', [...contacto(),
         'items' => json_encode([['product_id' => $this->product->id, 'quantity' => 1]]),
         'payment_method' => 'yape',
         'operation_number' => '987654',
@@ -331,7 +332,7 @@ test('M1: una captura sin número de operación no alarga la reserva', function 
     Storage::fake('local');
     config(['storefront.pending_order_ttl_minutes' => 60]);
 
-    $this->post('/api/storefront/checkout', [
+    $this->post('/api/storefront/checkout', [...contacto(),
         'items' => json_encode([['product_id' => $this->product->id, 'quantity' => 1]]),
         'payment_method' => 'yape',
         'payment_capture' => UploadedFile::fake()->image('cualquiera.jpg'),
@@ -346,7 +347,7 @@ test('M1: una captura sin número de operación no alarga la reserva', function 
 test('M1: una misma IP no puede acaparar la web con pedidos pendientes', function () {
     config(['storefront.max_pending_units_per_ip' => 30, 'storefront.max_pending_share' => 1.0]);
     $this->withoutMiddleware(ThrottleRequests::class);
-    $pedido = fn (int $cantidad) => ['items' => [['product_id' => $this->product->id, 'quantity' => $cantidad]]];
+    $pedido = fn (int $cantidad) => [...contacto(), 'items' => [['product_id' => $this->product->id, 'quantity' => $cantidad]]];
     setStock($this->product, $this->branch, 100);
 
     $this->postJson('/api/storefront/checkout', $pedido(20))->assertCreated();

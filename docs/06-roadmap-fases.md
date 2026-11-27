@@ -114,7 +114,8 @@
 - [x] Inicio por rol: gerencia/administración (rentabilidad, sedes, caja, personal, gastos, proveedores), caja (turno como ruta del día) y logística ✅.
 - [x] Rediseño de caja (POS por teclado y escáner, cobro con vuelto, arqueo con gastos), mercadería y compras, personas, historial, reportes, cuenta del cliente y la tienda online (portada con la marca, góndolas, checkout en 3 pasos, barra móvil, pago en línea con Culqi) ✅.
 - [ ] Revisión visual en navegador (falta instalar las dependencias de Chromium en WSL: `sudo npx playwright install-deps chromium`) y DESIGN.md desde lo construido.
-- [ ] Delivery por zonas, seguimiento del pedido, correos con la marca del tenant.
+- [x] Compra sin cuenta: contacto obligatorio, sede elegida en el carrito, enlace de seguimiento `/pedido/{token}`, correo de confirmación, WhatsApp y llamada desde el pedido, y el cliente se queda en la tienda al iniciar sesión ✅ (2026-11-27, [13 §2.1](13-direccion-de-diseno.md)).
+- [ ] Delivery por zonas, avisos por WhatsApp al cambiar el estado, correos con la marca del tenant, "crea tu cuenta" después de comprar.
 - [ ] Dominio propio con verificación DNS y TLS bajo demanda.
 
 ## Fase 6 — Marketplace Hyper (MVP)

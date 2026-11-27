@@ -11,7 +11,7 @@ test('login screen can be rendered', function () {
 });
 
 test('users can authenticate using the login screen', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->create(['role' => 'cashier']);
 
     $response = $this->post(route('login.store'), [
         'email' => $user->email,
@@ -20,6 +20,14 @@ test('users can authenticate using the login screen', function () {
 
     $this->assertAuthenticated();
     $response->assertRedirect(route('dashboard', absolute: false));
+});
+
+test('un cliente que inicia sesión se queda en la tienda, no entra al panel', function () {
+    $user = User::factory()->create();
+
+    $this->post(route('login.store'), ['email' => $user->email, 'password' => 'password'])
+        ->assertRedirect('/');
+    $this->assertAuthenticated();
 });
 
 test('users with two factor enabled are redirected to two factor challenge', function () {

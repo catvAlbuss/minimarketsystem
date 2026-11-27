@@ -11,6 +11,7 @@ use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\ImpersonationController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\OrderTrackingController;
 use App\Http\Controllers\ProductsController;
 use App\Http\Controllers\PromotionController;
 use App\Http\Controllers\ProviderController;
@@ -28,6 +29,11 @@ Route::get('/', function () {
         'turnstileSiteKey' => config('services.turnstile.site_key'),
     ]);
 })->name('home');
+
+// Seguimiento del pedido online sin cuenta (enlace del correo o de la pantalla de gracias).
+Route::get('pedido/{token}', [OrderTrackingController::class, 'show'])
+    ->middleware('throttle:60,1')
+    ->name('orders.track');
 
 // "Entrar como" (soporte de la plataforma): token de un solo uso emitido por el panel.
 Route::get('impersonate/{token}', [ImpersonationController::class, 'consume'])->middleware('throttle:10,1')->name('impersonation.consume');

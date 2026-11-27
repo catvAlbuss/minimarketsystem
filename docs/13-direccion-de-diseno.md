@@ -55,6 +55,15 @@ Se toman **patrones de experiencia** que los clientes peruanos ya conocen de esa
 **Móvil primero**
 - La mayoría compra desde el celular: barra inferior fija (Inicio, Categorías, Buscar, Carrito, Cuenta), objetivos táctiles de 44 px o más, imágenes livianas.
 
+### 2.1 Compra sin cuenta (como las grandes cadenas) — 2026-11-27
+
+- **Nadie se queda sin comprar por no tener cuenta.** El checkout pide lo mínimo para entregar y contactar: nombre, apellido y celular (obligatorios); correo recomendado; DNI para boleta (opcional) o RUC para factura.
+- **La sede se elige en el carrito**, en el paso de entrega o recojo (se elige sola si hay una). Ya no bloquea la compra.
+- Al confirmar: **código del pedido + enlace de seguimiento** (`/pedido/{token}`, 40 caracteres aleatorios, solo dentro de su minimarket por RLS, sin datos de pago). Si dejó correo, le llega el detalle (`OrderPlaced`, cola `mail`).
+- **Quién compró y a quién se contacta:** el pedido guarda `contact_name`, `contact_phone` y `contact_email`. El personal ve en el pedido los botones **WhatsApp** (con el mensaje listo) y **Llamar**.
+- **El cliente se queda en la tienda.** Al iniciar sesión, el rol `cliente` vuelve a la portada (`App\Http\Responses\LoginResponse`); el personal entra al panel. Tener cuenta es opcional y solo sirve para "Mis pedidos" y para no repetir sus datos.
+- Siguiente: ofrecer "crea tu cuenta con estos datos" después de comprar y avisos por WhatsApp cuando cambie el estado.
+
 ## 3. Marketplace Hyper (`hyper.pe`)
 
 Mismos patrones, con lo propio de un marketplace ([10](10-marketplace-hyper.md)):

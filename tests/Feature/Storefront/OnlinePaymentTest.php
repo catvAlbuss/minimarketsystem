@@ -20,7 +20,7 @@ beforeEach(function () {
 
 function pagarEnLinea(object $test, string $token)
 {
-    return $test->postJson('/api/storefront/checkout', [
+    return $test->postJson('/api/storefront/checkout', [...contacto(),
         'branch_id' => $test->branch->id,
         'items' => [['product_id' => $test->producto->id, 'quantity' => 2]],
         'payment_method' => 'card',

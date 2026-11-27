@@ -169,3 +169,14 @@ function makeSale(Branch $branch, array $attributes = []): Sale
 
     return $sale;
 }
+
+/**
+ * Datos de contacto del checkout (obligatorios, como en las grandes cadenas): sin DNI el pedido va al
+ * cliente invitado y el contacto queda en el pedido.
+ *
+ * @return array{customer: array<string, string>}
+ */
+function contacto(array $customer = []): array
+{
+    return ['customer' => ['name' => 'Carmen', 'last_name' => 'Rojas', 'phone' => '987654321', ...$customer]];
+}

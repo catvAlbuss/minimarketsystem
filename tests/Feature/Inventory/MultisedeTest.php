@@ -190,9 +190,9 @@ test('tienda online: con sucursal muestra su stock; sin sucursal pide elegirla s
     $this->getJson('/api/storefront/products')->assertJsonCount(1, 'data'); // disponible en alguna
 
     setStock($this->arroz, $this->sur, 10);
-    $this->postJson('/api/storefront/checkout', ['items' => [['product_id' => $this->arroz->id, 'quantity' => 1]]])
+    $this->postJson('/api/storefront/checkout', [...contacto(), 'items' => [['product_id' => $this->arroz->id, 'quantity' => 1]]])
         ->assertUnprocessable()->assertJsonValidationErrors('branch_id');
-    $this->postJson('/api/storefront/checkout', ['branch_id' => $this->sur->id, 'items' => [['product_id' => $this->arroz->id, 'quantity' => 1]]])
+    $this->postJson('/api/storefront/checkout', [...contacto(), 'branch_id' => $this->sur->id, 'items' => [['product_id' => $this->arroz->id, 'quantity' => 1]]])
         ->assertCreated();
 
     expect(stockOf($this->arroz, $this->sur))->toBe(9)->and(stockOf($this->arroz, $this->norte))->toBe(40);

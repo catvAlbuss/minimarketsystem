@@ -116,14 +116,14 @@ test('API pública: cada host ve solo su catálogo', function () {
 });
 
 test('API pública: no se puede comprar en A un producto de B', function () {
-    $this->postJson('/api/storefront/checkout', ['items' => [['product_id' => $this->productB->id, 'quantity' => 1]]])
+    $this->postJson('/api/storefront/checkout', [...contacto(), 'items' => [['product_id' => $this->productB->id, 'quantity' => 1]]])
         ->assertUnprocessable();
 
     expect(app(TenantContext::class)->run($this->tenantB, fn () => stockOf(Products::find($this->productB->id))))->toBe(50);
 });
 
 test('API pública: un pedido hecho en el host de B queda en B', function () {
-    $this->postJson(HOST_B.'/api/storefront/checkout', ['items' => [['product_id' => $this->productB->id, 'quantity' => 1]]])
+    $this->postJson(HOST_B.'/api/storefront/checkout', [...contacto(), 'items' => [['product_id' => $this->productB->id, 'quantity' => 1]]])
         ->assertCreated();
 
     app(TenantContext::class)->set($this->tenant);

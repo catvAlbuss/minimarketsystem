@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
+use Laravel\Fortify\Contracts\LoginResponse;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
 
@@ -22,6 +23,8 @@ class FortifyServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // El cliente vuelve a la tienda; el personal entra al panel.
+        $this->app->singleton(LoginResponse::class, \App\Http\Responses\LoginResponse::class);
         //
     }
 

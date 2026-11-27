@@ -51,7 +51,7 @@ it('groups promotions by name for storefront response', function () {
 it('creates sale and sale details on checkout and discounts stock', function () {
     $product = makeProduct($this->branch, ['name' => 'Pan', 'unit_price' => 10, 'promotion_discount' => 10, 'stock' => 5]);
 
-    $this->postJson('/api/storefront/checkout', [
+    $this->postJson('/api/storefront/checkout', [...contacto(),
         'branch_id' => $this->branch->id,
         'items' => [['product_id' => $product->id, 'quantity' => 2]],
         'payment_method' => 'cash',
@@ -66,7 +66,7 @@ it('creates sale and sale details on checkout and discounts stock', function () 
 it('returns conflict when checkout has insufficient stock', function () {
     $product = makeProduct($this->branch, ['name' => 'Detergente', 'stock' => 1]);
 
-    $this->postJson('/api/storefront/checkout', [
+    $this->postJson('/api/storefront/checkout', [...contacto(),
         'branch_id' => $this->branch->id,
         'items' => [['product_id' => $product->id, 'quantity' => 2]],
     ])->assertStatus(409);

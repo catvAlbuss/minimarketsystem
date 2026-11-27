@@ -56,7 +56,7 @@ test('precio único: la caja cobra lo mismo que la tienda online, con la misma p
 
     $this->actingAs($this->cajero)->postJson(route('sales.store'), posSale([['id' => $this->product->id, 'quantity' => 1]]))
         ->assertJsonPath('total', 8);
-    $this->postJson('/api/storefront/checkout', ['items' => [['product_id' => $this->product->id, 'quantity' => 1]]])
+    $this->postJson('/api/storefront/checkout', [...contacto(), 'items' => [['product_id' => $this->product->id, 'quantity' => 1]]])
         ->assertJsonPath('data.total', 8);
 
     $posDetail = Sale::where('status', 'completed')->latest('id')->first()->saleDetails->first();
@@ -103,7 +103,7 @@ test('caja y web comparten inventario: lo que vende la caja ya no se puede pedir
     $this->actingAs($this->cajero)->postJson(route('sales.store'), posSale([['id' => $this->product->id, 'quantity' => 5]]))
         ->assertOk();
 
-    $this->postJson('/api/storefront/checkout', [
+    $this->postJson('/api/storefront/checkout', [...contacto(),
         'items' => [['product_id' => $this->product->id, 'quantity' => 1]],
         'payment_method' => 'cash',
     ])->assertConflict();
@@ -112,7 +112,7 @@ test('caja y web comparten inventario: lo que vende la caja ya no se puede pedir
 });
 
 test('un pedido online pendiente reserva stock que la caja ya no puede vender', function () {
-    $this->postJson('/api/storefront/checkout', [
+    $this->postJson('/api/storefront/checkout', [...contacto(),
         'items' => [['product_id' => $this->product->id, 'quantity' => 2]],
         'payment_method' => 'cash',
     ])->assertCreated();
@@ -126,7 +126,7 @@ test('un pedido online pendiente reserva stock que la caja ya no puede vender', 
 test('A1: pedidos online sin pagar no pueden dejar sin stock a la tienda física', function () {
     setStock($this->product, $this->branch, 100);
     $this->withoutMiddleware(ThrottleRequests::class);
-    $pedido = ['items' => [['product_id' => $this->product->id, 'quantity' => 20]], 'payment_method' => 'cash'];
+    $pedido = [...contacto(), 'items' => [['product_id' => $this->product->id, 'quantity' => 20]], 'payment_method' => 'cash'];
 
     // Un script hace pedidos hasta que el servidor lo frena: como máximo aparta la mitad del inventario.
     $aceptados = collect(range(1, 6))->filter(
@@ -261,7 +261,7 @@ test('un DNI de cliente eliminado no recupera la ficha desde el checkout públic
 
     $this->postJson('/api/storefront/checkout', [
         'items' => [['product_id' => $this->product->id, 'quantity' => 1]],
-        'customer' => ['dni' => '45678912', 'name' => 'Rosa', 'last_name' => 'Quispe'],
+        ...contacto(['dni' => '45678912', 'name' => 'Rosa', 'last_name' => 'Quispe']),
     ])->assertCreated();
 
     expect(Sale::latest('id')->first()->customer->email)->toBe('guest@minimarket.local')

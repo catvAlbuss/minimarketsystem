@@ -17,6 +17,7 @@ class Sale extends Model
     protected $fillable = [
         'branch_id',
         'cash_session_id',
+        'tracking_token',
         'id_customers',
         'id_users',
         'voucher_number',

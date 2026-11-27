@@ -142,7 +142,7 @@ test('ciclo de vida: vence → gracia (sigue vendiendo) → solo lectura → el 
     $this->tenant->unsetRelation('subscription');
 
     $vender()->assertStatus(402);
-    $this->postJson('/api/storefront/checkout', ['items' => [['product_id' => $producto->id, 'quantity' => 1]]])->assertStatus(402);
+    $this->postJson('/api/storefront/checkout', [...contacto(), 'items' => [['product_id' => $producto->id, 'quantity' => 1]]])->assertStatus(402);
     $this->actingAs($cajero)->get(route('sales.history'))->assertOk(); // consultar sí
     $this->actingAs($cajero)->get(route('dashboard'))
         ->assertInertia(fn (Assert $page) => $page->where('subscription.status', 'suspended')); // y ve el aviso
@@ -177,12 +177,12 @@ test('el delivery depende del plan', function () {
     usePlan($this->subscription, 'individual-mensual'); // sin delivery
     $producto = makeProduct(Branch::first());
 
-    $this->postJson('/api/storefront/checkout', [
+    $this->postJson('/api/storefront/checkout', [...contacto(),
         'items' => [['product_id' => $producto->id, 'quantity' => 1]], 'delivery_type' => 'delivery', 'delivery_distance' => 2,
         'customer' => ['dni' => '45678912', 'name' => 'Rosa', 'last_name' => 'Q', 'address' => 'Lima'],
     ])->assertJsonValidationErrors('delivery_type');
 
-    $this->postJson('/api/storefront/checkout', ['items' => [['product_id' => $producto->id, 'quantity' => 1]]])->assertCreated();
+    $this->postJson('/api/storefront/checkout', [...contacto(), 'items' => [['product_id' => $producto->id, 'quantity' => 1]]])->assertCreated();
     expect(Sale::count())->toBe(1);
 });
 
@@ -190,7 +190,7 @@ test('una tienda sin suscripción queda en solo lectura (falla cerrado)', functi
     $this->subscription->delete();
     $this->tenant->unsetRelation('subscription');
 
-    $this->postJson('/api/storefront/checkout', ['items' => [['product_id' => makeProduct(Branch::first())->id, 'quantity' => 1]]])
+    $this->postJson('/api/storefront/checkout', [...contacto(), 'items' => [['product_id' => makeProduct(Branch::first())->id, 'quantity' => 1]]])
         ->assertStatus(402);
 });
 

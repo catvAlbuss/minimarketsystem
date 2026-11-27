@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Actions\Storefront\PayOnlineOrder;
 use App\Actions\Storefront\PlaceOnlineOrder;
 use App\Http\Requests\Storefront\CheckoutRequest;
+use App\Mail\OrderPlaced;
 use App\Models\Branch;
 use App\Models\Category;
 use App\Models\InventoryStock;
@@ -15,8 +16,10 @@ use App\Models\SaleDetail;
 use App\Payments\PaymentFailed;
 use App\Support\Pricing;
 use App\Tenancy\TenantCache;
+use App\Tenancy\TenantContext;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
 
 class StorefrontController extends Controller
@@ -205,11 +208,20 @@ class StorefrontController extends Controller
             }
         }
 
+        // Seguimiento sin cuenta y confirmación por correo si el cliente dejó el suyo (cola "mail").
+        $trackingUrl = route('orders.track', $sale->tracking_token);
+        $email = $request->validated('customer.email') ?: $request->validated('payer_email');
+        if ($email) {
+            Mail::to($email)->queue(new OrderPlaced($sale, app(TenantContext::class)->getOrFail(), $trackingUrl));
+        }
+
         return response()->json([
             'message' => 'Pedido registrado. La tienda lo confirmará en breve.',
             'data' => [
                 'sale_id' => $sale->id,
                 'voucher_number' => $sale->voucher_number,
+                'tracking_url' => $trackingUrl,
+                'emailed' => (bool) $email,
                 'total' => (float) $sale->total,
                 'delivery_fee' => (float) $sale->delivery_fee,
                 'payment_method' => $sale->payment_method,

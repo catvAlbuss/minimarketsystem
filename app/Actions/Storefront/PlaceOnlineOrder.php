@@ -182,6 +182,8 @@ final class PlaceOnlineOrder
             'contact_email' => $contact['email'] ?? null,
             'customer_address' => $contact['address'] ?? null,
             'client_ip' => $clientIp,
+            // Enlace de seguimiento sin cuenta (/pedido/{token}).
+            'tracking_token' => Str::random(40),
             'customer_lat' => $deliveryType === 'delivery' ? ($validated['customer_lat'] ?? null) : null,
             'customer_lng' => $deliveryType === 'delivery' ? ($validated['customer_lng'] ?? null) : null,
         ]);
@@ -304,7 +306,8 @@ final class PlaceOnlineOrder
         $guest = Customer::query()->where('email', Customer::GUEST_EMAIL)->first()
             ?? throw ValidationException::withMessages(['system' => ['Falta el cliente invitado. Ejecuta los seeders.']]);
 
-        if ($contact === null) {
+        // Sin documento: el pedido va al invitado y el contacto (nombre, celular, correo) queda en el pedido.
+        if ($contact === null || blank($contact['dni'] ?? null)) {
             return $guest;
         }
 
