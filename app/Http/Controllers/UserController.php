@@ -19,7 +19,10 @@ class UserController extends Controller
 
     public function index(): Response
     {
-        $users = User::with('branch')
+        $users = User::query()->staff()
+            ->select(['id', 'branch_id', 'name', 'lastname', 'dni', 'phone', 'address', 'email', 'children', 'affiliate', 'insured', 'work_modality', 'entry_date', 'retention', 'entry_to_payroll', 'role', 'state'])
+            ->with('branch:id,name')
+            ->orderBy('name')
             ->when(! $this->isGlobalUser(), function ($query) {
                 $query->where('branch_id', $this->currentBranchId());
             })

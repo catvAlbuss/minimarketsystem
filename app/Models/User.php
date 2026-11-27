@@ -5,6 +5,8 @@ namespace App\Models;
 use App\Tenancy\BelongsToTenant;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -127,6 +129,18 @@ class User extends Authenticatable implements MustVerifyEmail
     public function isGlobalRole(): bool
     {
         return $this->hasAnyRole(self::GLOBAL_ROLES);
+    }
+
+    /**
+     * Solo el personal: los clientes del storefront también son usuarios (rol cliente) y pueden ser
+     * decenas de miles; los listados del panel y los selectores de responsable no deben cargarlos.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function staff(Builder $query): void
+    {
+        $query->where('role', '!=', 'cliente');
     }
 
     /**

@@ -146,11 +146,12 @@ test('B1: el personal de una sucursal no recibe el catálogo de las demás en Pr
     $propio = makeProduct($this->branch);
     makeProduct(makeBranch('Otra'));
 
+    // Fase 2.4: proveedores ya no recibe productos en las props; los busca en products.lookup, que
+    // aplica el mismo alcance por sucursal.
     $this->actingAs($cajero)->get(route('providers.index'))
-        ->assertInertia(fn (Assert $page) => $page
-            ->has('products', 1)
-            ->where('products.0.id', $propio->id)
-            ->missing('products.0.unit_price'));
+        ->assertInertia(fn (Assert $page) => $page->missing('products'));
+    expect(collect($this->actingAs($cajero)->getJson(route('products.lookup'))->assertOk()->json('data'))->pluck('id')->all())
+        ->toBe([$propio->id]);
 });
 
 test('S-L4: en producción la política de contraseñas rechaza claves débiles o filtradas', function () {

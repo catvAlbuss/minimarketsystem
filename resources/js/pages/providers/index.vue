@@ -3,6 +3,8 @@ import { Head, useForm } from '@inertiajs/vue3';
 import { ref, computed } from 'vue';
 import ProviderController from '@/actions/App/Http/Controllers/ProviderController';
 import InputError from '@/components/InputError.vue';
+import ProductPicker from '@/components/ProductPicker.vue';
+import type { LookupProduct } from '@/composables/useProductLookup';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { type BreadcrumbItem } from '@/types';
 
@@ -20,20 +22,12 @@ type Providers = {
     status: string;
 };
 
-type Products = {
-    id: number;
-    code: string;
-    description: string;
-};
-
 type Props = {
     providers: Providers[];
-    products: Products[];
 };
 
 const props = defineProps<Props>();
 const provider = computed(() => props.providers);
-const product = computed(() => props.products);
 
 const breadcrumbs: BreadcrumbItem[] = [{ title: 'Proveedores', href: '/' }];
 
@@ -174,9 +168,8 @@ const confirmarPedido = (): void => {
     showPedidoModal.value = false;
 };
 
-const autocompletDescription = (): void => {
-    const sel = product.value.find((p) => p.id === form.id_products);
-    form.description_products = sel ? sel.description : '';
+const autocompletDescription = (selected: LookupProduct): void => {
+    form.description_products = selected.description ?? '';
 };
 
 const categoryLabel = (cat: string) =>
@@ -994,33 +987,11 @@ const categoryLabel = (cat: string) =>
                                 class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300"
                                 >Selecciona un Producto</label
                             >
-                            <select
+                            <ProductPicker
                                 v-model="form.id_products"
-                                required
-                                @change="autocompletDescription"
-                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
-                                :class="
-                                    !form.id_products
-                                        ? 'text-gray-400 dark:text-gray-500'
-                                        : 'text-gray-900 dark:text-white'
-                                "
-                            >
-                                <option
-                                    value=""
-                                    disabled
-                                    class="text-gray-400 dark:text-gray-500"
-                                >
-                                    — Selecciona un producto —
-                                </option>
-                                <option
-                                    v-for="prod in product"
-                                    :key="prod.id"
-                                    :value="prod.id"
-                                    class="text-gray-900 dark:text-white"
-                                >
-                                    {{ prod.code || prod.id }}
-                                </option>
-                            </select>
+                                :invalid="!!form.errors.id_products"
+                                @pick="autocompletDescription"
+                            />
                             <p
                                 v-if="!form.id_products && form.isDirty"
                                 class="mt-1 text-xs text-red-600 dark:text-red-400"

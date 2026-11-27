@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import InputError from '@/components/InputError.vue';
 import { Label } from '@/components/ui/label';
+import { useProductLookup } from '@/composables/useProductLookup';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { type BreadcrumbItem } from '@/types';
 
@@ -32,7 +33,6 @@ type Products = {
 
 type Props = {
     promotions: Promotion[];
-    products: Products[];
 };
 
 const AddProduct = ref<AddProducts[]>([]);
@@ -53,7 +53,11 @@ const onImageChange = (event: Event) => {
 
 const props = defineProps<Props>();
 const promotion = computed(() => props.promotions);
-const product = computed(() => props.products);
+// Productos desde el servidor (búsqueda con tope): antes llegaba el catálogo completo en las props.
+const productLookup = useProductLookup();
+const productSearch = productLookup.query;
+const product = productLookup.results;
+onMounted(productLookup.search);
 
 const breadcrumbs: BreadcrumbItem[] = [
     {
@@ -170,7 +174,7 @@ const crearPromotion = async () => {
     }
 };
 
-const startEdit = (prom: Promotion): void => {
+const startEdit = async (prom: Promotion): Promise<void> => {
     editingId.value = prom.id;
     form.name_promotion = prom.name_promotion;
     form.state = prom.state;
@@ -183,8 +187,11 @@ const startEdit = (prom: Promotion): void => {
         (p) => p.name_promotion === prom.name_promotion,
     );
 
+    const comboProducts = await productLookup.findByIds(
+        productInCombo.map((item) => item.id_products),
+    );
     productInCombo.forEach((item) => {
-        const prodData = props.products.find((p) => p.id === item.id_products);
+        const prodData = comboProducts.find((p) => p.id === item.id_products);
         if (prodData) {
             addProduct(prodData);
         }
@@ -629,6 +636,14 @@ const remove = (prom: Promotion): void => {
                             </h2>
                         </div>
 
+                        <input
+                            v-model="productSearch"
+                            type="search"
+                            aria-label="Buscar producto"
+                            placeholder="Buscar por nombre o código…"
+                            class="mb-4 w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                        />
+
                         <div
                             class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700"
                         >
@@ -670,7 +685,11 @@ const remove = (prom: Promotion): void => {
                                             colspan="5"
                                             class="px-4 py-8 text-center text-gray-500 dark:text-gray-400"
                                         >
-                                            No hay productos registrados
+                                            {{
+                                                productSearch
+                                                    ? 'Ningún producto coincide con la búsqueda'
+                                                    : 'No hay productos registrados'
+                                            }}
                                         </td>
                                     </tr>
                                     <tr

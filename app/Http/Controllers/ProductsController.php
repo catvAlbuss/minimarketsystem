@@ -9,6 +9,7 @@ use App\Http\Requests\Products\StoreProductRequest;
 use App\Http\Requests\Products\UpdateProductRequest;
 use App\Models\Category;
 use App\Models\Products;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 
@@ -49,6 +50,34 @@ class ProductsController extends Controller
                 'state' => $state,
             ],
         ]);
+    }
+
+    /** Resultados del buscador de productos (promociones, proveedores): pocos y livianos. */
+    public const LOOKUP_RESULTS = 20;
+
+    /**
+     * Buscador de productos para formularios (componente ProductPicker). Reemplaza a las props que
+     * enviaban el catálogo completo a promociones y proveedores (Fase 2.4). Con ids[] resuelve los ya
+     * elegidos, p. ej. al editar. Siempre dentro de la sucursal del usuario.
+     */
+    public function lookup(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'ids' => ['nullable', 'array', 'max:'.self::LOOKUP_RESULTS],
+            'ids.*' => ['integer'],
+        ]);
+
+        $products = Products::query()
+            ->select(['id', 'code', 'name', 'description', 'unit_price', 'promotion_discount', 'stock'])
+            ->when(! $this->isGlobalUser(), fn ($q) => $this->scopeByBranchOnProducts($q))
+            ->when(isset($validated['ids']), fn ($q) => $q->whereKey($validated['ids']))
+            ->when(! isset($validated['ids']) && filled($validated['search'] ?? null), fn ($q) => $q->search($validated['search'], includeDescription: false))
+            ->orderBy('name')
+            ->limit(self::LOOKUP_RESULTS)
+            ->get();
+
+        return response()->json(['data' => $products]);
     }
 
     public function store(StoreProductRequest $request, CreateProduct $createProduct)

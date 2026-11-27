@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\Customer;
-use Illuminate\Container\Attributes\Log;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -12,24 +11,33 @@ use Inertia\Inertia;
 
 class CustomerController extends Controller
 {
+    /** Clientes por página del listado. */
+    public const PER_PAGE = 50;
+
     /**
-     * Display a listing of the resource.
+     * Listado de clientes paginado por cursor y con búsqueda en el servidor: antes enviaba todos los
+     * clientes con todas sus columnas (con 100 000 clientes, decenas de MB por carga). Los indicadores
+     * se cuentan en la base, no en el navegador.
      */
-    public function index()
+    public function index(Request $request)
     {
+        $search = $request->string('search')->trim()->limit(100, '')->toString();
 
-        $customer = Customer::all();
+        $customers = Customer::query()
+            ->select(['id', 'dni', 'name', 'last_name', 'birthday', 'email', 'phone', 'address', 'score', 'state'])
+            ->when($search !== '', fn ($q) => $q->search($search))
+            ->orderByDesc('id')
+            ->cursorPaginate(self::PER_PAGE)
+            ->withQueryString();
 
         return Inertia::render('customers/index', [
-            'customers' => $customer,
-        ]);
-        $customer = Customer::all();
-
-        // inertia
-        // json
-        // return response()->json($categories);
-        return Inertia::render('customers/index', [
-            'customers' => $customer,
+            'customers' => $customers,
+            'stats' => [
+                'total' => Customer::query()->count(),
+                'active' => Customer::query()->where('state', 'active')->count(),
+                'birthdays_this_month' => Customer::query()->whereRaw('extract(month from birthday) = ?', [now()->month])->count(),
+            ],
+            'filters' => ['search' => $search],
         ]);
     }
 

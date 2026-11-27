@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Head, useForm } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { Head, router, useForm } from '@inertiajs/vue3';
+import { computed, ref, watch } from 'vue';
 import CustomerController from '@/actions/App/Http/Controllers/CustomerController';
 import InputError from '@/components/InputError.vue';
+import SimplePager from '@/components/SimplePager.vue';
 import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { type BreadcrumbItem } from '@/types';
@@ -28,11 +29,38 @@ type Customer = {
 };
 
 type props = {
-    customers: Customer[];
+    // Paginado por cursor en el servidor: nunca llegan todos los clientes.
+    customers: {
+        data: Customer[];
+        prev_page_url: string | null;
+        next_page_url: string | null;
+    };
+    stats: { total: number; active: number; birthdays_this_month: number };
+    filters: { search: string };
 };
 
 const props = defineProps<props>();
-const customer = computed(() => props.customers);
+const customer = computed(() => props.customers.data);
+
+const search = ref(props.filters.search);
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+watch(search, () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(
+        () =>
+            router.get(
+                CustomerController.index.url(),
+                { search: search.value || undefined },
+                {
+                    only: ['customers', 'filters'],
+                    preserveState: true,
+                    preserveScroll: true,
+                    replace: true,
+                },
+            ),
+        300,
+    );
+});
 
 const editingId = ref<number | null>(null);
 
@@ -76,8 +104,6 @@ const startEdit = (customer: Customer): void => {
 };
 
 const submit = (): void => {
-    const data = JSON.stringify(form);
-    console.log('Submitting form with data:', data);
     const options = {
         preserveScroll: true,
         onSuccess: () => resetForm(),
@@ -135,7 +161,7 @@ const remove = (customer: Customer): void => {
                             <h3
                                 class="mt-1 text-3xl font-bold text-gray-900 dark:text-white"
                             >
-                                {{ customer.length }}
+                                {{ props.stats.total }}
                             </h3>
                         </div>
                         <div
@@ -172,10 +198,7 @@ const remove = (customer: Customer): void => {
                             <h3
                                 class="mt-1 text-3xl font-bold text-green-600 dark:text-green-400"
                             >
-                                {{
-                                    customer.filter((c) => c.state === 'active')
-                                        .length
-                                }}
+                                {{ props.stats.active }}
                             </h3>
                         </div>
                         <div
@@ -254,13 +277,7 @@ const remove = (customer: Customer): void => {
                             <h3
                                 class="mt-1 text-3xl font-bold text-pink-600 dark:text-pink-400"
                             >
-                                {{
-                                    customer.filter(
-                                        (c) =>
-                                            new Date(c.birthday).getMonth() ===
-                                            new Date().getMonth(),
-                                    ).length
-                                }}
+                                {{ props.stats.birthdays_this_month }}
                             </h3>
                         </div>
                         <div
@@ -541,7 +558,7 @@ const remove = (customer: Customer): void => {
                                 <p
                                     class="text-sm text-gray-500 dark:text-gray-400"
                                 >
-                                    {{ customer.length }} clientes registrados
+                                    {{ props.stats.total }} clientes registrados
                                 </p>
                             </div>
                         </div>
@@ -550,7 +567,7 @@ const remove = (customer: Customer): void => {
                         >
                             <span
                                 class="text-sm font-semibold text-blue-700 dark:text-blue-400"
-                                >{{ customer.length }}</span
+                                >{{ props.stats.total }}</span
                             >
                             <span
                                 class="text-sm text-blue-600 dark:text-blue-400"
@@ -558,6 +575,16 @@ const remove = (customer: Customer): void => {
                             >
                         </div>
                     </div>
+                </div>
+
+                <div class="px-6 pb-4">
+                    <input
+                        v-model="search"
+                        type="search"
+                        aria-label="Buscar cliente"
+                        placeholder="Buscar por nombre, apellido o DNI/RUC…"
+                        class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                    />
                 </div>
 
                 <div class="overflow-x-auto">
@@ -758,6 +785,10 @@ const remove = (customer: Customer): void => {
                         </tbody>
                     </table>
                 </div>
+                <SimplePager
+                    :prev-url="props.customers.prev_page_url"
+                    :next-url="props.customers.next_page_url"
+                />
                 <InputError :message="deleteError" class="mt-3 px-6 pb-4" />
             </section>
         </main>

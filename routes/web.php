@@ -89,6 +89,11 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             'users' => [UserController::class, 'users'],
         ];
 
+        // Buscador de productos de los formularios (promociones, proveedores, compras).
+        Route::get('products/lookup', [ProductsController::class, 'lookup'])
+            ->middleware('permission:view products|view promotions|view providers|view buys')
+            ->name('products.lookup');
+
         // Búsqueda de cliente por DNI/RUC en caja: POST (con CSRF) porque puede registrar al cliente.
         Route::post('customers/lookup', [CustomerController::class, 'lookup'])
             ->middleware('permission:create customers')

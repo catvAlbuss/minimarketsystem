@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Concerns\HasBranchScope;
-use App\Models\Products;
 use App\Models\Provider;
 use Illuminate\Http\Request;
 // use Illuminate\Http\Request;
@@ -21,14 +20,9 @@ class ProviderController extends Controller
         //
 
         $providers = Provider::all();
-        $products = Products::query()
-            ->when(! $this->isGlobalUser(), fn ($q) => $this->scopeByBranchOnProducts($q))
-            ->orderBy('name')
-            ->get(['id', 'name']);
 
         return Inertia::render('providers/index', [
             'providers' => $providers,
-            'products' => $products,
         ]);
     }
 

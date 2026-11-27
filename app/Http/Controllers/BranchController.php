@@ -25,7 +25,7 @@ class BranchController extends Controller
 
         return Inertia::render('branches/index', [
             'branches' => $branches,
-            'users' => User::all(['id', 'name']),
+            'users' => User::query()->staff()->orderBy('name')->get(['id', 'name']),
         ]);
     }
 

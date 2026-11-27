@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Tenancy\BelongsToTenant;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -32,6 +34,27 @@ class Customer extends Model
         'score',
         'state',
     ];
+
+    /**
+     * Búsqueda del listado: un DNI/RUC completo va por el índice único (tenant_id, dni); un texto, por
+     * nombre y apellido sin tildes, con los comodines del usuario literales.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function search(Builder $query, string $term): void
+    {
+        if (preg_match('/^(\d{8}|\d{11})$/', $term) === 1) {
+            $query->where('dni', $term);
+
+            return;
+        }
+
+        $pattern = '%'.addcslashes($term, '\\%_').'%';
+        $query->where(fn (Builder $where) => $where
+            ->whereRaw("app_unaccent(name || ' ' || last_name) ILIKE app_unaccent(?)", [$pattern])
+            ->orWhere('dni', 'like', $pattern));
+    }
 
     public function user(): BelongsTo
     {

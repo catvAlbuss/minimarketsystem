@@ -34,7 +34,7 @@ class BuyController extends Controller
 
         $providers = Provider::all();
         $users = $this->isGlobalUser()
-            ? User::all(['id', 'name', 'lastname'])
+            ? User::query()->staff()->get(['id', 'name', 'lastname'])
             : User::where('branch_id', $this->currentBranchId())->get(['id', 'name', 'lastname']);
 
         // Products with low stock (<=5) to suggest reorders. Status: 0 -> 'red', 1-5 -> 'yellow'

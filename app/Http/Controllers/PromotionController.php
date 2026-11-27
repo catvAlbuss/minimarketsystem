@@ -25,13 +25,8 @@ class PromotionController extends Controller
             })
             ->get();
 
-        $products = Products::select('id', 'name', 'unit_price', 'promotion_discount', 'image')
-            ->when(! $this->isGlobalUser(), fn ($q) => $this->scopeByBranchOnProducts($q))
-            ->get();
-
         return Inertia::render('promotions/index', [
             'promotions' => $promotions,
-            'products' => $products,
             'branches' => $this->availableBranches(),
         ]);
     }
