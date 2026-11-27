@@ -4,6 +4,7 @@ import Swal from 'sweetalert2';
 import { computed, reactive, ref } from 'vue';
 import BuyController from '@/actions/App/Http/Controllers/BuyController';
 import InputError from '@/components/InputError.vue';
+import SimplePager from '@/components/SimplePager.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -20,7 +21,12 @@ const breadcrumbs: BreadcrumbItem[] = [
 ];
 
 type Props = {
-    buys: Buy[];
+    // simplePaginate del servidor: la página actual y los enlaces anterior/siguiente.
+    buys: {
+        data: Buy[];
+        prev_page_url: string | null;
+        next_page_url: string | null;
+    };
     providers: Provider[];
     users: User[];
     low_stock_products?: Product[];
@@ -28,7 +34,7 @@ type Props = {
 
 const props = defineProps<Props>();
 
-const buys = computed(() => props.buys ?? []);
+const buys = computed(() => props.buys?.data ?? []);
 const providers = computed(() => props.providers ?? []);
 const users = computed(() => props.users ?? []);
 const lowStockProducts = computed(() => props.low_stock_products ?? []);
@@ -766,6 +772,10 @@ const deleteBuy = async (buy: Buy): Promise<void> => {
                         </tbody>
                     </table>
                 </div>
+                <SimplePager
+                    :prev-url="props.buys.prev_page_url"
+                    :next-url="props.buys.next_page_url"
+                />
             </section>
         </main>
     </AppLayout>

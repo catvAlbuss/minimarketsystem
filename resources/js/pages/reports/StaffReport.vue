@@ -14,7 +14,10 @@ type StaffRow = {
     sales_sum_total: number | string | null;
 };
 
-const props = defineProps<{ staffPerformance: StaffRow[] }>();
+const props = defineProps<{
+    staffPerformance: StaffRow[];
+    period: { from: string; to: string };
+}>();
 
 const totals = computed(() => ({
     sales: props.staffPerformance.reduce(
@@ -31,7 +34,8 @@ const totals = computed(() => ({
 <template>
     <ReportLayout
         title="Rendimiento del personal"
-        description="Ventas registradas por cada persona del equipo."
+        description="Ventas registradas por cada persona del equipo en el período."
+        :period="props.period"
         :href="reports.staff.url()"
     >
         <template #stats>

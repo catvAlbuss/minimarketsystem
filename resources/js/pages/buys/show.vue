@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { Head } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { Head, router } from '@inertiajs/vue3';
+import { computed, ref, watch } from 'vue';
+import SimplePager from '@/components/SimplePager.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import buyDetailsRoutes from '@/routes/buy_details';
 import { type BreadcrumbItem } from '@/types';
@@ -13,32 +14,33 @@ const breadcrumbs: BreadcrumbItem[] = [
     },
 ];
 
+// Paginado en el servidor (simplePaginate); la búsqueda también se resuelve allí.
 const props = defineProps<{
-    buy_details: BuyDetail[];
+    buy_details: {
+        data: BuyDetail[];
+        prev_page_url: string | null;
+        next_page_url: string | null;
+    };
+    filters: { search: string };
 }>();
 
-const search = ref('');
-
-const buyDetails = computed(() => props.buy_details ?? []);
-
-const filteredDetails = computed(() => {
-    const term = search.value.trim().toLowerCase();
-    if (!term) return buyDetails.value;
-
-    return buyDetails.value.filter((detail) => {
-        const voucher = detail.buy?.voucher_number?.toLowerCase() ?? '';
-        const provider =
-            detail.buy?.provider?.company_name?.toLowerCase() ?? '';
-        const product = detail.product?.name?.toLowerCase() ?? '';
-        const code = detail.product?.code?.toLowerCase() ?? '';
-        return (
-            voucher.includes(term) ||
-            provider.includes(term) ||
-            product.includes(term) ||
-            code.includes(term)
-        );
-    });
+const search = ref(props.filters.search);
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+watch(search, () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(
+        () =>
+            router.get(
+                buyDetailsRoutes.index.url(),
+                { search: search.value || undefined },
+                { preserveState: true, preserveScroll: true, replace: true },
+            ),
+        300,
+    );
 });
+
+// Totales de los registros mostrados (la página actual).
+const filteredDetails = computed(() => props.buy_details.data);
 
 const totalItems = computed(() =>
     filteredDetails.value.reduce(
@@ -256,6 +258,10 @@ const formatDate = (value?: string): string => {
                         </tbody>
                     </table>
                 </div>
+                <SimplePager
+                    :prev-url="props.buy_details.prev_page_url"
+                    :next-url="props.buy_details.next_page_url"
+                />
             </section>
         </main>
     </AppLayout>

@@ -13,7 +13,10 @@ type ProviderRow = {
     provider: { id: number; company_name: string; ruc: string } | null;
 };
 
-const props = defineProps<{ topProviders: ProviderRow[] }>();
+const props = defineProps<{
+    topProviders: ProviderRow[];
+    period: { from: string; to: string };
+}>();
 
 const totals = computed(() => ({
     buys: props.topProviders.reduce(
@@ -30,7 +33,8 @@ const totals = computed(() => ({
 <template>
     <ReportLayout
         title="Proveedores"
-        description="Los 20 proveedores con más compras."
+        description="Los 20 proveedores con más compras en el período."
+        :period="props.period"
         :href="reports.providers.url()"
     >
         <template #stats>

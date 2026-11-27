@@ -11,7 +11,9 @@ use App\Models\Customer;
 use App\Models\Products;
 use App\Models\Sale;
 use App\Models\User;
+use App\Reports\ReportPeriod;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -21,6 +23,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class SaleController extends Controller
 {
     use HasBranchScope;
+
+    /** Ventas por página del historial. */
+    public const HISTORY_PER_PAGE = 25;
 
     /** Productos que la caja muestra a la vez: el resto se alcanza buscando o escaneando. */
     public const POS_RESULTS = 48;
@@ -126,58 +131,59 @@ class SaleController extends Controller
         $isGlobal = $this->isGlobalUser();
         $branchId = $this->currentBranchId();
 
-        // Search and pagination parameters
-        $search = $request->string('search')->trim();
-        // Acotado: un per_page enorme con 4 niveles de relaciones agotaba la memoria (S-M10).
-        $perPage = min(max($request->integer('per_page', 20), 1), 100);
-        $dateFrom = $request->date('date_from');
-        $dateTo = $request->date('date_to');
+        // Rango obligatorio (30 días por defecto, un año como máximo) con >= y < sobre created_at, y
+        // paginación sin count(*): con millones de ventas, ordenar y contar toda la historia tardaba
+        // segundos (Fase 2.4). Antes whereDate() impedía usar el índice por fecha.
+        $period = ReportPeriod::fromRequest($request->merge([
+            'from' => $request->query('date_from'),
+            'to' => $request->query('date_to'),
+        ]));
+        $search = $request->string('search')->trim()->limit(100, '')->toString();
         $status = $request->query('status');
 
-        $salesQuery = Sale::with(['customer', 'user:id,name,lastname', 'saleDetails.product.category.branch']);
+        $salesQuery = Sale::query()
+            ->with([
+                'customer:id,name,last_name,dni',
+                'user:id,name,lastname',
+                'saleDetails:id,id_sales,id_products,quantity,sub_total,discount',
+                'saleDetails.product' => fn ($q) => $q->withTrashed()->select('id', 'id_categories', 'code', 'name'),
+                'saleDetails.product.category:id,name',
+            ])
+            // Personal no global: solo ventas de su sucursal. (Los clientes usan /my-orders.)
+            ->when(! $isGlobal, fn ($q) => $q->where('branch_id', $branchId))
+            ->when($search !== '', fn ($q) => $this->applyHistorySearch($q, $search))
+            ->when(is_string($status) && $status !== '', fn ($q) => $q->where('status', $status));
+        $period->apply($salesQuery);
 
-        // Personal no global: solo ventas de su sucursal. (Los clientes usan /my-orders.)
-        if (! $isGlobal) {
-            $salesQuery->where('branch_id', $branchId);
-        }
-
-        // Apply search filters
-        if ($search) {
-            $salesQuery->where(function ($q) use ($search) {
-                $q->where('voucher_number', 'like', "%{$search}%")
-                    ->orWhereHas('customer', function ($cq) use ($search) {
-                        $cq->where('name', 'like', "%{$search}%")
-                            ->orWhere('dni', 'like', "%{$search}%");
-                    });
-            });
-        }
-
-        // Date range filter
-        if ($dateFrom) {
-            $salesQuery->whereDate('created_at', '>=', $dateFrom);
-        }
-        if ($dateTo) {
-            $salesQuery->whereDate('created_at', '<=', $dateTo);
-        }
-
-        // Status filter
-        if ($status) {
-            $salesQuery->where('status', $status);
-        }
-
-        $sales = $salesQuery->latest()->paginate($perPage)->withQueryString();
+        $sales = $salesQuery->orderByDesc('created_at')->orderByDesc('id')
+            ->simplePaginate(self::HISTORY_PER_PAGE)
+            ->withQueryString();
 
         return Inertia::render('sales/show', [
             'sales' => $sales,
             'filters' => [
-                'search' => $search->toString(),
-                'date_from' => $dateFrom?->toDateString(),
-                'date_to' => $dateTo?->toDateString(),
+                'search' => $search,
+                'date_from' => $period->from->toDateString(),
+                'date_to' => $period->to->toDateString(),
                 'status' => $status,
             ],
             'isClient' => $user->role === 'cliente',
             'userRole' => $user->role,
         ]);
+    }
+
+    /**
+     * Búsqueda del historial en dos pasos, cada uno por índice: un número de comprobante exacto, un
+     * DNI/RUC exacto o, si es texto, los clientes cuyo nombre coincide (hasta 50) y sus ventas. Antes
+     * era like '%x%' con orWhereHas, que recorría todas las ventas con una subconsulta por fila.
+     *
+     * @param  Builder<Sale>  $query
+     */
+    private function applyHistorySearch(Builder $query, string $search): void
+    {
+        $customerIds = Customer::query()->search($search)->limit(50)->pluck('id');
+
+        $query->where(fn ($q) => $q->where('voucher_number', $search)->orWhereIn('id_customers', $customerIds));
     }
 
     /**
@@ -316,7 +322,7 @@ class SaleController extends Controller
 
         $deliveries = Sale::where('id_customers', $customer->id)
             ->where('delivery_type', 'delivery')
-            ->with(['saleDetails.product', 'user:id,name'])
+            ->with(['saleDetails:id,id_sales,id_products,quantity,sub_total', 'saleDetails.product' => fn ($q) => $q->withTrashed()->select('id', 'name', 'code', 'image'), 'user:id,name'])
             ->orderByRaw("
                 CASE 
                     WHEN status = 'shipped' THEN 1
@@ -327,6 +333,8 @@ class SaleController extends Controller
                 END
             ")
             ->latest()
+            // Los envíos más recientes: un cliente frecuente acumula cientos de pedidos.
+            ->limit(50)
             ->get();
 
         return Inertia::render('MyDeliveries', [

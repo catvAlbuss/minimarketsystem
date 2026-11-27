@@ -8,7 +8,10 @@ import reports from '@/routes/reports';
 
 type DayRow = { date: string; count: number | string; total: number | string };
 
-const props = defineProps<{ salesByDay: DayRow[] }>();
+const props = defineProps<{
+    salesByDay: DayRow[];
+    period: { from: string; to: string };
+}>();
 
 const totals = computed(() => {
     const revenue = props.salesByDay.reduce(
@@ -27,7 +30,8 @@ const totals = computed(() => {
 <template>
     <ReportLayout
         title="Ventas por día"
-        description="Últimos 30 días con ventas, sin pedidos rechazados."
+        description="Ventas por día del período, sin pedidos rechazados ni expirados."
+        :period="props.period"
         :href="reports.sales.url()"
     >
         <template #stats>

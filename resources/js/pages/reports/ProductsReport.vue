@@ -13,7 +13,10 @@ type ProductRow = {
     product: { id: number; name: string; code: string } | null;
 };
 
-const props = defineProps<{ topProducts: ProductRow[] }>();
+const props = defineProps<{
+    topProducts: ProductRow[];
+    period: { from: string; to: string };
+}>();
 
 const totals = computed(() => ({
     units: props.topProducts.reduce(
@@ -30,7 +33,8 @@ const totals = computed(() => ({
 <template>
     <ReportLayout
         title="Productos más vendidos"
-        description="Los 20 productos con más unidades vendidas."
+        description="Los 20 productos con más unidades vendidas en el período."
+        :period="props.period"
         :href="reports.products.url()"
     >
         <template #stats>

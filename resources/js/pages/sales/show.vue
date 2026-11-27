@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import SaleController from '@/actions/App/Http/Controllers/SaleController';
+import SimplePager from '@/components/SimplePager.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { type BreadcrumbItem } from '@/types';
 
@@ -51,24 +52,52 @@ type Sale = {
     }[];
 };
 
-// Laravel pagination generic response type
-type PaginatedResponse<T> = {
+// simplePaginate del servidor: anterior/siguiente, sin contar toda la historia.
+type SimplePage<T> = {
     data: T[];
-    current_page: number;
-    last_page: number;
     next_page_url: string | null;
     prev_page_url: string | null;
-    total: number;
 };
 
-// Let's assume the controller passed it as paginate(20)
 const props = defineProps<{
-    sales: PaginatedResponse<Sale> | Sale[];
+    sales: SimplePage<Sale>;
+    filters: {
+        search: string;
+        date_from: string;
+        date_to: string;
+        status: string | null;
+    };
 }>();
 
-const salesList = computed(() => {
-    return Array.isArray(props.sales) ? props.sales : (props.sales?.data ?? []);
+const salesList = computed(() => props.sales.data);
+
+const filterForm = ref({
+    ...props.filters,
+    status: props.filters.status ?? '',
 });
+const applyFilters = () => {
+    router.get(
+        SaleController.history.url(),
+        {
+            search: filterForm.value.search || undefined,
+            date_from: filterForm.value.date_from || undefined,
+            date_to: filterForm.value.date_to || undefined,
+            status: filterForm.value.status || undefined,
+        },
+        { preserveScroll: true, preserveState: true },
+    );
+};
+
+const statusOptions: Record<string, string> = {
+    completed: 'Completada',
+    pending_activation: 'Pendiente',
+    processing: 'En preparación',
+    shipped: 'Enviada',
+    in_transit: 'En camino',
+    delivered: 'Entregada',
+    rejected: 'Rechazada',
+    expired: 'Expirada',
+};
 
 const deleteForm = useForm({});
 const confirmForm = useForm({});
@@ -135,6 +164,68 @@ const confirmSale = (saleId: number) => {
                     </Link>
                 </div>
             </div>
+
+            <form
+                class="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800"
+                @submit.prevent="applyFilters"
+            >
+                <label
+                    class="grid flex-1 gap-1 text-sm text-gray-600 dark:text-gray-300"
+                >
+                    Comprobante, cliente o DNI/RUC
+                    <input
+                        v-model="filterForm.search"
+                        type="search"
+                        placeholder="VNT-… o nombre del cliente"
+                        class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                    />
+                </label>
+                <label
+                    class="grid gap-1 text-sm text-gray-600 dark:text-gray-300"
+                >
+                    Desde
+                    <input
+                        v-model="filterForm.date_from"
+                        type="date"
+                        class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                    />
+                </label>
+                <label
+                    class="grid gap-1 text-sm text-gray-600 dark:text-gray-300"
+                >
+                    Hasta
+                    <input
+                        v-model="filterForm.date_to"
+                        type="date"
+                        :min="filterForm.date_from"
+                        class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                    />
+                </label>
+                <label
+                    class="grid gap-1 text-sm text-gray-600 dark:text-gray-300"
+                >
+                    Estado
+                    <select
+                        v-model="filterForm.status"
+                        class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                    >
+                        <option value="">Todos</option>
+                        <option
+                            v-for="(label, value) in statusOptions"
+                            :key="value"
+                            :value="value"
+                        >
+                            {{ label }}
+                        </option>
+                    </select>
+                </label>
+                <button
+                    type="submit"
+                    class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                >
+                    Filtrar
+                </button>
+            </form>
 
             <!-- Tabla -->
             <section
@@ -360,6 +451,10 @@ const confirmSale = (saleId: number) => {
                         </tbody>
                     </table>
                 </div>
+                <SimplePager
+                    :prev-url="props.sales.prev_page_url"
+                    :next-url="props.sales.next_page_url"
+                />
             </section>
         </main>
 

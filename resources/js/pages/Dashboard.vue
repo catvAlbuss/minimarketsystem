@@ -46,7 +46,7 @@ type Branch = {
 type Stats = {
     today_sales: number;
     today_revenue: number;
-    total_revenue: number;
+    month_revenue: number;
     low_stock: number;
     total_products: number;
     with_discount: number;
@@ -462,12 +462,12 @@ const colorMap: Record<string, string> = {
                         </svg>
                     </div>
                     <p class="text-xs text-slate-500 dark:text-slate-400">
-                        Ingresos totales
+                        Ingresos del mes
                     </p>
                     <p
                         class="mt-0.5 text-xl font-extrabold text-slate-900 dark:text-slate-100"
                     >
-                        S/ {{ stats.total_revenue.toFixed(2) }}
+                        S/ {{ stats.month_revenue.toFixed(2) }}
                     </p>
                 </div>
 

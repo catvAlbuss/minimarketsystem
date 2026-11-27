@@ -19,6 +19,8 @@ class BuyController extends Controller
 {
     use HasBranchScope;
 
+    public const PER_PAGE = 30;
+
     /** Productos por reponer que se muestran a la vez en Compras. */
     public const LOW_STOCK_LIMIT = 100;
 
@@ -29,10 +31,12 @@ class BuyController extends Controller
             // Antes se filtraba por la sucursal de quien registró la compra, y las de usuarios globales
             // se veían en todas las sucursales (S-M3).
             ->when(! $this->isGlobalUser(), fn ($query) => $query->where('branch_id', $this->currentBranchId()))
-            ->latest()
-            ->get();
+            ->latest('id')
+            // Sin count(*) y por páginas: antes se enviaban todas las compras de la historia.
+            ->simplePaginate(self::PER_PAGE)
+            ->withQueryString();
 
-        $providers = Provider::all();
+        $providers = Provider::query()->orderBy('company_name')->get(['id', 'company_name', 'ruc']);
         $users = $this->isGlobalUser()
             ? User::query()->staff()->get(['id', 'name', 'lastname'])
             : User::where('branch_id', $this->currentBranchId())->get(['id', 'name', 'lastname']);

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Link, router } from '@inertiajs/vue3';
+import { router } from '@inertiajs/vue3';
 import { ref } from 'vue';
 import EmptyState from '@/components/reports/EmptyState.vue';
 import ReportLayout from '@/components/reports/ReportLayout.vue';
+import SimplePager from '@/components/SimplePager.vue';
 
 type Movement = {
     id: number;
@@ -16,10 +17,11 @@ type Movement = {
     user: { id: number; name: string; lastname: string } | null;
 };
 
+// simplePaginate: anterior/siguiente sin contar todo el kardex.
 type Paginated<T> = {
     data: T[];
-    links: { url: string | null; label: string; active: boolean }[];
-    total: number;
+    prev_page_url: string | null;
+    next_page_url: string | null;
 };
 
 const props = defineProps<{
@@ -194,25 +196,9 @@ const fieldClass =
             </table>
         </div>
 
-        <nav
-            v-if="movements.links.length > 3"
-            aria-label="Paginación"
-            class="flex flex-wrap gap-1 border-t border-slate-200 p-4 dark:border-slate-800"
-        >
-            <Link
-                v-for="(link, i) in movements.links"
-                :key="i"
-                :href="link.url ?? '#'"
-                preserve-scroll
-                class="rounded-md border px-3 py-1 text-sm"
-                :class="
-                    link.active
-                        ? 'border-blue-600 bg-blue-600 text-white'
-                        : 'border-slate-300 text-slate-700 dark:border-slate-700 dark:text-slate-300'
-                "
-            >
-                <span v-html="link.label" />
-            </Link>
-        </nav>
+        <SimplePager
+            :prev-url="movements.prev_page_url"
+            :next-url="movements.next_page_url"
+        />
     </ReportLayout>
 </template>

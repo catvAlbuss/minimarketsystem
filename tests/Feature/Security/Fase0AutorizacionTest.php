@@ -204,7 +204,7 @@ test('S-M3/S-M4: compras por sucursal; quien registra es el usuario autenticado'
 
     $this->actingAs($adminA)->put(route('buys.update', $compraB), [])->assertForbidden();
     $this->actingAs($adminA)->get(route('buys.index'))
-        ->assertInertia(fn (Assert $page) => $page->has('buys', 0));
+        ->assertInertia(fn (Assert $page) => $page->has('buys.data', 0));
 
     $this->actingAs($adminA)->post(route('buys.store'), [
         'id_provider' => $provider->id,

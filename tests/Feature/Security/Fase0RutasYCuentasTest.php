@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\SaleController;
 use App\Models\Buy;
 use App\Models\Customer;
 use App\Models\Provider;
@@ -39,7 +40,8 @@ test('S-M6: el historial de ventas tiene su propia ruta', function () {
 
 test('S-M10: el historial no acepta páginas gigantes', function () {
     $this->actingAs($this->root)->get(route('sales.history', ['per_page' => 1000000]))
-        ->assertInertia(fn (Assert $page) => $page->where('sales.per_page', 100));
+        // Fase 2.4: el tamaño de página es fijo y ya no se toma del request.
+        ->assertInertia(fn (Assert $page) => $page->where('sales.per_page', SaleController::HISTORY_PER_PAGE));
 });
 
 // ── Búsqueda de clientes en caja (S-M8) ──────────────────────────────────────

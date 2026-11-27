@@ -89,10 +89,8 @@ final class PlaceOnlineOrder
     {
         // Unidades apartadas por esta IP en pedidos pendientes (M1).
         $ipPending = (int) SaleDetail::query()
-            ->join('sales', 'sales.id', '=', 'sale_details.id_sales')
-            ->where('sales.status', 'pending_activation')
-            ->where('sales.client_ip', $clientIp)
-            ->sum('sale_details.quantity');
+            ->whereIn('id_sales', Sale::query()->where('status', 'pending_activation')->where('client_ip', $clientIp)->select('id'))
+            ->sum('quantity');
 
         if ($ipPending + $quantities->sum() > config('storefront.max_pending_units_per_ip')) {
             throw new ConflictHttpException('Tienes muchos pedidos pendientes de confirmar. Espera a que la tienda los revise o acércate al local.');
@@ -108,9 +106,10 @@ final class PlaceOnlineOrder
 
         // Unidades ya apartadas por otros pedidos online pendientes (las filas de producto están bloqueadas:
         // dos pedidos simultáneos ven el mismo valor en orden).
+        // Parte de los pedidos pendientes (índice parcial sales_pending_idx), no del historial completo
+        // de cada producto: un producto popular tiene cientos de miles de líneas vendidas.
         $pendingReserved = SaleDetail::query()
-            ->join('sales', 'sales.id', '=', 'sale_details.id_sales')
-            ->where('sales.status', 'pending_activation')
+            ->whereIn('sale_details.id_sales', Sale::query()->where('status', 'pending_activation')->select('id'))
             ->whereIn('sale_details.id_products', $quantities->keys())
             ->groupBy('sale_details.id_products')
             ->selectRaw('sale_details.id_products, SUM(sale_details.quantity) AS reserved')
