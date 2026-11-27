@@ -100,7 +100,16 @@ Revisión independiente del agente `secops` sobre el código final: **ningún cr
 | B4 | Capturas de pago de 5 MB que nunca se borraban | 2 MB; purga a los 30 días de expirado el pedido |
 | B5 | Pedidos pagados por Yape/Plin expiraban a las 2 h | Con captura subida, 24 h |
 
-**Estado: Fase 0 cerrada.** `./mini check` en verde (174 tests).
+**Verificación del cierre (mismo agente, commit 04d1bbb):** *"Fase 0 cerrada: sin críticos ni altos"*. Residuales corregidos después:
+
+| # | Hallazgo | Corrección |
+|---|----------|------------|
+| M1 (medio) | Con una captura falsa, la reserva de 24 h permitía bloquear las ventas online un día (no la caja) | 24 h solo con captura **y** número de operación; tope de unidades pendientes por IP (`STOREFRONT_MAX_PENDING_UNITS_PER_IP`, 60) |
+| B3 residual | `max_quantity` revelaba el stock cuando era menor que el tope | Tope fijo por pedido, sin relación con el stock |
+| B7 | La purga de capturas se saltaba filas y no limpiaba el disco público | `lazyById()` y borrado en ambos discos |
+| B6 | Con stock 1, la última unidad se puede reservar online | **Aceptado como decisión de negocio**: vender online la última unidad; acotado por CAPTCHA, límite por IP y expiración |
+
+**Estado: Fase 0 cerrada.** `./mini check` en verde (176 tests).
 
 ## Plan de corrección
 

@@ -10,14 +10,18 @@ return [
     // vuelve al catálogo (comando storefront:expire-pending, cada 5 minutos). Evita que alguien agote
     // el catálogo con pedidos que nunca paga (S-H12).
     'pending_order_ttl_minutes' => (int) env('STOREFRONT_PENDING_TTL_MINUTES', 120),
-    // Si el cliente ya subió la captura de su pago, la tienda tiene más tiempo para revisarlo: un pedido
-    // pagado no debe expirar porque nadie lo vio a tiempo.
+    // Si el cliente informó su pago (captura Y número de operación), la tienda tiene más tiempo para
+    // revisarlo: un pedido pagado no debe expirar porque nadie lo vio a tiempo.
     'pending_with_payment_ttl_minutes' => (int) env('STOREFRONT_PENDING_WITH_PAYMENT_TTL_MINUTES', 1440),
 
     // Parte máxima del inventario de cada producto que pueden apartar los pedidos online pendientes.
     // La caja y la web venden del mismo stock: con 0.5, la tienda física siempre conserva al menos la
     // mitad aunque alguien haga pedidos grandes que nunca paga (A1, auditoría de cierre).
     'max_pending_share' => (float) env('STOREFRONT_MAX_PENDING_SHARE', 0.5),
+
+    // Unidades que una misma IP puede tener apartadas en pedidos pendientes, sumando todos los
+    // productos: frena a quien bloquea la web con muchos pedidos sin pagar (M1).
+    'max_pending_units_per_ip' => (int) env('STOREFRONT_MAX_PENDING_UNITS_PER_IP', 60),
 
     // Capturas de pago de pedidos expirados: se conservan como evidencia para reembolsos y se borran
     // pasado este plazo.

@@ -39,6 +39,7 @@ class Sale extends Model
         'contact_document',
         'contact_phone',
         'contact_email',
+        'client_ip',
     ];
 
     protected function casts(): array

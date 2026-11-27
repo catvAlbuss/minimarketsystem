@@ -242,7 +242,7 @@ class StorefrontController extends Controller
         $paymentCapturePath = $request->file('payment_capture')?->store('payments', $captureDisk);
 
         try {
-            $sale = DB::transaction(fn () => $this->placeOrder($validated, $quantities, $paymentCapturePath));
+            $sale = DB::transaction(fn () => $this->placeOrder($validated, $quantities, $paymentCapturePath, $request->ip()));
         } catch (Throwable $exception) {
             if ($paymentCapturePath !== null) {
                 Storage::disk($captureDisk)->delete($paymentCapturePath);
@@ -278,8 +278,19 @@ class StorefrontController extends Controller
      *
      * @param  Collection<int|string, int>  $quantities  product_id => cantidad total
      */
-    private function placeOrder(array $validated, Collection $quantities, ?string $paymentCapturePath): Sale
+    private function placeOrder(array $validated, Collection $quantities, ?string $paymentCapturePath, ?string $clientIp): Sale
     {
+        // Unidades apartadas por esta IP en pedidos pendientes (M1).
+        $ipPending = (int) SaleDetail::query()
+            ->join('sales', 'sales.id', '=', 'sale_details.id_sales')
+            ->where('sales.status', 'pending_activation')
+            ->where('sales.client_ip', $clientIp)
+            ->sum('sale_details.quantity');
+
+        if ($ipPending + $quantities->sum() > config('storefront.max_pending_units_per_ip')) {
+            throw new ConflictHttpException('Tienes muchos pedidos pendientes de confirmar. Espera a que la tienda los revise o acércate al local.');
+        }
+
         $products = Products::query()
             ->with('category')
             ->whereIn('id', $quantities->keys())
@@ -380,6 +391,7 @@ class StorefrontController extends Controller
             'contact_phone' => $contact['phone'] ?? null,
             'contact_email' => $contact['email'] ?? null,
             'customer_address' => $contact['address'] ?? null,
+            'client_ip' => $clientIp,
             'customer_lat' => $deliveryType === 'delivery' ? ($validated['customer_lat'] ?? null) : null,
             'customer_lng' => $deliveryType === 'delivery' ? ($validated['customer_lng'] ?? null) : null,
         ]);
@@ -484,7 +496,8 @@ class StorefrontController extends Controller
                 (int) $product->stock <= 5 => 'low',
                 default => 'in_stock',
             },
-            'max_quantity' => min((int) $product->stock, (int) config('storefront.max_quantity_per_product')),
+            // Tope fijo por pedido, sin relación con el stock (no revela cuántas unidades quedan).
+            'max_quantity' => (int) $product->stock > 0 ? (int) config('storefront.max_quantity_per_product') : 0,
             'image' => $product->image,
             'category' => [
                 'id' => $product->category?->id,

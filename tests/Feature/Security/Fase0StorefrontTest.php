@@ -6,6 +6,7 @@ use App\Models\Sale;
 use App\Notifications\StorefrontSalePending;
 use Database\Seeders\SystemSeeder;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -295,7 +296,7 @@ test('B3: la API pública no expone el stock exacto', function () {
     $this->getJson('/api/storefront/products?branch_id='.$this->branch->id)
         ->assertOk()
         ->assertJsonPath('data.0.availability', 'low')
-        ->assertJsonPath('data.0.max_quantity', 3)
+        ->assertJsonPath('data.0.max_quantity', config('storefront.max_quantity_per_product')) // no revela el stock
         ->assertJsonMissingPath('data.0.stock');
 });
 
@@ -306,6 +307,7 @@ test('B5: un pedido con el pago ya subido tiene más tiempo antes de expirar; la
     $this->post('/api/storefront/checkout', [
         'items' => json_encode([['product_id' => $this->product->id, 'quantity' => 1]]),
         'payment_method' => 'yape',
+        'operation_number' => '987654',
         'payment_capture' => UploadedFile::fake()->image('pago.jpg'),
     ], ['Accept' => 'application/json'])->assertCreated();
     $pagado = Sale::latest('id')->first();
@@ -323,6 +325,37 @@ test('B5: un pedido con el pago ya subido tiene más tiempo antes de expirar; la
     $this->artisan('storefront:expire-pending');
     expect($pagado->fresh()->payment_capture)->toBeNull()
         ->and(Storage::disk('local')->allFiles())->toBeEmpty();
+});
+
+test('M1: una captura sin número de operación no alarga la reserva', function () {
+    Storage::fake('local');
+    config(['storefront.pending_order_ttl_minutes' => 60]);
+
+    $this->post('/api/storefront/checkout', [
+        'items' => json_encode([['product_id' => $this->product->id, 'quantity' => 1]]),
+        'payment_method' => 'yape',
+        'payment_capture' => UploadedFile::fake()->image('cualquiera.jpg'),
+    ], ['Accept' => 'application/json'])->assertCreated();
+
+    $this->travel(2)->hours();
+    $this->artisan('storefront:expire-pending');
+
+    expect(Sale::latest('id')->first()->status)->toBe('expired');
+});
+
+test('M1: una misma IP no puede acaparar la web con pedidos pendientes', function () {
+    config(['storefront.max_pending_units_per_ip' => 30, 'storefront.max_pending_share' => 1.0]);
+    $this->withoutMiddleware(ThrottleRequests::class);
+    $pedido = fn (int $cantidad) => ['items' => [['product_id' => $this->product->id, 'quantity' => $cantidad]]];
+    $this->product->update(['stock' => 100]);
+
+    $this->postJson('/api/storefront/checkout', $pedido(20))->assertCreated();
+    $this->postJson('/api/storefront/checkout', $pedido(10))->assertCreated();
+    $this->postJson('/api/storefront/checkout', $pedido(1))->assertConflict();
+
+    // Otra persona (otra IP) sí puede comprar.
+    $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.99'])
+        ->postJson('/api/storefront/checkout', $pedido(1))->assertCreated();
 });
 
 test('el catálogo público expone la ubicación de la sucursal y la tarifa vigente', function () {
