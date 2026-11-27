@@ -2,17 +2,20 @@
 import { Link, usePage } from '@inertiajs/vue3';
 
 import {
-    Store,
-    TrendingUp,
-    Package,
-    Users,
-    UserCog,
-    Truck,
-    Tag,
-    ShoppingCart,
-    ListOrdered,
+    BadgePercent,
+    ChartColumn,
     FileText,
     Home,
+    ListOrdered,
+    Package,
+    Receipt,
+    ShoppingCart,
+    Store,
+    Tag,
+    TrendingUp,
+    Truck,
+    UserCog,
+    Users,
 } from 'lucide-vue-next';
 import { computed } from 'vue';
 
@@ -38,6 +41,7 @@ import customers from '@/routes/customers';
 import products from '@/routes/products';
 import promotions from '@/routes/promotions';
 import providers from '@/routes/providers';
+import reports from '@/routes/reports';
 import sales from '@/routes/sales';
 import users from '@/routes/users';
 import { type NavItem } from '@/types';
@@ -45,180 +49,18 @@ import NavUser from './NavUser.vue';
 
 const page = usePage();
 const currentPath = computed(() => page.url);
-const user = computed(() => page.props.auth.user);
-const userRole = computed(() => user.value?.role ?? '');
 
-// Role check helpers
-const isCliente = computed(() => userRole.value === 'cliente');
-const isAsistente = computed(() => userRole.value === 'asistente');
-const isCashier = computed(
-    () => userRole.value === 'cashier' || userRole.value === 'cajero',
-);
-const isLogistic = computed(() => userRole.value === 'logistic');
-const isAdmin = computed(() => userRole.value === 'administrator');
-const isLogisticGeneral = computed(() => userRole.value === 'logistic_general');
-const isAdminGeneral = computed(
-    () => userRole.value === 'administrator_general',
-);
-const isManagement = computed(() => userRole.value === 'managment');
-const isRoot = computed(() => userRole.value === 'root');
-const isGlobal = computed(
-    () => isRoot.value || isManagement.value || isAdminGeneral.value,
+/**
+ * Permisos de Spatie del usuario (compartidos por HandleInertiaRequests).
+ * El menú muestra solo lo que el servidor permite: antes se armaba por rol y divergía
+ * de los permisos reales (enlaces que daban 403, reportes sin enlace).
+ */
+const permissions = computed<string[]>(
+    () => (page.props.auth.user?.permissions as string[] | undefined) ?? [],
 );
 
-// Filtered nav groups based on role
-const filteredNavGroups = computed(() => {
-    // ==================== CLIENTE ====================
-    if (isCliente.value) {
-        return [
-            {
-                label: 'Mi Cuenta',
-                items: [
-                    {
-                        title: 'Mis Pedidos',
-                        href: '/my-orders',
-                        icon: ShoppingCart,
-                    },
-                    {
-                        title: 'Mis Facturas',
-                        href: '/my-invoices',
-                        icon: FileText,
-                    },
-                    {
-                        title: 'Mis Envíos',
-                        href: '/my-deliveries',
-                        icon: Truck,
-                    },
-                ],
-            },
-        ];
-    }
-
-    // ==================== ASISTENTE ====================
-    if (isAsistente.value) {
-        return [
-            { label: 'Principal', items: mainNavItems },
-            {
-                label: 'Inventario',
-                items: [
-                    {
-                        title: 'Productos',
-                        href: safeRouteUrl(() => products.index.url()),
-                        icon: Package,
-                    },
-                    {
-                        title: 'Promociones',
-                        href: safeRouteUrl(() => promotions.index.url()),
-                        icon: FileText,
-                    },
-                ],
-            },
-            { label: 'Ventas', items: salesGroup },
-            { label: 'Compras', items: purchasesGroup },
-            {
-                label: 'Personas',
-                items: [
-                    {
-                        title: 'Proveedores',
-                        href: safeRouteUrl(() => providers.index.url()),
-                        icon: Truck,
-                    },
-                ],
-            },
-        ];
-    }
-
-    // ==================== CAJERO ====================
-    if (isCashier.value) {
-        return [
-            { label: 'Principal', items: mainNavItems },
-            {
-                label: 'Inventario',
-                items: [
-                    {
-                        title: 'Productos',
-                        href: safeRouteUrl(() => products.index.url()),
-                        icon: Package,
-                    },
-                    {
-                        title: 'Promociones',
-                        href: safeRouteUrl(() => promotions.index.url()),
-                        icon: FileText,
-                    },
-                ],
-            },
-            { label: 'Ventas', items: salesGroup },
-            { label: 'Compras', items: purchasesGroup },
-            {
-                label: 'Personas',
-                items: [
-                    {
-                        title: 'Clientes',
-                        href: safeRouteUrl(() => customers.index.url()),
-                        icon: Users,
-                    },
-                    {
-                        title: 'Proveedores',
-                        href: safeRouteUrl(() => providers.index.url()),
-                        icon: Truck,
-                    },
-                ],
-            },
-        ];
-    }
-
-    // ==================== LOGISTICO ====================
-    if (isLogistic.value) {
-        return [
-            { label: 'Principal', items: mainNavItems },
-            {
-                label: 'Inventario',
-                items: [
-                    {
-                        title: 'Categorías',
-                        href: safeRouteUrl(() => categories.index.url()),
-                        icon: Tag,
-                    },
-                    {
-                        title: 'Productos',
-                        href: safeRouteUrl(() => products.index.url()),
-                        icon: Package,
-                    },
-                ],
-            },
-            {
-                label: 'Personas',
-                items: [
-                    {
-                        title: 'Proveedores',
-                        href: safeRouteUrl(() => providers.index.url()),
-                        icon: Truck,
-                    },
-                ],
-            },
-        ];
-    }
-
-    // ==================== ADMINISTRADOR / LOGISTICO GENERAL / GLOBAL ROLES ====================
-    if (isAdmin.value || isLogisticGeneral.value || isGlobal.value) {
-        return navGroups; // Full access
-    }
-
-    // Default: limited access
-    return [
-        { label: 'Principal', items: mainNavItems },
-        {
-            label: 'Inventario',
-            items: [
-                {
-                    title: 'Productos',
-                    href: safeRouteUrl(() => products.index.url()),
-                    icon: Package,
-                },
-            ],
-        },
-    ];
-});
+type GatedNavItem = NavItem & { permission?: string | string[] };
+type NavGroup = { label: string; items: GatedNavItem[] };
 
 const safeRouteUrl = (resolver: () => string, fallback = '#') => {
     try {
@@ -229,98 +71,183 @@ const safeRouteUrl = (resolver: () => string, fallback = '#') => {
     }
 };
 
-const isActive = (href: string | { url: string } | (() => string)) => {
-    let hrefStr: string;
-    if (typeof href === 'function') {
-        hrefStr = href();
-    } else if (typeof href === 'string') {
-        hrefStr = href;
-    } else {
-        hrefStr = href.url;
-    }
+const isActive = (href: NavItem['href']) => {
+    const hrefStr = typeof href === 'string' ? href : href.url;
+
     return (
-        currentPath.value === hrefStr || currentPath.value.startsWith(hrefStr)
+        currentPath.value === hrefStr ||
+        currentPath.value.startsWith(`${hrefStr}/`) ||
+        currentPath.value.startsWith(`${hrefStr}?`)
     );
 };
 
-const inventoryGroup: NavItem[] = [
+/** Un ítem sin permiso declarado es visible para todos; con varios, basta uno. */
+const canSee = (item: GatedNavItem): boolean => {
+    if (!item.permission) {
+        return true;
+    }
+
+    const required = Array.isArray(item.permission)
+        ? item.permission
+        : [item.permission];
+
+    return required.some((permission) =>
+        permissions.value.includes(permission),
+    );
+};
+
+const navGroups: NavGroup[] = [
     {
-        title: 'Categorías',
-        href: safeRouteUrl(() => categories.index.url()),
-        icon: Tag,
+        label: 'Principal',
+        items: [
+            { title: 'Inicio', href: dashboard(), icon: Home },
+            {
+                title: 'Sucursales',
+                href: safeRouteUrl(() => branches.index.url()),
+                icon: Store,
+                permission: 'view branches',
+            },
+        ],
     },
     {
-        title: 'Productos',
-        href: safeRouteUrl(() => products.index.url()),
-        icon: Package,
+        label: 'Mi cuenta',
+        items: [
+            {
+                title: 'Mis pedidos',
+                href: '/my-orders',
+                icon: ShoppingCart,
+                permission: 'view own orders',
+            },
+            {
+                title: 'Mis comprobantes',
+                href: '/my-invoices',
+                icon: FileText,
+                permission: 'view own invoices',
+            },
+            {
+                title: 'Mis envíos',
+                href: '/my-deliveries',
+                icon: Truck,
+                permission: 'view own orders',
+            },
+        ],
     },
     {
-        title: 'Promociones',
-        href: safeRouteUrl(() => promotions.index.url()),
-        icon: FileText,
+        label: 'Inventario',
+        items: [
+            {
+                title: 'Categorías',
+                href: safeRouteUrl(() => categories.index.url()),
+                icon: Tag,
+                permission: 'view categories',
+            },
+            {
+                title: 'Productos',
+                href: safeRouteUrl(() => products.index.url()),
+                icon: Package,
+                permission: 'view products',
+            },
+            {
+                title: 'Promociones',
+                href: safeRouteUrl(() => promotions.index.url()),
+                icon: BadgePercent,
+                permission: 'view promotions',
+            },
+        ],
+    },
+    {
+        label: 'Ventas',
+        items: [
+            {
+                title: 'Punto de venta',
+                href: safeRouteUrl(() => sales.index.url()),
+                icon: TrendingUp,
+                permission: 'view sales',
+            },
+            {
+                title: 'Historial de ventas',
+                href: safeRouteUrl(() => sales.show.url(1)),
+                icon: Receipt,
+                permission: 'view sales',
+            },
+        ],
+    },
+    {
+        label: 'Compras',
+        items: [
+            {
+                title: 'Compras',
+                href: safeRouteUrl(() => buys.index.url()),
+                icon: ShoppingCart,
+                permission: 'view buys',
+            },
+            {
+                title: 'Detalle de compras',
+                href: safeRouteUrl(() => buy_details.index.url()),
+                icon: ListOrdered,
+                permission: 'view buys',
+            },
+        ],
+    },
+    {
+        label: 'Personas',
+        items: [
+            {
+                title: 'Clientes',
+                href: safeRouteUrl(() => customers.index.url()),
+                icon: Users,
+                permission: 'view customers',
+            },
+            {
+                title: 'Proveedores',
+                href: safeRouteUrl(() => providers.index.url()),
+                icon: Truck,
+                permission: 'view providers',
+            },
+            {
+                title: 'Personal',
+                href: safeRouteUrl(() => users.index.url()),
+                icon: UserCog,
+                permission: 'view users',
+            },
+        ],
+    },
+    {
+        label: 'Reportes',
+        items: [
+            {
+                title: 'Ventas por día',
+                href: safeRouteUrl(() => reports.sales.url()),
+                icon: ChartColumn,
+                permission: 'view reports',
+            },
+            {
+                title: 'Productos más vendidos',
+                href: safeRouteUrl(() => reports.products.url()),
+                icon: Package,
+                permission: 'view reports',
+            },
+            {
+                title: 'Proveedores',
+                href: safeRouteUrl(() => reports.providers.url()),
+                icon: Truck,
+                permission: 'view reports',
+            },
+            {
+                title: 'Rendimiento del personal',
+                href: safeRouteUrl(() => reports.staff.url()),
+                icon: UserCog,
+                permission: 'view staff performance',
+            },
+        ],
     },
 ];
 
-const salesGroup: NavItem[] = [
-    {
-        title: 'Ventas',
-        href: safeRouteUrl(() => sales.index.url()),
-        icon: TrendingUp,
-    },
-    {
-        title: 'Reportes',
-        href: safeRouteUrl(() => sales.show.url(1)),
-        icon: FileText,
-    },
-];
-
-const purchasesGroup: NavItem[] = [
-    {
-        title: 'Compras',
-        href: safeRouteUrl(() => buys.index.url()),
-        icon: ShoppingCart,
-    },
-    {
-        title: 'Detalle de compras',
-        href: safeRouteUrl(() => buy_details.index.url()),
-        icon: ListOrdered,
-    },
-];
-
-const peopleGroup: NavItem[] = [
-    {
-        title: 'Clientes',
-        href: safeRouteUrl(() => customers.index.url()),
-        icon: Users,
-    },
-    {
-        title: 'Proveedores',
-        href: safeRouteUrl(() => providers.index.url()),
-        icon: Truck,
-    },
-    {
-        title: 'Personal',
-        href: safeRouteUrl(() => users.index.url()),
-        icon: UserCog,
-    },
-];
-
-const mainNavItems: NavItem[] = [
-    { title: 'Inicio', href: dashboard(), icon: Home },
-    {
-        title: 'Sucursales',
-        href: safeRouteUrl(() => branches.index.url()),
-        icon: Store,
-    },
-];
-
-const navGroups = [
-    { label: 'Principal', items: mainNavItems },
-    { label: 'Inventario', items: inventoryGroup },
-    { label: 'Ventas', items: salesGroup },
-    { label: 'Compras', items: purchasesGroup },
-    { label: 'Personas', items: peopleGroup },
-];
+const filteredNavGroups = computed(() =>
+    navGroups
+        .map((group) => ({ ...group, items: group.items.filter(canSee) }))
+        .filter((group) => group.items.length > 0),
+);
 </script>
 
 <template>

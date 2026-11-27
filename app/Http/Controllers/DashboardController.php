@@ -154,7 +154,8 @@ class DashboardController extends Controller
         $isGlobal = $user->isGlobalRole();
         $branchId = $user->scopedBranchId();
 
-        $salesQ = Sale::query()->with(['customer', 'user', 'saleDetails.product']);
+        // Consulta agregada por día: sin relaciones (antes cargaba cliente, usuario y detalles para nada).
+        $salesQ = Sale::query()->whereNotIn('status', ['rejected']);
 
         if (! $isGlobal) {
             $salesQ->where('branch_id', $branchId);
@@ -193,7 +194,7 @@ class DashboardController extends Controller
                 DB::raw('SUM(quantity) as total_sold'),
                 DB::raw('SUM(sub_total) as total_revenue')
             )
-            ->with('product')
+            ->with('product:id,name,code')
             ->groupBy('id_products')
             ->orderByDesc('total_sold');
 
@@ -226,7 +227,7 @@ class DashboardController extends Controller
                 DB::raw('COUNT(*) as total_buys'),
                 DB::raw('SUM(total) as total_spent')
             )
-            ->with('provider')
+            ->with('provider:id,company_name,ruc')
             ->groupBy('id_provider')
             ->orderByDesc('total_buys');
 

@@ -78,7 +78,7 @@
 | 2. Autorización | ✅ 2026-11-27 | `sales.branch_id` y `buys.branch_id` (rellenados desde los detalles); `User::scopedBranchId()` falla cerrado (403 sin sucursal) y `canAccessBranch()` como regla única; middleware `branch.assigned` en todo el panel; `SalePolicy`, `BuyPolicy`, `ProductsPolicy`, `PromotionPolicy`; promociones agrupadas por nombre **y sucursal**; categoría de producto acotada a la sucursal; compras con sucursal y usuario del servidor; el cliente pierde `create sales` y `view products`; la columna `role` ya no concede alcance global; **escalada de privilegios corregida**: nadie asigna ni edita roles de mayor jerarquía y el rol se sincroniza con Spatie; dashboard del cliente con sus propios pedidos (S-H2); reportes y analytics por sucursal y sin emails. 22 tests nuevos (81 en total), verificados con prueba de mutación |
 | 3–6 | Pendiente | — |
 
-Pendientes detectados fuera de la auditoría: ~~2 errores de TypeScript previos~~ y ~~cierre de sesión de usuarios desactivados~~ (resueltos 2026-11-27). Nuevo: las rutas `reports/*` renderizan páginas Inertia que **no existen** (`reports/SalesReport`, `ProductsReport`, `ProvidersReport`, `StaffReport`): el servidor responde 200 pero el navegador falla. Crear las páginas o quitar las rutas.
+Pendientes detectados fuera de la auditoría: ~~2 errores de TypeScript previos~~ y ~~cierre de sesión de usuarios desactivados~~ (resueltos 2026-11-27). ~~Rutas `reports/*` sin páginas Vue~~ (resuelto 2026-11-27: 4 páginas, enlaces en el menú, tests que verifican que la página exista). El menú lateral pasó de armarse por rol a armarse por permisos de Spatie. ~~Borrado de categorías en cascada~~ (resuelto: no se borra una categoría con productos). ~~`.vite/` versionado~~ (resuelto).
 
 ## Plan de corrección
 
