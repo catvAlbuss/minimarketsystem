@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Tenancy\BelongsToTenant;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -9,6 +10,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Customer extends Model
 {
+    // Pertenece a un minimarket: scope por tenant + tenant_id desde el contexto (RLS en la base).
+    use BelongsToTenant;
+
     // Soft delete: el historial de ventas y compras sigue apuntando a este registro (S-H10).
     use SoftDeletes;
 

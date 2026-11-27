@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Tenancy\BelongsToTenant;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -21,6 +22,9 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
  */
 class User extends Authenticatable implements MustVerifyEmail
 {
+    // Pertenece a un minimarket: scope por tenant + tenant_id desde el contexto (RLS en la base).
+    use BelongsToTenant;
+
     /** @use HasFactory<UserFactory> */
     // SE AGREGA HasRoles DENTRO DEL MODELO PARA ACTIVAR LA FUNCIONALIDAD
     use HasFactory, HasRoles, Notifiable, TwoFactorAuthenticatable;

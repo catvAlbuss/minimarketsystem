@@ -31,13 +31,14 @@ return [
         'role_pivot_key' => null,
         'permission_pivot_key' => null,
         'model_morph_key' => 'model_id',
-        'team_foreign_key' => 'team_id',
+        'team_foreign_key' => 'tenant_id',
     ],
 
     'register_permission_check_method' => true,
     'register_octane_reset_listener' => false,
     'events_enabled' => false,
-    'teams' => false,
+    // Modo teams: los roles son globales y sus asignaciones son por minimarket (tenant_id).
+    'teams' => true,
     'team_resolver' => DefaultTeamResolver::class,
     'use_passport_client_credentials' => false,
     'display_permission_in_exception' => false,

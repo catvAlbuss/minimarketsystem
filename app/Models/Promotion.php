@@ -2,12 +2,16 @@
 
 namespace App\Models;
 
+use App\Tenancy\BelongsToTenant;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Promotion extends Model
 {
+    // Pertenece a un minimarket: scope por tenant + tenant_id desde el contexto (RLS en la base).
+    use BelongsToTenant;
+
     protected $fillable = [
         'id_products',
         'name_promotion',

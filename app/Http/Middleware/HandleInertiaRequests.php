@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -40,6 +41,8 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'name' => config('app.name'),
+            // Minimarket de este dominio (la marca completa llega con la Fase 5).
+            'tenant' => ($tenant = app(TenantContext::class)->get()) ? $tenant->only(['slug', 'name']) : null,
             'auth' => [
                 // Lista blanca: este bloque viaja en CADA página (HTML incluido). Antes se enviaba
                 // $user->toArray() con DNI, dirección y datos de planilla (S-L2).

@@ -52,7 +52,7 @@ Puertos elegidos para no chocar con las otras apps ya configuradas (gestion-edu 
 | Redis | 6382 |
 | Mailpit SMTP / UI | 1028 / 8028 |
 
-URLs de desarrollo (`*.localhost` resuelve solo, sin editar `/etc/hosts`):
+URLs de desarrollo (`*.localhost` resuelve solo, sin editar `/etc/hosts`). Desde la Fase 2.1 cada minimarket demo tiene su subdominio y `localhost` apunta a `bodega-demo`:
 
 - Marketplace: `http://hyper.localhost:8020`
 - Minimarkets demo: `http://bodega-demo.hyper.localhost:8020`, `http://market-norte.hyper.localhost:8020`

@@ -3,6 +3,8 @@
 namespace App\Console\Commands;
 
 use App\Models\Sale;
+use App\Models\Tenant;
+use App\Tenancy\TenantContext;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -21,7 +23,24 @@ use Illuminate\Support\Facades\Storage;
 #[Description('Expira los pedidos online pendientes, devuelve su stock y purga capturas antiguas')]
 class ExpirePendingStorefrontOrders extends Command
 {
-    public function handle(): int
+    public function handle(TenantContext $context): int
+    {
+        // Con RLS, sin tenant fijado no se ve ningún pedido: se recorre cada minimarket en su contexto.
+        $expired = 0;
+        $purged = 0;
+
+        Tenant::query()->orderBy('id')->each(function (Tenant $tenant) use ($context, &$expired, &$purged) {
+            [$tenantExpired, $tenantPurged] = $context->run($tenant, fn () => [$this->expireOrders(), $this->purgeOldCaptures()]);
+            $expired += $tenantExpired;
+            $purged += $tenantPurged;
+        });
+
+        $this->info("Pedidos expirados: {$expired}. Capturas purgadas: {$purged}.");
+
+        return self::SUCCESS;
+    }
+
+    private function expireOrders(): int
     {
         $unpaidCutoff = now()->subMinutes(config('storefront.pending_order_ttl_minutes'));
         $paidCutoff = now()->subMinutes(config('storefront.pending_with_payment_ttl_minutes'));
@@ -44,11 +63,7 @@ class ExpirePendingStorefrontOrders extends Command
                 );
             });
 
-        $purged = $this->purgeOldCaptures();
-
-        $this->info("Pedidos expirados: {$expired}. Capturas purgadas: {$purged}.");
-
-        return self::SUCCESS;
+        return $expired;
     }
 
     private function purgeOldCaptures(): int

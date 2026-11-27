@@ -4,25 +4,34 @@ namespace Database\Seeders;
 
 use App\Models\Branch;
 use App\Models\User;
+use App\Tenancy\TenantContext;
 use Illuminate\Database\Seeder;
 
 /**
- * Datos mínimos para que el sistema funcione. Seguro en cualquier entorno, incluido producción:
- * no crea cuentas con contraseñas conocidas.
+ * Datos mínimos para que funcione el minimarket del contexto actual. Seguro en cualquier entorno,
+ * incluido producción: no crea cuentas con contraseñas conocidas.
+ *
+ * - Roles y permisos: GLOBALES (Spatie en modo teams, sin tenant): se crean fuera del tenant.
+ * - Sucursal por defecto, usuario técnico del storefront y cliente invitado: del tenant actual.
  */
 class SystemSeeder extends Seeder
 {
     public function run(): void
     {
+        $tenantId = getPermissionsTeamId();
+        setPermissionsTeamId(null);
+        $this->call([PermissionsTableSeeder::class, RolesTableSeeder::class]);
+        setPermissionsTeamId($tenantId);
+
+        app(TenantContext::class)->getOrFail();
+
         $this->call([
-            PermissionsTableSeeder::class,
-            RolesTableSeeder::class,
             SystemUserSeeder::class,
             SystemBranchSeeder::class,
             GuestCustomerSeeder::class,
         ]);
 
-        // El usuario de sistema pertenece a la sucursal por defecto (antes quedaba sin sucursal por el orden).
+        // El usuario de sistema pertenece a la sucursal por defecto.
         $branchId = Branch::query()->where('name', 'Sucursal General')->value('id');
         User::query()->where('email', SystemUserSeeder::EMAIL)->update(['branch_id' => $branchId]);
     }

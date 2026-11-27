@@ -4,6 +4,7 @@ use App\Http\Middleware\EnsureBranchAssigned;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\ResolveTenantFromHost;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -28,6 +29,10 @@ return Application::configure(basePath: dirname(__DIR__))
             'role_or_permission' => RoleOrPermissionMiddleware::class,
             'branch.assigned' => EnsureBranchAssigned::class,
         ]);
+
+        // El minimarket se resuelve por el host antes que la sesión y la autenticación (RLS activo).
+        $middleware->web(prepend: [ResolveTenantFromHost::class]);
+        $middleware->api(prepend: [ResolveTenantFromHost::class]);
 
         $middleware->web(append: [
             EnsureUserIsActive::class,

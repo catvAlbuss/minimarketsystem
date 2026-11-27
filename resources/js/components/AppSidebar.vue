@@ -49,6 +49,11 @@ import NavUser from './NavUser.vue';
 
 const page = usePage();
 const currentPath = computed(() => page.url);
+const tenantName = computed(
+    () =>
+        (page.props.tenant as { name: string } | null)?.name ??
+        'Hyper MiniMarket',
+);
 
 /**
  * Permisos de Spatie del usuario (compartidos por HandleInertiaRequests).
@@ -292,7 +297,7 @@ const filteredNavGroups = computed(() =>
                                 <span
                                     class="text-base font-extrabold tracking-tight text-blue-700 dark:text-sky-300"
                                 >
-                                    NetMarket
+                                    {{ tenantName }}
                                 </span>
                                 <span
                                     class="text-[10px] font-semibold tracking-widest text-sky-500 uppercase dark:text-sky-500"

@@ -2,12 +2,19 @@
 
 namespace App\Providers;
 
+use App\Models\Tenant;
 use App\Rules\Turnstile;
+use App\Tenancy\RowLevelSecurity;
+use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Queue\Events\JobFailed;
+use Illuminate\Queue\Events\JobProcessed;
+use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
@@ -19,7 +26,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Una instancia por petición/job; cada cambio se refleja en la sesión de PostgreSQL (RLS).
+        $this->app->scoped(TenantContext::class, fn (): TenantContext => new TenantContext(
+            function (?int $tenantId): void {
+                DB::select('SELECT set_config(?, ?, false)', [RowLevelSecurity::SETTING, (string) $tenantId]);
+            },
+        ));
     }
 
     /**
@@ -38,6 +50,49 @@ class AppServiceProvider extends ServiceProvider
         ]);
 
         $this->configureDefaults();
+        $this->configureTenancy();
+    }
+
+    /**
+     * Jobs con tenant: al encolar se guarda el tenant actual en el payload y el worker lo restaura antes
+     * de ejecutar el job. Los workers y Octane reutilizan la conexión: el tenant se limpia antes y después
+     * de cada job y al terminar cada petición, para que nunca pase a la siguiente unidad de trabajo.
+     */
+    protected function configureTenancy(): void
+    {
+        Queue::createPayloadUsing(fn (): array => ['tenant_id' => $this->app->make(TenantContext::class)->id()]);
+
+        Queue::before(function (JobProcessing $event): void {
+            if ($event->connectionName === 'sync') {
+                return; // corre dentro de la petición: su tenant ya está fijado
+            }
+
+            $context = $this->app->make(TenantContext::class);
+            $context->clear();
+
+            $tenantId = $event->job->payload()['tenant_id'] ?? null;
+            if ($tenantId !== null && ($tenant = Tenant::query()->find($tenantId)) !== null) {
+                $context->set($tenant);
+            }
+        });
+
+        $clear = function (JobProcessed|JobFailed $event): void {
+            if ($event->connectionName !== 'sync') {
+                $this->app->make(TenantContext::class)->clear();
+            }
+        };
+        Queue::after($clear);
+        Queue::failing($clear);
+
+        // En los tests la misma aplicación atiende varias peticiones y el test sigue usando su tenant.
+        if (! $this->app->runningUnitTests()) {
+            $this->app->terminating(function (): void {
+                $context = $this->app->make(TenantContext::class);
+                if ($context->has()) {
+                    $context->clear();
+                }
+            });
+        }
     }
 
     /**

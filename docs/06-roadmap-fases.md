@@ -33,9 +33,16 @@
 
 ## Fase 2 — Núcleo multi-tenant
 
-- [ ] Portar `app/Tenancy` de MultiFarma (ADR-002) y resolver el tenant por dominio.
-- [ ] RLS en todas las tablas de tenant; roles `mini_owner`, `mini_app`, `mini_platform`.
-- [ ] Spatie teams, `users.is_root`, plantilla de roles por tenant.
+**2.1 Núcleo de tenancy ✅ (2026-11-27)**
+- [x] `app/Tenancy` portado de MultiFarma (`TenantContext`, `TenantScope`, `BelongsToTenant`, `RowLevelSecurity`); tenant resuelto por dominio (`ResolveTenantFromHost`, antes que sesión y auth).
+- [x] `tenants` y `tenant_domains`; `tenant_id` en 13 tablas con `DEFAULT app_current_tenant_id()`; unicidades por tenant; RLS forzado (también para `mini_owner`, así los tests corren bajo RLS).
+- [x] Spatie teams: roles globales, asignaciones por tenant. Usuarios por tenant (mismo email en dos tiendas = dos cuentas).
+- [x] Colas con tenant (payload + restauración en el worker); comando de expiración por tenant.
+- [x] `CreateTenant` + `php artisan tenants:create`; dos tiendas demo (`bodega-demo`, `market-norte`).
+- [x] 24 tests de aislamiento (SQL crudo, web, API pública, ids adivinados, hosts, sesiones, login, colas, comandos), verificados por mutación.
+- [ ] Panel de plataforma (root global, `users.is_root`, conexión `mini_platform`) — Fase 3.
+
+**Pendiente de la Fase 2**
 - [ ] Refactor a Actions + FormRequests + Policies: ventas, productos, compras.
 - [ ] Inventario por sucursal + kardex.
 - [ ] Seeders `DemoSeeder` y `PerformanceSeeder`.

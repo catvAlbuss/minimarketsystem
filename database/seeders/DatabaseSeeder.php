@@ -2,21 +2,37 @@
 
 namespace Database\Seeders;
 
-// use Illuminate\Database\Console\Seeds\WithoutModelEvents;
+use App\Actions\Tenancy\CreateTenant;
+use App\Models\Tenant;
+use App\Tenancy\TenantContext;
 use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
     /**
-     * Seed the application's database.
+     * Producción: solo roles y permisos globales; cada minimarket se crea con `php artisan tenants:create`.
+     * Local/testing: dos minimarkets demo con marcas y catálogos distintos, para probar el aislamiento.
      */
     public function run(): void
     {
-        $this->call(SystemSeeder::class);
+        setPermissionsTeamId(null);
+        $this->call([PermissionsTableSeeder::class, RolesTableSeeder::class]);
 
-        // Cuentas demo con contraseña conocida: nunca fuera de local/testing.
-        if (app()->environment(['local', 'testing'])) {
-            $this->call(DemoSeeder::class);
+        if (! app()->environment(['local', 'testing'])) {
+            return;
+        }
+
+        $demos = [
+            // localhost apunta a la primera tienda para entrar sin subdominio en desarrollo.
+            ['bodega-demo', 'Bodega Demo', ['localhost']],
+            ['market-norte', 'Market Norte', []],
+        ];
+
+        foreach ($demos as [$slug, $name, $domains]) {
+            $tenant = Tenant::query()->where('slug', $slug)->first()
+                ?? app(CreateTenant::class)->handle($slug, $name, $domains);
+
+            app(TenantContext::class)->run($tenant, fn () => $this->call(DemoSeeder::class));
         }
     }
 }
