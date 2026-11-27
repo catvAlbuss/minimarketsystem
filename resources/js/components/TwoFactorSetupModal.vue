@@ -56,7 +56,8 @@ const modalConfig = computed<TwoFactorConfigContent>(() => {
     if (showVerificationStep.value) {
         return {
             title: 'Verificar código de autenticación',
-            description: 'Ingresa el código de 6 dígitos de tu aplicación autenticadora',
+            description:
+                'Ingresa el código de 6 dígitos de tu aplicación autenticadora',
             buttonText: 'Continuar',
         };
     }
@@ -110,7 +111,9 @@ watch(
 
 <template>
     <Dialog :open="isOpen" @update:open="isOpen = $event">
-        <DialogContent class="border-blue-100 sm:max-w-md dark:border-slate-700">
+        <DialogContent
+            class="border-blue-100 sm:max-w-md dark:border-slate-700"
+        >
             <DialogHeader class="flex items-center justify-center">
                 <div
                     class="mb-3 w-auto rounded-full border border-blue-100 bg-white p-0.5 shadow-sm dark:border-slate-700 dark:bg-slate-900"
@@ -136,7 +139,9 @@ watch(
                                 class="border-b border-border last:border-b-0"
                             />
                         </div>
-                        <ScanLine class="relative z-20 size-6 text-blue-700 dark:text-sky-300" />
+                        <ScanLine
+                            class="relative z-20 size-6 text-blue-700 dark:text-sky-300"
+                        />
                     </div>
                 </div>
                 <DialogTitle>{{ modalConfig.title }}</DialogTitle>
@@ -193,8 +198,11 @@ watch(
                         <div
                             class="relative flex w-full items-center justify-center"
                         >
-                            <div class="absolute inset-0 top-1/2 h-px w-full bg-blue-100 dark:bg-slate-700" />
-                            <span class="relative bg-white px-2 py-1 text-slate-600 dark:bg-slate-900 dark:text-slate-300"
+                            <div
+                                class="absolute inset-0 top-1/2 h-px w-full bg-blue-100 dark:bg-slate-700"
+                            />
+                            <span
+                                class="relative bg-white px-2 py-1 text-slate-600 dark:bg-slate-900 dark:text-slate-300"
                                 >o ingresa el código manualmente</span
                             >
                         </div>
@@ -265,9 +273,7 @@ watch(
                                         />
                                     </InputOTPGroup>
                                 </InputOTP>
-                                <InputError
-                                    :message="errors.code"
-                                />
+                                <InputError :message="errors.code" />
                             </div>
 
                             <div class="flex w-full items-center space-x-5">

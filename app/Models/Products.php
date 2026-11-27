@@ -7,7 +7,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Products extends Model
 {
-
     protected $fillable = [
         'id_categories',
         'code',
@@ -53,10 +52,10 @@ class Products extends Model
         }
 
         if (str_starts_with($relative, 'storage/')) {
-            return '/' . $relative;
+            return '/'.$relative;
         }
 
-        return '/storage/' . $relative;
+        return '/storage/'.$relative;
     }
 
     public function imagePathForDeletion(): ?string
@@ -68,10 +67,10 @@ class Products extends Model
 
         if (str_starts_with($raw, 'http://') || str_starts_with($raw, 'https://') || str_contains($raw, '/storage/')) {
             $path = parse_url($raw, PHP_URL_PATH) ?? '';
+
             return $path ? ltrim(str_replace('/storage/', '', $path), '/') : null;
         }
 
         return ltrim($raw, '/');
     }
-
 }

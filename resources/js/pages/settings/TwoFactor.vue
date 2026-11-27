@@ -56,7 +56,10 @@ onUnmounted(() => {
                     v-if="!twoFactorEnabled"
                     class="flex flex-col items-start justify-start space-y-4"
                 >
-                    <Badge class="bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300">Desactivada</Badge>
+                    <Badge
+                        class="bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300"
+                        >Desactivada</Badge
+                    >
 
                     <p class="text-muted-foreground">
                         Al activar la autenticación en dos pasos, se solicitará
@@ -79,7 +82,11 @@ onUnmounted(() => {
                             @success="showSetupModal = true"
                             #default="{ processing }"
                         >
-                            <Button type="submit" :disabled="processing" class="bg-blue-600 text-white hover:bg-blue-700 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400">
+                            <Button
+                                type="submit"
+                                :disabled="processing"
+                                class="bg-blue-600 text-white hover:bg-blue-700 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                            >
                                 <ShieldCheck />Activar 2FA</Button
                             ></Form
                         >
@@ -90,7 +97,10 @@ onUnmounted(() => {
                     v-else
                     class="flex flex-col items-start justify-start space-y-4"
                 >
-                    <Badge class="bg-blue-100 text-blue-700 dark:bg-sky-900/40 dark:text-sky-300">Activada</Badge>
+                    <Badge
+                        class="bg-blue-100 text-blue-700 dark:bg-sky-900/40 dark:text-sky-300"
+                        >Activada</Badge
+                    >
 
                     <p class="text-muted-foreground">
                         Con la autenticación en dos pasos activa, se solicitará

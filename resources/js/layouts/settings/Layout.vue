@@ -34,7 +34,9 @@ const { isCurrentUrl } = useCurrentUrl();
 </script>
 
 <template>
-    <div class="rounded-2xl border border-blue-100 bg-white/90 px-4 py-6 shadow-sm dark:border-slate-800 dark:bg-slate-950/80">
+    <div
+        class="rounded-2xl border border-blue-100 bg-white/90 px-4 py-6 shadow-sm dark:border-slate-800 dark:bg-slate-950/80"
+    >
         <Heading
             title="Configuración"
             description="Administra tu perfil y la configuración de tu cuenta"

@@ -39,7 +39,9 @@ onMounted(async () => {
 </script>
 
 <template>
-    <Card class="w-full border-blue-100 bg-white dark:border-slate-700 dark:bg-slate-900">
+    <Card
+        class="w-full border-blue-100 bg-white dark:border-slate-700 dark:bg-slate-900"
+    >
         <CardHeader>
             <CardTitle class="flex gap-3">
                 <LockKeyhole class="size-4" />Códigos de recuperación 2FA
@@ -53,13 +55,16 @@ onMounted(async () => {
             <div
                 class="flex flex-col gap-3 select-none sm:flex-row sm:items-center sm:justify-between"
             >
-                <Button @click="toggleRecoveryCodesVisibility" class="w-fit bg-blue-600 text-white hover:bg-blue-700 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400">
+                <Button
+                    @click="toggleRecoveryCodesVisibility"
+                    class="w-fit bg-blue-600 text-white hover:bg-blue-700 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                >
                     <component
                         :is="isRecoveryCodesVisible ? EyeOff : Eye"
                         class="size-4"
                     />
-                    {{ isRecoveryCodesVisible ? 'Ocultar' : 'Ver' }} códigos
-                    de recuperación
+                    {{ isRecoveryCodesVisible ? 'Ocultar' : 'Ver' }} códigos de
+                    recuperación
                 </Button>
 
                 <Form

@@ -87,7 +87,8 @@ const user = page.props.auth.user;
                                 as="button"
                                 class="text-blue-700 underline decoration-blue-300 underline-offset-4 transition-colors duration-300 ease-out hover:text-blue-800 hover:decoration-current! dark:text-sky-300 dark:decoration-sky-600"
                             >
-                                Haz clic aquí para reenviar el correo de verificación.
+                                Haz clic aquí para reenviar el correo de
+                                verificación.
                             </Link>
                         </p>
 
@@ -95,7 +96,8 @@ const user = page.props.auth.user;
                             v-if="status === 'verification-link-sent'"
                             class="mt-2 text-sm font-medium text-emerald-600 dark:text-emerald-400"
                         >
-                            Se envió un nuevo enlace de verificación a tu correo.
+                            Se envió un nuevo enlace de verificación a tu
+                            correo.
                         </div>
                     </div>
 

@@ -2,8 +2,8 @@
 
 namespace Database\Seeders;
 
-use App\Models\Category;
 use App\Models\Branch;
+use App\Models\Category;
 use App\Models\Products;
 use Illuminate\Database\Seeder;
 
@@ -12,9 +12,10 @@ class ProductsTableSeeder extends Seeder
     public function run(): void
     {
         $firstBranch = Branch::first();
-        
-        if (!$firstBranch) {
+
+        if (! $firstBranch) {
             $this->command->error('No hay sucursales disponibles. Ejecuta primero el seeder de branches.');
+
             return;
         }
 
@@ -29,8 +30,9 @@ class ProductsTableSeeder extends Seeder
 
         // Verificar que existan todas las categorías
         foreach ($categories as $key => $category) {
-            if (!$category) {
+            if (! $category) {
                 $this->command->error("La categoría '{$key}' no existe. Ejecuta primero CategoriesTableSeeder.");
+
                 return;
             }
         }
@@ -57,7 +59,7 @@ class ProductsTableSeeder extends Seeder
             ['code' => 'BEB018', 'name' => 'Aguajina 500ml', 'description' => 'Refresco de aguaje amazónico 500ml', 'unit_price' => 9.00, 'higher_price' => 10.50, 'stock' => 20, 'expiration_days' => 60, 'promotion_discount' => 0, 'category' => 'bebidas'],
             ['code' => 'BEB019', 'name' => 'Refresco Guaraná 1L', 'description' => 'Refresco de guaraná brasileño 1 litro', 'unit_price' => 6.50, 'higher_price' => 7.50, 'stock' => 33, 'expiration_days' => 365, 'promotion_discount' => 0, 'category' => 'bebidas'],
             ['code' => 'BEB020', 'name' => 'Vino Borgoña Tinto 750ml', 'description' => 'Vino tinto Borgoña peruano 750ml', 'unit_price' => 22.00, 'higher_price' => 25.00, 'stock' => 28, 'expiration_days' => 730, 'promotion_discount' => 0, 'category' => 'bebidas'],
-            
+
             // ============ PRODUCTOS ANDINOS ============
             ['code' => 'AND001', 'name' => 'Quinua Blanca 500g', 'description' => 'Quinua blanca premium peruana 500g', 'unit_price' => 12.50, 'higher_price' => 14.50, 'stock' => 80, 'expiration_days' => 730, 'promotion_discount' => 10, 'category' => 'andinos'],
             ['code' => 'AND002', 'name' => 'Quinua Roja 500g', 'description' => 'Quinua roja orgánica peruana 500g', 'unit_price' => 14.00, 'higher_price' => 16.00, 'stock' => 60, 'expiration_days' => 730, 'promotion_discount' => 5, 'category' => 'andinos'],
@@ -79,7 +81,7 @@ class ProductsTableSeeder extends Seeder
             ['code' => 'AND018', 'name' => 'Sacha Inchi en Polvo 200g', 'description' => 'Harina de sacha inchi 200g', 'unit_price' => 35.00, 'higher_price' => 40.00, 'stock' => 22, 'expiration_days' => 365, 'promotion_discount' => 0, 'category' => 'andinos'],
             ['code' => 'AND019', 'name' => 'Camu Camu en Polvo 100g', 'description' => 'Camu camu orgánico en polvo 100g', 'unit_price' => 28.00, 'higher_price' => 32.00, 'stock' => 30, 'expiration_days' => 365, 'promotion_discount' => 0, 'category' => 'andinos'],
             ['code' => 'AND020', 'name' => 'Uña de Gato 100g', 'description' => 'Uña de gato peruana 100g', 'unit_price' => 32.00, 'higher_price' => 38.00, 'stock' => 25, 'expiration_days' => 730, 'promotion_discount' => 0, 'category' => 'andinos'],
-            
+
             // ============ SNACKS Y GOLOSINAS ============
             ['code' => 'SNA001', 'name' => 'Habas Fritas San Jorge 200g', 'description' => 'Habas fritas con sal San Jorge 200g', 'unit_price' => 6.50, 'higher_price' => 7.50, 'stock' => 60, 'expiration_days' => 120, 'promotion_discount' => 0, 'category' => 'snacks'],
             ['code' => 'SNA002', 'name' => 'Habas Saladas Piscis 180g', 'description' => 'Habas fritas saladas Piscis 180g', 'unit_price' => 5.80, 'higher_price' => 6.80, 'stock' => 55, 'expiration_days' => 120, 'promotion_discount' => 0, 'category' => 'snacks'],
@@ -101,7 +103,7 @@ class ProductsTableSeeder extends Seeder
             ['code' => 'SNA018', 'name' => 'King Kong de Manjar 500g', 'description' => 'King Kong lambayecano de manjar 500g', 'unit_price' => 35.00, 'higher_price' => 40.00, 'stock' => 25, 'expiration_days' => 90, 'promotion_discount' => 0, 'category' => 'snacks'],
             ['code' => 'SNA019', 'name' => 'Sublime Chocolate 40g', 'description' => 'Chocolate Sublime con maní 40g', 'unit_price' => 3.50, 'higher_price' => 4.20, 'stock' => 100, 'expiration_days' => 180, 'promotion_discount' => 0, 'category' => 'snacks'],
             ['code' => 'SNA020', 'name' => 'Princesa Chocolate 30g', 'description' => 'Chocolate Princesa con maní 30g', 'unit_price' => 2.80, 'higher_price' => 3.50, 'stock' => 120, 'expiration_days' => 180, 'promotion_discount' => 0, 'category' => 'snacks'],
-            
+
             // ============ CONSERVAS Y ENLATADOS ============
             ['code' => 'CON001', 'name' => 'Ají Amarillo Molido 200g', 'description' => 'Ají amarillo molido en frasco 200g', 'unit_price' => 8.50, 'higher_price' => 10.00, 'stock' => 50, 'expiration_days' => 365, 'promotion_discount' => 0, 'category' => 'conservas'],
             ['code' => 'CON002', 'name' => 'Ají Rocoto Molido 200g', 'description' => 'Ají rocoto molido en frasco 200g', 'unit_price' => 9.50, 'higher_price' => 11.00, 'stock' => 45, 'expiration_days' => 365, 'promotion_discount' => 0, 'category' => 'conservas'],
@@ -123,7 +125,7 @@ class ProductsTableSeeder extends Seeder
             ['code' => 'CON018', 'name' => 'Pepinillos en Vinagre 350g', 'description' => 'Pepinillos en vinagre Fanny 350g', 'unit_price' => 8.90, 'higher_price' => 10.00, 'stock' => 40, 'expiration_days' => 730, 'promotion_discount' => 0, 'category' => 'conservas'],
             ['code' => 'CON019', 'name' => 'Alcachofas Marinadas 280g', 'description' => 'Alcachofas marinadas en aceite 280g', 'unit_price' => 18.00, 'higher_price' => 20.50, 'stock' => 25, 'expiration_days' => 730, 'promotion_discount' => 0, 'category' => 'conservas'],
             ['code' => 'CON020', 'name' => 'Ajíes en Vinagre 200g', 'description' => 'Ajíes en vinagre mezclados 200g', 'unit_price' => 10.00, 'higher_price' => 11.50, 'stock' => 35, 'expiration_days' => 730, 'promotion_discount' => 0, 'category' => 'conservas'],
-            
+
             // ============ LÁCTEOS Y DERIVADOS ============
             ['code' => 'LAC001', 'name' => 'Leche Gloria Evaporada 400g', 'description' => 'Leche evaporada Gloria lata 400g', 'unit_price' => 4.20, 'higher_price' => 5.00, 'stock' => 120, 'expiration_days' => 365, 'promotion_discount' => 10, 'category' => 'lacteos'],
             ['code' => 'LAC002', 'name' => 'Leche Gloria Light 400g', 'description' => 'Leche evaporada light Gloria 400g', 'unit_price' => 4.50, 'higher_price' => 5.30, 'stock' => 100, 'expiration_days' => 365, 'promotion_discount' => 0, 'category' => 'lacteos'],

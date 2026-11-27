@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { useDark } from '@vueuse/core';
 import AppLayout from '@/layouts/app/AppSidebarLayout.vue';
 import type { BreadcrumbItem } from '@/types';
-import { useDark } from '@vueuse/core';
 
 type Props = {
     breadcrumbs?: BreadcrumbItem[];
@@ -12,11 +12,13 @@ withDefaults(defineProps<Props>(), {
 });
 
 // Esto activa la clase .dark en el <html> de forma global
-useDark(); 
+useDark();
 </script>
 
 <template>
-    <div class="min-h-screen bg-background text-foreground transition-colors duration-300">
+    <div
+        class="min-h-screen bg-background text-foreground transition-colors duration-300"
+    >
         <AppLayout :breadcrumbs="breadcrumbs">
             <div class="flex-1 bg-background">
                 <slot />

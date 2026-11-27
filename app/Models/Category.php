@@ -10,11 +10,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Category extends Model
 {
     use HasFactory;
+
     protected $fillable = [
-         "id_branches",
-         "name",
-         "description",
-    ] ;
+        'id_branches',
+        'name',
+        'description',
+    ];
 
     public function branch(): BelongsTo
     {

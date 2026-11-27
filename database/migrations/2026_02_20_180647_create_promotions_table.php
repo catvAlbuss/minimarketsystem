@@ -16,7 +16,7 @@ return new class extends Migration
             $table->foreignId('id_products')->references('id')->on('products')->onDelete('cascade');
             $table->string('name_promotion');
             $table->decimal('price');
-            $table->enum('state',['active','inactive']);
+            $table->enum('state', ['active', 'inactive']);
             $table->timestamps();
         });
     }

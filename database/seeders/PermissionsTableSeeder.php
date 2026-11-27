@@ -13,7 +13,7 @@ class PermissionsTableSeeder extends Seeder
         'view buys', 'create buys', 'edit buys', 'delete buys',
         'manage users', 'manage roles', 'manage permissions',
         'manage branches', 'manage categories', 'manage providers', 'manage promotions',
-        'manage inventory', 'view reports'
+        'manage inventory', 'view reports',
     ];
 
     /**

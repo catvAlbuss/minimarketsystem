@@ -5,7 +5,6 @@ namespace App\Notifications;
 use App\Models\Sale;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 class StorefrontSalePending extends Notification implements ShouldQueue
@@ -41,7 +40,7 @@ class StorefrontSalePending extends Notification implements ShouldQueue
             'voucher_number' => $this->sale->voucher_number,
             'total' => $this->sale->total,
             'payment_method' => $this->sale->payment_method,
-            'message' => 'Nueva venta generada por activar: ' . $this->sale->voucher_number,
+            'message' => 'Nueva venta generada por activar: '.$this->sale->voucher_number,
         ];
     }
 }

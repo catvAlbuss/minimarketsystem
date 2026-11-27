@@ -7,7 +7,23 @@ export default defineConfigWithVueTs(
     vue.configs['flat/essential'],
     vueTsConfigs.recommended,
     {
-        ignores: ['vendor', 'node_modules', 'public', 'bootstrap/ssr', 'tailwind.config.js', 'vite.config.ts', 'resources/js/components/ui/*'],
+        ignores: [
+            'vendor',
+            'node_modules',
+            'public',
+            'storage',
+            'bootstrap/ssr',
+            'tailwind.config.js',
+            'vite.config.ts',
+            '.vite',
+            '.agents',
+            '.claude',
+            'resources/js/components/ui/*',
+            // Generado por Wayfinder: no se edita a mano.
+            'resources/js/actions/**',
+            'resources/js/routes/**',
+            'resources/js/wayfinder/**',
+        ],
     },
     {
         plugins: {

@@ -42,9 +42,10 @@ class CategoriesTableSeeder extends Seeder
     public function run(): void
     {
         $firstBranch = Branch::first();
-        
-        if (!$firstBranch) {
+
+        if (! $firstBranch) {
             $this->command->error('No hay sucursales disponibles. Ejecuta primero el seeder de branches.');
+
             return;
         }
 

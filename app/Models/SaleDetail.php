@@ -18,6 +18,7 @@ class SaleDetail extends Model
     {
         return $this->belongsTo(Sale::class, 'id_sales');
     }
+
     public function product()
     {
         return $this->belongsTo(Products::class, 'id_products');

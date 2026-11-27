@@ -3,13 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Customer;
-use App\Http\Controllers\Controller;
-use GuzzleHttp\Promise\Create;
 use Illuminate\Container\Attributes\Log;
-
 use Illuminate\Http\Request;
-use Inertia\Inertia;
 use Illuminate\Support\Facades\Http;
+use Inertia\Inertia;
 
 class CustomerController extends Controller
 {
@@ -20,12 +17,14 @@ class CustomerController extends Controller
     {
 
         $customer = Customer::all();
+
         return Inertia::render('customers/index', [
             'customers' => $customer,
         ]);
         $customer = Customer::all();
-        //inertia
-        //json
+
+        // inertia
+        // json
         // return response()->json($categories);
         return Inertia::render('customers/index', [
             'customers' => $customer,
@@ -39,7 +38,7 @@ class CustomerController extends Controller
     {
         $document = $request->query('document');
 
-        if (!$document) {
+        if (! $document) {
             return response()->json(['success' => false, 'message' => 'Documento requerido']);
         }
 
@@ -53,7 +52,7 @@ class CustomerController extends Controller
         // 2. Si no existe en DB, llamamos a API Perú
         $token = config('services.apis_peru.token');
 
-        if (!$token) {
+        if (! $token) {
             return response()->json(['success' => false, 'message' => 'Token de API Perú no configurado. Permitiendo registro manual.']);
         }
 
@@ -68,7 +67,7 @@ class CustomerController extends Controller
 
                 // Extraer nombre según si es DNI o RUC
                 $name = $isRuc ? $data['razonSocial'] : $data['nombres'];
-                $lastName = $isRuc ? '-' : ($data['apellidoPaterno'] . ' ' . $data['apellidoMaterno']);
+                $lastName = $isRuc ? '-' : ($data['apellidoPaterno'].' '.$data['apellidoMaterno']);
                 $address = $isRuc ? ($data['direccion'] ?? 'S/N') : 'S/N';
 
                 // 3. Crear el cliente automáticamente en la BD
@@ -77,7 +76,7 @@ class CustomerController extends Controller
                     'name' => $name,
                     'last_name' => $lastName,
                     'birthday' => now(), // Default
-                    'email' => $document . '@cliente.com', // Default
+                    'email' => $document.'@cliente.com', // Default
                     'phone' => '000000000', // Default
                     'address' => $address,
                     'score' => 0,
@@ -159,7 +158,7 @@ class CustomerController extends Controller
     /**
      * Update the specified resource in storage.
      */
-    public function update(Request $request, String $customerid)
+    public function update(Request $request, string $customerid)
     {
 
         $customer = Customer::query()->findOrFail($customerid);
@@ -189,22 +188,23 @@ class CustomerController extends Controller
         ];
 
         $customer->update($payload);
+
         return to_route('customers.index');
 
         // public function update(Request $request, Customer $customer)
         // {
-        // 
+        //
     }
 
     /**
      * Remove the specified resource from storage.
      */
-
-    public function destroy(Request $request, String $customerid)
+    public function destroy(Request $request, string $customerid)
     {
         $customer = Customer::query()->findOrFail($customerid);
 
         $customer->delete();
+
         return to_route('customers.index');
 
         // public function destroy(Customer $customer)

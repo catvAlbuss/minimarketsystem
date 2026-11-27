@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Buy;
+use App\Models\Category;
 use App\Models\Customer;
 use App\Models\Promotion;
 use App\Models\Provider;
@@ -266,4 +267,27 @@ test('S-M9: los rankings de analytics del admin de A no incluyen ventas de B', f
     $ids = collect($this->actingAs($adminA)->getJson(route('analytics.top-products'))->json('data'))->pluck('id_products');
 
     expect($ids)->toHaveCount(1)->not->toContain($productoB);
+});
+
+// ── Integridad: borrar una categoría arrastraba productos y detalles de venta ──
+
+test('una categoría con productos no se elimina (perdería historial de ventas)', function () {
+    $adminA = staffUser('administrator', ['branch_id' => $this->branchA->id]);
+    $adminA->givePermissionTo('delete categories');
+    $venta = makeSale($this->branchA);
+    $categoria = $venta->saleDetails()->first()->product->category;
+
+    $this->actingAs($adminA)->delete(route('categories.destroy', $categoria))->assertSessionHasErrors('delete');
+
+    expect($categoria->fresh())->not->toBeNull()
+        ->and($venta->saleDetails()->count())->toBe(1);
+});
+
+test('una categoría vacía sí se elimina', function () {
+    $adminA = staffUser('administrator', ['branch_id' => $this->branchA->id]);
+    $categoria = Category::create(['id_branches' => $this->branchA->id, 'name' => 'Vacía', 'description' => 'x']);
+
+    $this->actingAs($adminA)->delete(route('categories.destroy', $categoria))->assertRedirect(route('categories.index'));
+
+    expect($categoria->fresh())->toBeNull();
 });

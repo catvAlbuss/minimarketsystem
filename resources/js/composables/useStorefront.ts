@@ -57,7 +57,10 @@ export type CartEntry = {
 };
 
 // ────────────────── Helper Functions ──────────────────
-const buildUrl = (path: string, params?: Record<string, string | number | boolean>): string => {
+const buildUrl = (
+    path: string,
+    params?: Record<string, string | number | boolean>,
+): string => {
     const url = new URL(path, window.location.origin);
     if (params) {
         Object.entries(params).forEach(([key, value]) => {
@@ -81,7 +84,12 @@ export function useStorefront() {
     const selectedCategoryId = ref<number | null>(null);
     const search = ref('');
     const currentPage = ref(1);
-    const productsMeta = ref<ProductsMeta>({ current_page: 1, last_page: 1, per_page: 18, total: 0 });
+    const productsMeta = ref<ProductsMeta>({
+        current_page: 1,
+        last_page: 1,
+        per_page: 18,
+        total: 0,
+    });
 
     const loadingBranches = ref(false);
     const loadingCatalog = ref(false);
@@ -114,28 +122,42 @@ export function useStorefront() {
     // Derived
     const filteredCategories = computed(() => {
         if (selectedBranchId.value === null) return categories.value;
-        return categories.value.filter((c) => c.branch?.id === selectedBranchId.value);
+        return categories.value.filter(
+            (c) => c.branch?.id === selectedBranchId.value,
+        );
     });
 
     const cartItems = computed(() => Object.values(cart.value));
     const cartTotal = computed(() => {
-        let sum = cartItems.value.reduce((s, row) => s + row.quantity * Number(row.product.final_price), 0);
-        if (deliveryType.value === 'delivery' && typeof deliveryDistance.value === 'number') {
-            sum += deliveryDistance.value * 0.50;
+        let sum = cartItems.value.reduce(
+            (s, row) => s + row.quantity * Number(row.product.final_price),
+            0,
+        );
+        if (
+            deliveryType.value === 'delivery' &&
+            typeof deliveryDistance.value === 'number'
+        ) {
+            sum += deliveryDistance.value * 0.5;
         }
         return sum;
     });
-    const cartCount = computed(() => cartItems.value.reduce((sum, row) => sum + row.quantity, 0));
+    const cartCount = computed(() =>
+        cartItems.value.reduce((sum, row) => sum + row.quantity, 0),
+    );
 
     // ── CSRF helper ──
     const getCsrfToken = (): string =>
-        (document as unknown as Document).querySelector?.('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
+        (document as unknown as Document)
+            .querySelector?.('meta[name="csrf-token"]')
+            ?.getAttribute('content') ?? '';
 
     // ── Fetchers ──
     const fetchBranches = async () => {
         loadingBranches.value = true;
         try {
-            const res = await fetch('/api/storefront/branches', { headers: { Accept: 'application/json' } });
+            const res = await fetch('/api/storefront/branches', {
+                headers: { Accept: 'application/json' },
+            });
             const payload = await res.json();
             branches.value = payload.data ?? [];
         } finally {
@@ -145,10 +167,14 @@ export function useStorefront() {
 
     const fetchCategories = async () => {
         const params: Record<string, string | number | boolean> = {};
-        if (selectedBranchId.value !== null) params.branch_id = selectedBranchId.value;
-        const res = await fetch(buildUrl('/api/storefront/categories', params), {
-            headers: { Accept: 'application/json' },
-        });
+        if (selectedBranchId.value !== null)
+            params.branch_id = selectedBranchId.value;
+        const res = await fetch(
+            buildUrl('/api/storefront/categories', params),
+            {
+                headers: { Accept: 'application/json' },
+            },
+        );
         const payload = await res.json();
         categories.value = payload.data ?? [];
     };
@@ -156,25 +182,43 @@ export function useStorefront() {
     const fetchProducts = async () => {
         loadingCatalog.value = true;
         try {
-            const params: Record<string, string | number | boolean> = { per_page: 12, page: currentPage.value };
-            if (selectedBranchId.value !== null) params.branch_id = selectedBranchId.value;
-            if (selectedCategoryId.value !== null) params.category_id = selectedCategoryId.value;
+            const params: Record<string, string | number | boolean> = {
+                per_page: 12,
+                page: currentPage.value,
+            };
+            if (selectedBranchId.value !== null)
+                params.branch_id = selectedBranchId.value;
+            if (selectedCategoryId.value !== null)
+                params.category_id = selectedCategoryId.value;
             if (search.value.trim()) params.search = search.value.trim();
-            const res = await fetch(buildUrl('/api/storefront/products', params), {
-                headers: { Accept: 'application/json' },
-            });
+            const res = await fetch(
+                buildUrl('/api/storefront/products', params),
+                {
+                    headers: { Accept: 'application/json' },
+                },
+            );
             const payload = await res.json();
             products.value = payload.data ?? [];
-            productsMeta.value = payload.meta ?? { current_page: 1, last_page: 1, per_page: 12, total: 0 };
+            productsMeta.value = payload.meta ?? {
+                current_page: 1,
+                last_page: 1,
+                per_page: 12,
+                total: 0,
+            };
         } finally {
             loadingCatalog.value = false;
         }
     };
 
     const fetchOffers = async () => {
-        const params: Record<string, string | number | boolean> = { per_page: 6, only_offers: true };
-        if (selectedBranchId.value !== null) params.branch_id = selectedBranchId.value;
-        if (selectedCategoryId.value !== null) params.category_id = selectedCategoryId.value;
+        const params: Record<string, string | number | boolean> = {
+            per_page: 6,
+            only_offers: true,
+        };
+        if (selectedBranchId.value !== null)
+            params.branch_id = selectedBranchId.value;
+        if (selectedCategoryId.value !== null)
+            params.category_id = selectedCategoryId.value;
         if (search.value.trim()) params.search = search.value.trim();
         const res = await fetch(buildUrl('/api/storefront/products', params), {
             headers: { Accept: 'application/json' },
@@ -187,10 +231,14 @@ export function useStorefront() {
         loadingPromotions.value = true;
         try {
             const params: Record<string, string | number | boolean> = {};
-            if (selectedBranchId.value !== null) params.branch_id = selectedBranchId.value;
-            const res = await fetch(buildUrl('/api/storefront/promotions', params), {
-                headers: { Accept: 'application/json' },
-            });
+            if (selectedBranchId.value !== null)
+                params.branch_id = selectedBranchId.value;
+            const res = await fetch(
+                buildUrl('/api/storefront/promotions', params),
+                {
+                    headers: { Accept: 'application/json' },
+                },
+            );
             const payload = await res.json();
             promotions.value = payload.data ?? [];
         } finally {
@@ -200,16 +248,26 @@ export function useStorefront() {
 
     const refreshStorefrontData = () => {
         checkoutError.value = '';
-        return Promise.all([fetchCategories(), fetchProducts(), fetchOffers(), fetchPromotions()]);
+        return Promise.all([
+            fetchCategories(),
+            fetchProducts(),
+            fetchOffers(),
+            fetchPromotions(),
+        ]);
     };
 
     const searchCustomer = async () => {
         if (!customerDni.value || customerDni.value.length !== 8) return;
         searchingCustomer.value = true;
         try {
-            const res = await fetch(buildUrl('/api/storefront/customer-by-dni', { dni: customerDni.value }), {
-                headers: { Accept: 'application/json' },
-            });
+            const res = await fetch(
+                buildUrl('/api/storefront/customer-by-dni', {
+                    dni: customerDni.value,
+                }),
+                {
+                    headers: { Accept: 'application/json' },
+                },
+            );
             if (res.ok) {
                 const payload = await res.json();
                 const d = payload.data;
@@ -263,34 +321,51 @@ export function useStorefront() {
         checkoutLoading.value = true;
         try {
             const formData = new FormData();
-            if (selectedBranchId.value) formData.append('branch_id', String(selectedBranchId.value));
-            formData.append('items', JSON.stringify(cartItems.value.map((row) => ({
-                product_id: row.product.id,
-                quantity: row.quantity,
-            }))));
+            if (selectedBranchId.value)
+                formData.append('branch_id', String(selectedBranchId.value));
+            formData.append(
+                'items',
+                JSON.stringify(
+                    cartItems.value.map((row) => ({
+                        product_id: row.product.id,
+                        quantity: row.quantity,
+                    })),
+                ),
+            );
             formData.append('payment_method', paymentMethod.value);
             formData.append('voucher', voucher.value);
             if (document.value) formData.append('document', document.value);
 
             formData.append('delivery_type', deliveryType.value);
-            if (deliveryType.value === 'delivery' && deliveryDistance.value !== '') {
-                formData.append('delivery_distance', String(deliveryDistance.value));
+            if (
+                deliveryType.value === 'delivery' &&
+                deliveryDistance.value !== ''
+            ) {
+                formData.append(
+                    'delivery_distance',
+                    String(deliveryDistance.value),
+                );
             }
 
             if (['yape', 'plin'].includes(paymentMethod.value)) {
-                if (operationNumber.value) formData.append('operation_number', operationNumber.value);
-                if (paymentCapture.value) formData.append('payment_capture', paymentCapture.value);
+                if (operationNumber.value)
+                    formData.append('operation_number', operationNumber.value);
+                if (paymentCapture.value)
+                    formData.append('payment_capture', paymentCapture.value);
             }
 
             if (customerDni.value || customerName.value) {
-                formData.append('customer', JSON.stringify({
-                    dni: customerDni.value,
-                    name: customerName.value,
-                    last_name: customerLastName.value,
-                    email: customerEmail.value,
-                    address: customerAddress.value,
-                    phone: customerPhone.value,
-                }));
+                formData.append(
+                    'customer',
+                    JSON.stringify({
+                        dni: customerDni.value,
+                        name: customerName.value,
+                        last_name: customerLastName.value,
+                        email: customerEmail.value,
+                        address: customerAddress.value,
+                        phone: customerPhone.value,
+                    }),
+                );
             }
 
             const response = await fetch('/api/storefront/checkout', {
@@ -305,14 +380,18 @@ export function useStorefront() {
             });
 
             const contentType = response.headers.get('content-type') ?? '';
-            const result = contentType.includes('application/json') ? await response.json() : null;
+            const result = contentType.includes('application/json')
+                ? await response.json()
+                : null;
 
             if (!response.ok) {
                 if (response.status === 419) {
-                    checkoutError.value = 'La sesion expiro. Recarga la pagina e intenta nuevamente.';
+                    checkoutError.value =
+                        'La sesion expiro. Recarga la pagina e intenta nuevamente.';
                     return;
                 }
-                checkoutError.value = result?.message ?? 'No se pudo completar la compra.';
+                checkoutError.value =
+                    result?.message ?? 'No se pudo completar la compra.';
                 return;
             }
 
@@ -350,7 +429,9 @@ export function useStorefront() {
     watch([selectedBranchId, selectedCategoryId], async () => {
         if (
             selectedCategoryId.value !== null &&
-            !filteredCategories.value.some((c) => c.id === selectedCategoryId.value)
+            !filteredCategories.value.some(
+                (c) => c.id === selectedCategoryId.value,
+            )
         ) {
             selectedCategoryId.value = null;
         }
@@ -377,19 +458,49 @@ export function useStorefront() {
     });
 
     return {
-        branches, categories, filteredCategories,
-        products, offers, promotions,
+        branches,
+        categories,
+        filteredCategories,
+        products,
+        offers,
+        promotions,
         productsMeta,
-        selectedBranchId, selectedCategoryId,
-        search, currentPage,
-        loadingBranches, loadingCatalog, loadingPromotions,
-        checkoutLoading, checkoutMessage, checkoutError,
-        cart, cartItems, cartTotal, cartCount,
-        paymentMethod, voucher, document,
-        customerDni, customerName, customerLastName, customerEmail, customerAddress, customerPhone, searchingCustomer, searchCustomer,
-        deliveryType, deliveryDistance, operationNumber, paymentCapture,
-        setBranch, setCategory, setSearch, setPage,
-        addToCart, decreaseFromCart, removeFromCart,
+        selectedBranchId,
+        selectedCategoryId,
+        search,
+        currentPage,
+        loadingBranches,
+        loadingCatalog,
+        loadingPromotions,
+        checkoutLoading,
+        checkoutMessage,
+        checkoutError,
+        cart,
+        cartItems,
+        cartTotal,
+        cartCount,
+        paymentMethod,
+        voucher,
+        document,
+        customerDni,
+        customerName,
+        customerLastName,
+        customerEmail,
+        customerAddress,
+        customerPhone,
+        searchingCustomer,
+        searchCustomer,
+        deliveryType,
+        deliveryDistance,
+        operationNumber,
+        paymentCapture,
+        setBranch,
+        setCategory,
+        setSearch,
+        setPage,
+        addToCart,
+        decreaseFromCart,
+        removeFromCart,
         checkout,
     };
 }

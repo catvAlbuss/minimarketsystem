@@ -23,15 +23,15 @@ return new class extends Migration
             $table->timestamp('email_verified_at')->nullable();
             $table->string('password');
             $table->string('children');
-            $table->enum('affiliate',['ONP', 'AFP'])->default('AFP');
-            $table->enum('insured',['EsSalud','SIS'])->default('EsSalud');
-            $table->enum('work_modality',['fullTime', 'partTime'])->default('fullTime');
+            $table->enum('affiliate', ['ONP', 'AFP'])->default('AFP');
+            $table->enum('insured', ['EsSalud', 'SIS'])->default('EsSalud');
+            $table->enum('work_modality', ['fullTime', 'partTime'])->default('fullTime');
             $table->timestamp('entry_date');
-            $table->enum('retention',['yes','no']);
-            $table->enum('entry_to_payroll',['yes','no']);
+            $table->enum('retention', ['yes', 'no']);
+            $table->enum('entry_to_payroll', ['yes', 'no']);
             // the set of machine-friendly role identifiers used throughout the app
             // (note: spanish-only names like "gerencia" live in the UI labels only).
-            $table->enum('role',[
+            $table->enum('role', [
                 'root',
                 'managment',
                 'administrator_general',

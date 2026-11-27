@@ -58,9 +58,6 @@ const totalProveedores = computed(() => provider.value.length);
 const proveedoresActivos = computed(
     () => provider.value.filter((p) => p.status === 'active').length,
 );
-const proveedoresInactivos = computed(
-    () => provider.value.filter((p) => p.status !== 'active').length,
-);
 const productosAsociados = computed(
     () => new Set(provider.value.map((p) => p.id_products)).size,
 );
@@ -192,67 +189,84 @@ const categoryLabel = (cat: string) =>
 </script>
 
 <template>
-
     <Head title="Proveedores" />
 
     <AppLayout :breadcrumbs="breadcrumbs">
-        <div class="min-h-screen bg-gray-50 dark:bg-gray-900 p-6 md:p-8">
+        <div class="min-h-screen bg-gray-50 p-6 md:p-8 dark:bg-gray-900">
             <!-- ── Botón Nuevo Proveedor ── -->
             <div class="mb-6 flex justify-end">
                 <button
                     @click="prepararModalNuevo"
-                    class="inline-flex items-center gap-2 rounded-lg bg-blue-600 dark:bg-blue-500 px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 dark:shadow-blue-500/30 transition-all hover:bg-blue-700 dark:hover:bg-blue-600 hover:scale-105 hover:shadow-blue-600/50 dark:hover:shadow-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                    class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 transition-all hover:scale-105 hover:bg-blue-700 hover:shadow-blue-600/50 focus:ring-2 focus:ring-blue-500/50 focus:outline-none dark:bg-blue-500 dark:shadow-blue-500/30 dark:hover:bg-blue-600 dark:hover:shadow-blue-500/50"
                 >
                     <i class="ph ph-plus-circle text-xl"></i>
                     Nuevo Proveedor
                 </button>
             </div>
 
-            <div class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div
+                class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+            >
                 <div
-                    class="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 shadow-sm md:p-6"
+                    class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm md:p-6 dark:border-gray-700 dark:bg-gray-800"
                 >
-                    <p class="mb-1 text-xs text-gray-500 dark:text-gray-400 md:text-sm">
+                    <p
+                        class="mb-1 text-xs text-gray-500 md:text-sm dark:text-gray-400"
+                    >
                         Total Proveedores
                     </p>
-                    <p class="text-2xl font-bold text-gray-900 dark:text-white md:text-3xl">
+                    <p
+                        class="text-2xl font-bold text-gray-900 md:text-3xl dark:text-white"
+                    >
                         {{ totalProveedores }}
                     </p>
                 </div>
                 <div
-                    class="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 shadow-sm md:p-6"
+                    class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm md:p-6 dark:border-gray-700 dark:bg-gray-800"
                 >
-                    <p class="mb-1 text-xs text-gray-500 dark:text-gray-400 md:text-sm">
+                    <p
+                        class="mb-1 text-xs text-gray-500 md:text-sm dark:text-gray-400"
+                    >
                         Proveedores Activos
                     </p>
-                    <p class="text-2xl font-bold text-green-600 dark:text-green-400 md:text-3xl">
+                    <p
+                        class="text-2xl font-bold text-green-600 md:text-3xl dark:text-green-400"
+                    >
                         {{ proveedoresActivos }}
                     </p>
                 </div>
                 <div
-                    class="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 shadow-sm md:p-6"
+                    class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm md:p-6 dark:border-gray-700 dark:bg-gray-800"
                 >
-                    <p class="mb-1 text-xs text-gray-500 dark:text-gray-400 md:text-sm">
+                    <p
+                        class="mb-1 text-xs text-gray-500 md:text-sm dark:text-gray-400"
+                    >
                         Productos Asociados
                     </p>
-                    <p class="text-2xl font-bold text-blue-600 dark:text-blue-400 md:text-3xl">
+                    <p
+                        class="text-2xl font-bold text-blue-600 md:text-3xl dark:text-blue-400"
+                    >
                         {{ productosAsociados }}
                     </p>
                 </div>
                 <div
-                    class="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 shadow-sm md:p-6"
+                    class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm md:p-6 dark:border-gray-700 dark:bg-gray-800"
                 >
-                    <p class="mb-1 text-xs text-gray-500 dark:text-gray-400 md:text-sm">
+                    <p
+                        class="mb-1 text-xs text-gray-500 md:text-sm dark:text-gray-400"
+                    >
                         Pedidos Pendientes
                     </p>
-                    <p class="text-2xl font-bold text-orange-600 dark:text-orange-400 md:text-3xl">
+                    <p
+                        class="text-2xl font-bold text-orange-600 md:text-3xl dark:text-orange-400"
+                    >
                         3
                     </p>
                 </div>
             </div>
 
             <div
-                class="mb-6 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 shadow-sm"
+                class="mb-6 rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800"
             >
                 <div class="relative">
                     <!-- Lupa SVG nativa, siempre visible -->
@@ -274,7 +288,7 @@ const categoryLabel = (cat: string) =>
                         v-model="searchQuery"
                         type="text"
                         placeholder="Buscar por nombre o RUC..."
-                        class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 py-2.5 pr-10 pl-9 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 transition-all focus:border-blue-500 dark:focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 dark:focus:ring-blue-400/20 focus:outline-none"
+                        class="w-full rounded-lg border border-gray-300 bg-white py-2.5 pr-10 pl-9 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
                     />
                     <!-- X para limpiar -->
                     <button
@@ -301,13 +315,17 @@ const categoryLabel = (cat: string) =>
                 <!-- Indicador siempre visible -->
                 <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
                     <template v-if="searchQuery">
-                        <span class="font-medium text-blue-600 dark:text-blue-400"
+                        <span
+                            class="font-medium text-blue-600 dark:text-blue-400"
                             >{{ proveedoresFiltrados.length }} resultado{{
                                 proveedoresFiltrados.length !== 1 ? 's' : ''
                             }}</span
                         >
-                        <span class="text-gray-400 dark:text-gray-500"> para </span>
-                        <span class="font-semibold text-gray-700 dark:text-gray-300"
+                        <span class="text-gray-400 dark:text-gray-500">
+                            para
+                        </span>
+                        <span
+                            class="font-semibold text-gray-700 dark:text-gray-300"
                             >"{{ searchQuery }}"</span
                         >
                     </template>
@@ -328,7 +346,7 @@ const categoryLabel = (cat: string) =>
                 <div
                     v-for="prov in proveedoresFiltrados"
                     :key="prov.id"
-                    class="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-5 shadow-sm transition-all hover:shadow-md dark:hover:shadow-gray-800/50"
+                    class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:shadow-md dark:border-gray-700 dark:bg-gray-800 dark:hover:shadow-gray-800/50"
                 >
                     <div class="mb-3 flex items-start justify-between">
                         <div>
@@ -337,7 +355,9 @@ const categoryLabel = (cat: string) =>
                             >
                                 {{ prov.company_name }}
                             </h5>
-                            <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                            <p
+                                class="mt-0.5 text-xs text-gray-500 dark:text-gray-400"
+                            >
                                 RUC: {{ prov.ruc }}
                             </p>
                         </div>
@@ -345,8 +365,8 @@ const categoryLabel = (cat: string) =>
                             class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold"
                             :class="
                                 prov.status === 'active'
-                                    ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400'
-                                    : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
+                                    ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
+                                    : 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400'
                             "
                         >
                             {{
@@ -355,48 +375,59 @@ const categoryLabel = (cat: string) =>
                         </span>
                     </div>
 
-                    <div class="mb-4 space-y-1.5 text-sm text-gray-600 dark:text-gray-400">
+                    <div
+                        class="mb-4 space-y-1.5 text-sm text-gray-600 dark:text-gray-400"
+                    >
                         <p class="flex items-center gap-2">
-                            <i class="ph ph-user shrink-0 text-gray-400 dark:text-gray-500"></i>
+                            <i
+                                class="ph ph-user shrink-0 text-gray-400 dark:text-gray-500"
+                            ></i>
                             {{ prov.contact_person || '—' }}
                         </p>
                         <p class="flex items-center gap-2">
-                            <i class="ph ph-phone shrink-0 text-gray-400 dark:text-gray-500"></i>
+                            <i
+                                class="ph ph-phone shrink-0 text-gray-400 dark:text-gray-500"
+                            ></i>
                             <a
                                 :href="`https://wa.me/51${prov.phone}`"
-                                class="text-green-600 dark:text-green-400 hover:underline"
+                                class="text-green-600 hover:underline dark:text-green-400"
                                 >{{ prov.phone }}</a
                             >
                         </p>
                         <p class="flex items-center gap-2">
-                            <i class="ph ph-tag shrink-0 text-gray-400 dark:text-gray-500"></i>
+                            <i
+                                class="ph ph-tag shrink-0 text-gray-400 dark:text-gray-500"
+                            ></i>
                             {{ categoryLabel(prov.category) }}
                         </p>
                     </div>
 
-                    <div class="flex gap-2 border-t border-gray-100 dark:border-gray-700 pt-3">
+                    <div
+                        class="flex gap-2 border-t border-gray-100 pt-3 dark:border-gray-700"
+                    >
                         <button
                             @click="verDetalle(prov)"
-                            class="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 transition-all hover:bg-gray-50 dark:hover:bg-gray-700"
+                            class="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-700 transition-all hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
                         >
                             <i class="ph ph-eye"></i> Ver
                         </button>
                         <button
                             @click="startEdit(prov)"
-                            class="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-blue-300 dark:border-blue-700 bg-white dark:bg-gray-800 px-3 py-2 text-xs font-medium text-blue-600 dark:text-blue-400 transition-all hover:bg-blue-50 dark:hover:bg-blue-900/30"
+                            class="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-2 text-xs font-medium text-blue-600 transition-all hover:bg-blue-50 dark:border-blue-700 dark:bg-gray-800 dark:text-blue-400 dark:hover:bg-blue-900/30"
                         >
                             <i class="ph ph-pencil-simple"></i> Editar
                         </button>
-                        <button @click="
-                            abrirPedido(prov, prov.description_products)
+                        <button
+                            @click="
+                                abrirPedido(prov, prov.description_products)
                             "
-                            class="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-blue-600 dark:bg-blue-500 px-3 py-2 text-xs font-medium text-white shadow-lg shadow-blue-600/30 dark:shadow-blue-500/30 transition-all hover:bg-blue-700 dark:hover:bg-blue-600 hover:scale-105 hover:shadow-blue-600/50 dark:hover:shadow-blue-500/50"
+                            class="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white shadow-lg shadow-blue-600/30 transition-all hover:scale-105 hover:bg-blue-700 hover:shadow-blue-600/50 dark:bg-blue-500 dark:shadow-blue-500/30 dark:hover:bg-blue-600 dark:hover:shadow-blue-500/50"
                         >
                             <i class="ph ph-truck"></i> Pedir
                         </button>
                         <button
                             @click="abrirEliminar(prov)"
-                            class="rounded-lg bg-red-50 dark:bg-red-900/30 px-3 py-2 text-xs font-medium text-red-600 dark:text-red-400 transition-all hover:bg-red-100 dark:hover:bg-red-900/50"
+                            class="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-600 transition-all hover:bg-red-100 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50"
                         >
                             <i class="ph ph-trash"></i>
                         </button>
@@ -413,21 +444,25 @@ const categoryLabel = (cat: string) =>
             </div>
 
             <div
-                class="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm"
+                class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800"
             >
                 <section>
-                    <div class="border-b border-gray-200 dark:border-gray-700 px-6 py-4">
+                    <div
+                        class="border-b border-gray-200 px-6 py-4 dark:border-gray-700"
+                    >
                         <h5
                             class="flex items-center gap-2 font-semibold text-gray-900 dark:text-white"
                         >
-                            <i class="ph ph-package text-blue-600 dark:text-blue-400"></i>
+                            <i
+                                class="ph ph-package text-blue-600 dark:text-blue-400"
+                            ></i>
                             Productos y Stock por Proveedor
                         </h5>
                     </div>
                     <div class="overflow-x-auto">
                         <table class="w-full text-left text-sm">
                             <thead
-                                class="bg-gray-50 dark:bg-gray-900/50 text-xs text-gray-600 dark:text-gray-400 uppercase"
+                                class="bg-gray-50 text-xs text-gray-600 uppercase dark:bg-gray-900/50 dark:text-gray-400"
                             >
                                 <tr>
                                     <th class="px-6 py-3 font-semibold">
@@ -448,7 +483,9 @@ const categoryLabel = (cat: string) =>
                                     </th>
                                 </tr>
                             </thead>
-                            <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                            <tbody
+                                class="divide-y divide-gray-100 dark:divide-gray-700"
+                            >
                                 <tr v-if="provider.length === 0">
                                     <td
                                         colspan="6"
@@ -467,17 +504,21 @@ const categoryLabel = (cat: string) =>
                                     >
                                         {{ prov.company_name }}
                                     </td>
-                                    <td class="px-6 py-3 text-gray-600 dark:text-gray-400">
+                                    <td
+                                        class="px-6 py-3 text-gray-600 dark:text-gray-400"
+                                    >
                                         {{ prov.ruc }}
                                     </td>
                                     <td class="px-6 py-3">
                                         <span
-                                            class="inline-flex items-center rounded-full bg-blue-100 dark:bg-blue-900/30 px-2.5 py-0.5 text-xs font-medium text-blue-700 dark:text-blue-400"
+                                            class="inline-flex items-center rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-900/30 dark:text-blue-400"
                                         >
                                             {{ categoryLabel(prov.category) }}
                                         </span>
                                     </td>
-                                    <td class="px-6 py-3 text-gray-600 dark:text-gray-400">
+                                    <td
+                                        class="px-6 py-3 text-gray-600 dark:text-gray-400"
+                                    >
                                         {{ prov.description_products }}
                                     </td>
                                     <td class="px-6 py-3">
@@ -485,8 +526,8 @@ const categoryLabel = (cat: string) =>
                                             class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold"
                                             :class="
                                                 prov.status === 'active'
-                                                    ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400'
-                                                    : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
+                                                    ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
+                                                    : 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400'
                                             "
                                         >
                                             {{
@@ -497,13 +538,14 @@ const categoryLabel = (cat: string) =>
                                         </span>
                                     </td>
                                     <td class="px-6 py-3">
-                                        <button @click="
-                                            abrirPedido(
-                                                prov,
-                                                prov.description_products
-                                            )
+                                        <button
+                                            @click="
+                                                abrirPedido(
+                                                    prov,
+                                                    prov.description_products,
+                                                )
                                             "
-                                            class="inline-flex items-center gap-1 rounded-lg bg-blue-600 dark:bg-blue-500 px-3 py-1.5 text-xs font-semibold text-white shadow-lg shadow-blue-600/30 dark:shadow-blue-500/30 transition-all hover:bg-blue-700 dark:hover:bg-blue-600 hover:scale-105 hover:shadow-blue-600/50 dark:hover:shadow-blue-500/50"
+                                            class="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-lg shadow-blue-600/30 transition-all hover:scale-105 hover:bg-blue-700 hover:shadow-blue-600/50 dark:bg-blue-500 dark:shadow-blue-500/30 dark:hover:bg-blue-600 dark:hover:shadow-blue-500/50"
                                         >
                                             <i class="ph ph-truck"></i> Pedir
                                         </button>
@@ -527,20 +569,20 @@ const categoryLabel = (cat: string) =>
             class="fixed inset-0 z-[70] flex items-center justify-center p-4"
         >
             <div
-                class="absolute inset-0 bg-gray-900/60 dark:bg-gray-950/80 backdrop-blur-sm"
+                class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm dark:bg-gray-950/80"
                 @click="showViewModal = false"
             ></div>
 
             <div
-                class="relative z-10 flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl bg-white dark:bg-gray-800 shadow-xl"
+                class="relative z-10 flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl bg-white shadow-xl dark:bg-gray-800"
             >
                 <!-- Header con avatar -->
                 <div
-                    class="flex shrink-0 items-center justify-between border-b border-gray-200 dark:border-gray-700 px-6 py-5"
+                    class="flex shrink-0 items-center justify-between border-b border-gray-200 px-6 py-5 dark:border-gray-700"
                 >
                     <div class="flex items-center gap-3">
                         <div
-                            class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-900/30 text-lg font-bold text-blue-600 dark:text-blue-400"
+                            class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-100 text-lg font-bold text-blue-600 dark:bg-blue-900/30 dark:text-blue-400"
                         >
                             {{
                                 proveedorSeleccionado.company_name
@@ -554,7 +596,9 @@ const categoryLabel = (cat: string) =>
                             >
                                 {{ proveedorSeleccionado.company_name }}
                             </h3>
-                            <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                            <p
+                                class="mt-0.5 text-xs text-gray-500 dark:text-gray-400"
+                            >
                                 RUC: {{ proveedorSeleccionado.ruc }}
                             </p>
                         </div>
@@ -564,8 +608,8 @@ const categoryLabel = (cat: string) =>
                             class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold"
                             :class="
                                 proveedorSeleccionado.status === 'active'
-                                    ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400'
-                                    : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
+                                    ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
+                                    : 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400'
                             "
                         >
                             <span
@@ -584,7 +628,7 @@ const categoryLabel = (cat: string) =>
                         </span>
                         <button
                             @click="showViewModal = false"
-                            class="rounded-lg p-1.5 text-gray-400 dark:text-gray-500 transition-colors hover:bg-gray-100 dark:hover:bg-gray-700 hover:text-gray-600 dark:hover:text-gray-300"
+                            class="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-gray-700 dark:hover:text-gray-300"
                         >
                             <i class="ph ph-x text-xl"></i>
                         </button>
@@ -595,24 +639,32 @@ const categoryLabel = (cat: string) =>
                 <div class="space-y-4 overflow-y-auto px-6 py-5">
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <!-- Razón Social -->
-                        <div class="rounded-xl bg-gray-50 dark:bg-gray-900/50 p-4">
+                        <div
+                            class="rounded-xl bg-gray-50 p-4 dark:bg-gray-900/50"
+                        >
                             <p
-                                class="mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-gray-500 dark:text-gray-400 uppercase"
+                                class="mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-gray-500 uppercase dark:text-gray-400"
                             >
                                 <i class="ph ph-buildings"></i> Razón Social
                             </p>
-                            <p class="text-sm font-semibold text-gray-900 dark:text-white">
+                            <p
+                                class="text-sm font-semibold text-gray-900 dark:text-white"
+                            >
                                 {{ proveedorSeleccionado.company_name }}
                             </p>
                         </div>
                         <!-- RUC -->
-                        <div class="rounded-xl bg-gray-50 dark:bg-gray-900/50 p-4">
+                        <div
+                            class="rounded-xl bg-gray-50 p-4 dark:bg-gray-900/50"
+                        >
                             <p
-                                class="mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-gray-500 dark:text-gray-400 uppercase"
+                                class="mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-gray-500 uppercase dark:text-gray-400"
                             >
                                 <i class="ph ph-identification-card"></i> RUC
                             </p>
-                            <p class="text-sm font-semibold text-gray-900 dark:text-white">
+                            <p
+                                class="text-sm font-semibold text-gray-900 dark:text-white"
+                            >
                                 {{ proveedorSeleccionado.ruc }}
                             </p>
                         </div>
@@ -620,28 +672,34 @@ const categoryLabel = (cat: string) =>
 
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <!-- Contacto -->
-                        <div class="rounded-xl bg-gray-50 dark:bg-gray-900/50 p-4">
+                        <div
+                            class="rounded-xl bg-gray-50 p-4 dark:bg-gray-900/50"
+                        >
                             <p
-                                class="mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-gray-500 dark:text-gray-400 uppercase"
+                                class="mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-gray-500 uppercase dark:text-gray-400"
                             >
                                 <i class="ph ph-user"></i> Persona de Contacto
                             </p>
-                            <p class="text-sm font-semibold text-gray-900 dark:text-white">
+                            <p
+                                class="text-sm font-semibold text-gray-900 dark:text-white"
+                            >
                                 {{
                                     proveedorSeleccionado.contact_person || '—'
                                 }}
                             </p>
                         </div>
                         <!-- Teléfono -->
-                        <div class="rounded-xl bg-gray-50 dark:bg-gray-900/50 p-4">
+                        <div
+                            class="rounded-xl bg-gray-50 p-4 dark:bg-gray-900/50"
+                        >
                             <p
-                                class="mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-gray-500 dark:text-gray-400 uppercase"
+                                class="mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-gray-500 uppercase dark:text-gray-400"
                             >
                                 <i class="ph ph-phone"></i> Teléfono
                             </p>
                             <a
                                 :href="`https://wa.me/51${proveedorSeleccionado.phone}`"
-                                class="text-sm font-semibold text-green-600 dark:text-green-400 hover:underline"
+                                class="text-sm font-semibold text-green-600 hover:underline dark:text-green-400"
                                 >{{ proveedorSeleccionado.phone }}</a
                             >
                         </div>
@@ -649,9 +707,11 @@ const categoryLabel = (cat: string) =>
 
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <!-- Email -->
-                        <div class="rounded-xl bg-gray-50 dark:bg-gray-900/50 p-4">
+                        <div
+                            class="rounded-xl bg-gray-50 p-4 dark:bg-gray-900/50"
+                        >
                             <p
-                                class="mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-gray-500 dark:text-gray-400 uppercase"
+                                class="mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-gray-500 uppercase dark:text-gray-400"
                             >
                                 <i class="ph ph-envelope"></i> Correo
                                 Electrónico
@@ -663,13 +723,17 @@ const categoryLabel = (cat: string) =>
                             </p>
                         </div>
                         <!-- Dirección -->
-                        <div class="rounded-xl bg-gray-50 dark:bg-gray-900/50 p-4">
+                        <div
+                            class="rounded-xl bg-gray-50 p-4 dark:bg-gray-900/50"
+                        >
                             <p
-                                class="mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-gray-500 dark:text-gray-400 uppercase"
+                                class="mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-gray-500 uppercase dark:text-gray-400"
                             >
                                 <i class="ph ph-map-pin"></i> Dirección
                             </p>
-                            <p class="text-sm font-semibold text-gray-900 dark:text-white">
+                            <p
+                                class="text-sm font-semibold text-gray-900 dark:text-white"
+                            >
                                 {{ proveedorSeleccionado.address || '—' }}
                             </p>
                         </div>
@@ -677,14 +741,16 @@ const categoryLabel = (cat: string) =>
 
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <!-- Categoría -->
-                        <div class="rounded-xl bg-gray-50 dark:bg-gray-900/50 p-4">
+                        <div
+                            class="rounded-xl bg-gray-50 p-4 dark:bg-gray-900/50"
+                        >
                             <p
-                                class="mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-gray-500 dark:text-gray-400 uppercase"
+                                class="mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-gray-500 uppercase dark:text-gray-400"
                             >
                                 <i class="ph ph-tag"></i> Categoría
                             </p>
                             <span
-                                class="inline-flex items-center rounded-lg bg-blue-100 dark:bg-blue-900/30 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:text-blue-400"
+                                class="inline-flex items-center rounded-lg bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-900/30 dark:text-blue-400"
                             >
                                 {{
                                     categoryLabel(
@@ -694,14 +760,18 @@ const categoryLabel = (cat: string) =>
                             </span>
                         </div>
                         <!-- Producto -->
-                        <div class="rounded-xl bg-gray-50 dark:bg-gray-900/50 p-4">
+                        <div
+                            class="rounded-xl bg-gray-50 p-4 dark:bg-gray-900/50"
+                        >
                             <p
-                                class="mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-gray-500 dark:text-gray-400 uppercase"
+                                class="mb-1.5 flex items-center gap-1.5 text-xs tracking-wide text-gray-500 uppercase dark:text-gray-400"
                             >
                                 <i class="ph ph-package"></i> Producto /
                                 Descripción
                             </p>
-                            <p class="text-sm font-semibold text-gray-900 dark:text-white">
+                            <p
+                                class="text-sm font-semibold text-gray-900 dark:text-white"
+                            >
                                 {{
                                     proveedorSeleccionado.description_products ||
                                     '—'
@@ -713,12 +783,12 @@ const categoryLabel = (cat: string) =>
 
                 <!-- Footer -->
                 <div
-                    class="flex shrink-0 flex-col gap-3 rounded-b-xl border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 px-6 py-4 sm:flex-row-reverse"
+                    class="flex shrink-0 flex-col gap-3 rounded-b-xl border-t border-gray-200 bg-gray-50 px-6 py-4 sm:flex-row-reverse dark:border-gray-700 dark:bg-gray-900"
                 >
                     <button
                         type="button"
                         @click="editarDesdeVista"
-                        class="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 dark:bg-blue-500 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 dark:shadow-blue-500/30 transition-all hover:bg-blue-700 dark:hover:bg-blue-600 hover:scale-105 hover:shadow-blue-600/50 dark:hover:shadow-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/50 sm:w-auto"
+                        class="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 transition-all hover:scale-105 hover:bg-blue-700 hover:shadow-blue-600/50 focus:ring-2 focus:ring-blue-500/50 focus:outline-none sm:w-auto dark:bg-blue-500 dark:shadow-blue-500/30 dark:hover:bg-blue-600 dark:hover:shadow-blue-500/50"
                     >
                         <i class="ph ph-pencil-simple"></i> Editar Proveedor
                     </button>
@@ -733,7 +803,7 @@ const categoryLabel = (cat: string) =>
                                 showViewModal = false;
                             }
                         "
-                        class="flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-5 py-2.5 text-sm font-semibold text-gray-700 dark:text-gray-300 transition-all hover:bg-gray-50 dark:hover:bg-gray-700 sm:w-auto"
+                        class="flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-semibold text-gray-700 transition-all hover:bg-gray-50 sm:w-auto dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
                     >
                         <i class="ph ph-truck"></i> Solicitar Pedido
                     </button>
@@ -751,17 +821,19 @@ const categoryLabel = (cat: string) =>
             class="fixed inset-0 z-[70] flex items-center justify-center p-4"
         >
             <div
-                class="absolute inset-0 bg-gray-900/60 dark:bg-gray-950/80 backdrop-blur-sm"
+                class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm dark:bg-gray-950/80"
                 @click="resetForm"
             ></div>
 
             <div
-                class="relative z-10 flex max-h-[90vh] w-full max-w-3xl flex-col rounded-xl bg-white dark:bg-gray-800 shadow-xl"
+                class="relative z-10 flex max-h-[90vh] w-full max-w-3xl flex-col rounded-xl bg-white shadow-xl dark:bg-gray-800"
             >
                 <div
-                    class="flex shrink-0 items-center justify-between border-b border-gray-200 dark:border-gray-700 px-6 py-5"
+                    class="flex shrink-0 items-center justify-between border-b border-gray-200 px-6 py-5 dark:border-gray-700"
                 >
-                    <h3 class="text-xl font-semibold text-gray-900 dark:text-white">
+                    <h3
+                        class="text-xl font-semibold text-gray-900 dark:text-white"
+                    >
                         {{
                             isEditing
                                 ? 'Editar Proveedor'
@@ -770,7 +842,7 @@ const categoryLabel = (cat: string) =>
                     </h3>
                     <button
                         @click="resetForm"
-                        class="rounded-lg p-1.5 text-gray-400 dark:text-gray-500 transition-colors hover:bg-gray-100 dark:hover:bg-gray-700 hover:text-gray-600 dark:hover:text-gray-300"
+                        class="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-gray-700 dark:hover:text-gray-300"
                     >
                         <i class="ph ph-x text-xl"></i>
                     </button>
@@ -778,7 +850,7 @@ const categoryLabel = (cat: string) =>
 
                 <form
                     @submit.prevent="submit"
-                    class="space-y-4 overflow-y-auto bg-white dark:bg-gray-800 px-6 py-5"
+                    class="space-y-4 overflow-y-auto bg-white px-6 py-5 dark:bg-gray-800"
                 >
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div>
@@ -791,7 +863,7 @@ const categoryLabel = (cat: string) =>
                                 type="text"
                                 required
                                 placeholder="Ej: Distribuidora Central SAC"
-                                class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2.5 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 transition-all focus:border-blue-500 dark:focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 dark:focus:ring-blue-400/20 focus:outline-none"
+                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
                             />
                             <InputError :message="form.errors.company_name" />
                         </div>
@@ -805,7 +877,7 @@ const categoryLabel = (cat: string) =>
                                 type="text"
                                 required
                                 placeholder="20123456789"
-                                class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2.5 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 transition-all focus:border-blue-500 dark:focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 dark:focus:ring-blue-400/20 focus:outline-none"
+                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
                             />
                             <InputError :message="form.errors.ruc" />
                         </div>
@@ -822,7 +894,7 @@ const categoryLabel = (cat: string) =>
                                 type="text"
                                 required
                                 placeholder="929252113"
-                                class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2.5 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 transition-all focus:border-blue-500 dark:focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 dark:focus:ring-blue-400/20 focus:outline-none"
+                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
                             />
                             <InputError :message="form.errors.phone" />
                         </div>
@@ -836,7 +908,7 @@ const categoryLabel = (cat: string) =>
                                 type="email"
                                 :disabled="isEditing"
                                 placeholder="ventas@central.com"
-                                class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2.5 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 transition-all focus:border-blue-500 dark:focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 dark:focus:ring-blue-400/20 focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 dark:disabled:bg-gray-800 disabled:text-gray-500 dark:disabled:text-gray-400"
+                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500 dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20 dark:disabled:bg-gray-800 dark:disabled:text-gray-400"
                             />
                             <InputError :message="form.errors.email" />
                         </div>
@@ -851,7 +923,7 @@ const categoryLabel = (cat: string) =>
                             v-model="form.address"
                             type="text"
                             placeholder="Av. Principal 123, Distrito"
-                            class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2.5 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 transition-all focus:border-blue-500 dark:focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 dark:focus:ring-blue-400/20 focus:outline-none"
+                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
                         />
                         <InputError :message="form.errors.address" />
                     </div>
@@ -866,7 +938,7 @@ const categoryLabel = (cat: string) =>
                                 v-model="form.contact_person"
                                 type="text"
                                 placeholder="Juan Pérez"
-                                class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2.5 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 transition-all focus:border-blue-500 dark:focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 dark:focus:ring-blue-400/20 focus:outline-none"
+                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
                             />
                             <InputError :message="form.errors.contact_person" />
                         </div>
@@ -878,9 +950,13 @@ const categoryLabel = (cat: string) =>
                             <select
                                 v-model="form.category"
                                 required
-                                class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2.5 text-sm text-gray-900 dark:text-white transition-all focus:border-blue-500 dark:focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 dark:focus:ring-blue-400/20 focus:outline-none"
+                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
                             >
-                                <option value="" disabled class="text-gray-400 dark:text-gray-500">
+                                <option
+                                    value=""
+                                    disabled
+                                    class="text-gray-400 dark:text-gray-500"
+                                >
                                     Tipo de categoría
                                 </option>
                                 <option
@@ -889,7 +965,10 @@ const categoryLabel = (cat: string) =>
                                 >
                                     Mayorista
                                 </option>
-                                <option value="retailer" class="text-gray-900 dark:text-white">
+                                <option
+                                    value="retailer"
+                                    class="text-gray-900 dark:text-white"
+                                >
                                     Minorista
                                 </option>
                                 <option
@@ -919,14 +998,18 @@ const categoryLabel = (cat: string) =>
                                 v-model="form.id_products"
                                 required
                                 @change="autocompletDescription"
-                                class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2.5 text-sm text-gray-900 dark:text-white transition-all focus:border-blue-500 dark:focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 dark:focus:ring-blue-400/20 focus:outline-none"
+                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
                                 :class="
                                     !form.id_products
                                         ? 'text-gray-400 dark:text-gray-500'
                                         : 'text-gray-900 dark:text-white'
                                 "
                             >
-                                <option value="" disabled class="text-gray-400 dark:text-gray-500">
+                                <option
+                                    value=""
+                                    disabled
+                                    class="text-gray-400 dark:text-gray-500"
+                                >
                                     — Selecciona un producto —
                                 </option>
                                 <option
@@ -956,7 +1039,7 @@ const categoryLabel = (cat: string) =>
                                 type="text"
                                 :disabled="isEditing"
                                 placeholder="Descripción producto"
-                                class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2.5 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 transition-all focus:border-blue-500 dark:focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 dark:focus:ring-blue-400/20 focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 dark:disabled:bg-gray-800 disabled:text-gray-500 dark:disabled:text-gray-400"
+                                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500 dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20 dark:disabled:bg-gray-800 dark:disabled:text-gray-400"
                             />
                             <InputError
                                 :message="form.errors.description_products"
@@ -972,15 +1055,25 @@ const categoryLabel = (cat: string) =>
                         <select
                             v-model="form.status"
                             required
-                            class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2.5 text-sm text-gray-900 dark:text-white transition-all focus:border-blue-500 dark:focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 dark:focus:ring-blue-400/20 focus:outline-none"
+                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
                         >
-                            <option value="" disabled class="text-gray-400 dark:text-gray-500">
+                            <option
+                                value=""
+                                disabled
+                                class="text-gray-400 dark:text-gray-500"
+                            >
                                 Tipo de estado
                             </option>
-                            <option value="active" class="text-gray-900 dark:text-white">
+                            <option
+                                value="active"
+                                class="text-gray-900 dark:text-white"
+                            >
                                 Activo
                             </option>
-                            <option value="inactive" class="text-gray-900 dark:text-white">
+                            <option
+                                value="inactive"
+                                class="text-gray-900 dark:text-white"
+                            >
                                 Inactivo
                             </option>
                         </select>
@@ -989,13 +1082,13 @@ const categoryLabel = (cat: string) =>
                 </form>
 
                 <div
-                    class="flex shrink-0 flex-col gap-3 rounded-b-xl border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 px-6 py-4 sm:flex-row-reverse"
+                    class="flex shrink-0 flex-col gap-3 rounded-b-xl border-t border-gray-200 bg-gray-50 px-6 py-4 sm:flex-row-reverse dark:border-gray-700 dark:bg-gray-900"
                 >
                     <button
                         type="button"
                         @click="submit"
                         :disabled="form.processing || deleteForm.processing"
-                        class="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 dark:bg-blue-500 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 dark:shadow-blue-500/30 transition-all hover:bg-blue-700 dark:hover:bg-blue-600 hover:scale-105 hover:shadow-blue-600/50 dark:hover:shadow-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/50 disabled:opacity-50 sm:w-auto"
+                        class="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 transition-all hover:scale-105 hover:bg-blue-700 hover:shadow-blue-600/50 focus:ring-2 focus:ring-blue-500/50 focus:outline-none disabled:opacity-50 sm:w-auto dark:bg-blue-500 dark:shadow-blue-500/30 dark:hover:bg-blue-600 dark:hover:shadow-blue-500/50"
                     >
                         {{
                             isEditing
@@ -1006,7 +1099,7 @@ const categoryLabel = (cat: string) =>
                     <button
                         type="button"
                         @click="resetForm"
-                        class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-5 py-2.5 text-sm font-semibold text-gray-700 dark:text-gray-300 transition-all hover:bg-gray-50 dark:hover:bg-gray-700 sm:w-auto"
+                        class="w-full rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-semibold text-gray-700 transition-all hover:bg-gray-50 sm:w-auto dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
                     >
                         Cancelar
                     </button>
@@ -1024,13 +1117,13 @@ const categoryLabel = (cat: string) =>
             class="fixed inset-0 z-[70] flex items-center justify-center p-4"
         >
             <div
-                class="absolute inset-0 bg-gray-900/60 dark:bg-gray-950/80 backdrop-blur-sm"
+                class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm dark:bg-gray-950/80"
                 @click="showDeleteModal = false"
             ></div>
             <div
-                class="relative z-10 w-full max-w-md rounded-xl bg-white dark:bg-gray-800 shadow-xl"
+                class="relative z-10 w-full max-w-md rounded-xl bg-white shadow-xl dark:bg-gray-800"
             >
-                <div class="rounded-t-xl bg-red-600 dark:bg-red-700 px-6 py-4">
+                <div class="rounded-t-xl bg-red-600 px-6 py-4 dark:bg-red-700">
                     <h3
                         class="flex items-center gap-2 text-lg font-semibold text-white"
                     >
@@ -1043,27 +1136,28 @@ const categoryLabel = (cat: string) =>
                         ¿Estás seguro de que deseas eliminar al proveedor
                         <strong class="font-semibold dark:text-white">{{
                             proveedorAEliminar?.company_name
-                            }}</strong>?
+                        }}</strong
+                        >?
                     </p>
                     <p class="text-sm text-gray-500 dark:text-gray-400">
                         Esta acción no se puede deshacer.
                     </p>
                 </div>
                 <div
-                    class="flex flex-col gap-3 rounded-b-xl border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 px-6 py-4 sm:flex-row-reverse"
+                    class="flex flex-col gap-3 rounded-b-xl border-t border-gray-200 bg-gray-50 px-6 py-4 sm:flex-row-reverse dark:border-gray-700 dark:bg-gray-900"
                 >
                     <button
                         type="button"
                         @click="confirmarEliminar"
                         :disabled="deleteForm.processing"
-                        class="w-full rounded-lg bg-red-600 dark:bg-red-700 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-red-600/30 dark:shadow-red-700/30 transition-all hover:bg-red-700 dark:hover:bg-red-800 hover:scale-105 hover:shadow-red-600/50 dark:hover:shadow-red-800/50 focus:outline-none focus:ring-2 focus:ring-red-500/50 disabled:opacity-50 sm:w-auto"
+                        class="w-full rounded-lg bg-red-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-red-600/30 transition-all hover:scale-105 hover:bg-red-700 hover:shadow-red-600/50 focus:ring-2 focus:ring-red-500/50 focus:outline-none disabled:opacity-50 sm:w-auto dark:bg-red-700 dark:shadow-red-700/30 dark:hover:bg-red-800 dark:hover:shadow-red-800/50"
                     >
                         Eliminar
                     </button>
                     <button
                         type="button"
                         @click="showDeleteModal = false"
-                        class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-5 py-2.5 text-sm font-semibold text-gray-700 dark:text-gray-300 transition-all hover:bg-gray-50 dark:hover:bg-gray-700 sm:w-auto"
+                        class="w-full rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-semibold text-gray-700 transition-all hover:bg-gray-50 sm:w-auto dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
                     >
                         Cancelar
                     </button>
@@ -1081,21 +1175,23 @@ const categoryLabel = (cat: string) =>
             class="fixed inset-0 z-[70] flex items-center justify-center p-4"
         >
             <div
-                class="absolute inset-0 bg-gray-900/60 dark:bg-gray-950/80 backdrop-blur-sm"
+                class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm dark:bg-gray-950/80"
                 @click="showPedidoModal = false"
             ></div>
             <div
-                class="relative z-10 w-full max-w-lg rounded-xl bg-white dark:bg-gray-800 shadow-xl"
+                class="relative z-10 w-full max-w-lg rounded-xl bg-white shadow-xl dark:bg-gray-800"
             >
                 <div
-                    class="flex items-center justify-between border-b border-gray-200 dark:border-gray-700 px-6 py-5"
+                    class="flex items-center justify-between border-b border-gray-200 px-6 py-5 dark:border-gray-700"
                 >
-                    <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
+                    <h3
+                        class="text-lg font-semibold text-gray-900 dark:text-white"
+                    >
                         Solicitar Pedido a Proveedor
                     </h3>
                     <button
                         @click="showPedidoModal = false"
-                        class="rounded-lg p-1.5 text-gray-400 dark:text-gray-500 transition-colors hover:bg-gray-100 dark:hover:bg-gray-700 hover:text-gray-600 dark:hover:text-gray-300"
+                        class="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-gray-700 dark:hover:text-gray-300"
                     >
                         <i class="ph ph-x text-xl"></i>
                     </button>
@@ -1103,10 +1199,10 @@ const categoryLabel = (cat: string) =>
                 <div class="space-y-4 px-6 py-5">
                     <!-- Info del proveedor como texto -->
                     <div
-                        class="flex items-center gap-3 rounded-xl bg-blue-50 dark:bg-blue-900/30 p-4"
+                        class="flex items-center gap-3 rounded-xl bg-blue-50 p-4 dark:bg-blue-900/30"
                     >
                         <div
-                            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-200 dark:bg-blue-700 text-base font-bold text-blue-700 dark:text-blue-200"
+                            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-200 text-base font-bold text-blue-700 dark:bg-blue-700 dark:text-blue-200"
                         >
                             {{
                                 pedidoProveedor?.company_name
@@ -1115,10 +1211,14 @@ const categoryLabel = (cat: string) =>
                             }}
                         </div>
                         <div>
-                            <p class="text-sm font-semibold text-gray-900 dark:text-white">
+                            <p
+                                class="text-sm font-semibold text-gray-900 dark:text-white"
+                            >
                                 {{ pedidoProveedor?.company_name }}
                             </p>
-                            <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                            <p
+                                class="mt-0.5 text-xs text-gray-500 dark:text-gray-400"
+                            >
                                 Producto: {{ pedidoProducto || '—' }}
                             </p>
                         </div>
@@ -1134,7 +1234,7 @@ const categoryLabel = (cat: string) =>
                             type="number"
                             min="1"
                             required
-                            class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2.5 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 transition-all focus:border-blue-500 dark:focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 dark:focus:ring-blue-400/20 focus:outline-none"
+                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
                         />
                     </div>
                     <div>
@@ -1146,24 +1246,24 @@ const categoryLabel = (cat: string) =>
                             v-model="pedidoNotas"
                             rows="2"
                             placeholder="Especificaciones adicionales..."
-                            class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2.5 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 transition-all focus:border-blue-500 dark:focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20 dark:focus:ring-blue-400/20 focus:outline-none"
+                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
                         ></textarea>
                     </div>
                 </div>
                 <div
-                    class="flex flex-col gap-3 rounded-b-xl border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 px-6 py-4 sm:flex-row-reverse"
+                    class="flex flex-col gap-3 rounded-b-xl border-t border-gray-200 bg-gray-50 px-6 py-4 sm:flex-row-reverse dark:border-gray-700 dark:bg-gray-900"
                 >
                     <button
                         type="button"
                         @click="confirmarPedido"
-                        class="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 dark:bg-blue-500 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 dark:shadow-blue-500/30 transition-all hover:bg-blue-700 dark:hover:bg-blue-600 hover:scale-105 hover:shadow-blue-600/50 dark:hover:shadow-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/50 sm:w-auto"
+                        class="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 transition-all hover:scale-105 hover:bg-blue-700 hover:shadow-blue-600/50 focus:ring-2 focus:ring-blue-500/50 focus:outline-none sm:w-auto dark:bg-blue-500 dark:shadow-blue-500/30 dark:hover:bg-blue-600 dark:hover:shadow-blue-500/50"
                     >
                         Enviar Solicitud
                     </button>
                     <button
                         type="button"
                         @click="showPedidoModal = false"
-                        class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-5 py-2.5 text-sm font-semibold text-gray-700 dark:text-gray-300 transition-all hover:bg-gray-50 dark:hover:bg-gray-700 sm:w-auto"
+                        class="w-full rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-semibold text-gray-700 transition-all hover:bg-gray-50 sm:w-auto dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
                     >
                         Cancelar
                     </button>

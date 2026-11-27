@@ -18,6 +18,7 @@ class BuyDetail extends Model
     {
         return $this->belongsTo(Buy::class, 'id_buys');
     }
+
     public function product()
     {
         return $this->belongsTo(Products::class, 'id_products');

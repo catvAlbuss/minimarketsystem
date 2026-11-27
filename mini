@@ -158,7 +158,7 @@ case "$comando" in
     check)
         en_app vendor/bin/pint --test
         en_app npm run format:check
-        en_app npm run lint
+        en_app npx eslint .
         en_app npx vue-tsc --noEmit
         como_owner php artisan test --compact
         ;;

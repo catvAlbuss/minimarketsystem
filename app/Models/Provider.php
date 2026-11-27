@@ -6,7 +6,6 @@ use Illuminate\Database\Eloquent\Model;
 
 class Provider extends Model
 {
-
     //
 
     protected $fillable = [
@@ -19,7 +18,7 @@ class Provider extends Model
         'address',
         'category',
         'description_products',
-        'status'
+        'status',
     ];
 
     public function products()

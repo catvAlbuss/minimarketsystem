@@ -18,7 +18,7 @@ return new class extends Migration
             $table->string('address');
             $table->time('opening_time');
             $table->time('closing_time');
-            $table->enum('state',['active', 'inactive']);
+            $table->enum('state', ['active', 'inactive']);
             $table->timestamps();
         });
     }
