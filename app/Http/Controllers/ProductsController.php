@@ -24,28 +24,35 @@ class ProductsController extends Controller
         $categoryId = $request->integer('category_id') ?: null;
         $state = $request->query('state');   // 'active' | 'inactive' | null
 
-        $products = Products::with('category.branch')
-            ->when(! $this->isGlobalUser(), fn ($q) => $this->scopeByBranchOnProducts($q))
+        // El stock que se muestra y se edita es el de una sucursal (ADR-010): la del usuario, o la elegida
+        // por un usuario global (por defecto, la primera).
+        $branches = $this->availableBranches();
+        $stockBranchId = $this->isGlobalUser()
+            ? ($branches->firstWhere('id', $branchId)?->id ?? $branches->first()?->id)
+            : $this->currentBranchId();
+
+        $products = Products::query()
+            ->with('category:id,name')
+            // El personal de sucursal ve lo que maneja su sucursal; un usuario global, todo el catálogo.
+            ->when(! $this->isGlobalUser(), fn ($q) => $q->carriedBy((int) $stockBranchId))
+            ->withBranchStock((int) $stockBranchId)
             ->when($search->isNotEmpty(), fn ($q) => $q->search($search->toString()))
-            ->when($branchId, fn ($q) => $q->whereHas('category', fn ($c) => $c->where('id_branches', $branchId)))
             ->when($categoryId, fn ($q) => $q->where('id_categories', $categoryId))
             ->when($state, fn ($q) => $q->where('state', $state))
             ->orderBy('name')
             ->paginate(25)
             ->withQueryString();
 
-        $categories = Category::with('branch')
-            ->when(! $this->isGlobalUser(), fn ($q) => $this->scopeByBranchOnCategories($q))
-            ->orderBy('name')
-            ->get(['id', 'name', 'id_branches']);
+        $categories = Category::query()->orderBy('name')->get(['id', 'name']);
 
         return Inertia::render('products/index', [
             'products' => $products,
             'categories' => $categories,
-            'branches' => $this->availableBranches(),
+            'branches' => $branches,
+            'stock_branch_id' => $stockBranchId,
             'filters' => [
                 'search' => $search->toString(),
-                'branch_id' => $branchId,
+                'branch_id' => $stockBranchId,
                 'category_id' => $categoryId,
                 'state' => $state,
             ],
@@ -69,8 +76,9 @@ class ProductsController extends Controller
         ]);
 
         $products = Products::query()
-            ->select(['id', 'code', 'name', 'description', 'unit_price', 'promotion_discount', 'stock'])
-            ->when(! $this->isGlobalUser(), fn ($q) => $this->scopeByBranchOnProducts($q))
+            ->select(['id', 'code', 'name', 'description', 'unit_price', 'promotion_discount'])
+            // Personal de sucursal: lo que maneja su sucursal y su saldo ahí; global: todo, con el total.
+            ->when(! $this->isGlobalUser(), fn ($q) => $q->inBranch((int) $this->currentBranchId()), fn ($q) => $q->withTotalStock())
             ->when(isset($validated['ids']), fn ($q) => $q->whereKey($validated['ids']))
             ->when(! isset($validated['ids']) && filled($validated['search'] ?? null), fn ($q) => $q->search($validated['search'], includeDescription: false))
             ->orderBy('name')
@@ -82,7 +90,7 @@ class ProductsController extends Controller
 
     public function store(StoreProductRequest $request, CreateProduct $createProduct)
     {
-        $createProduct->handle($request->validated(), $request->hasFile('image') ? $request->file('image') : null);
+        $createProduct->handle($request->validated(), $request->hasFile('image') ? $request->file('image') : null, $request->stockBranchId());
 
         return to_route('products.index');
     }
@@ -90,7 +98,7 @@ class ProductsController extends Controller
     /** UpdateProductRequest resuelve el producto (404) y aplica ProductsPolicy@update (403) antes de validar. */
     public function update(UpdateProductRequest $request, UpdateProduct $updateProduct)
     {
-        $updateProduct->handle($request->product(), $request->validated(), $request->hasFile('image') ? $request->file('image') : null);
+        $updateProduct->handle($request->product(), $request->validated(), $request->hasFile('image') ? $request->file('image') : null, $request->stockBranchId());
 
         return to_route('products.index');
     }

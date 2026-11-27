@@ -4,6 +4,7 @@ use App\Inventory\StockLedger;
 use App\Models\Branch;
 use App\Models\Category;
 use App\Models\Customer;
+use App\Models\InventoryStock;
 use App\Models\Products;
 use App\Models\Sale;
 use App\Models\SaleDetail;
@@ -86,15 +87,16 @@ function makeBranch(string $name = 'Sucursal'): Branch
     ]);
 }
 
+/** Producto del catálogo que maneja la sucursal, con su stock ahí (ADR-010). */
 function makeProduct(Branch $branch, array $attributes = []): Products
 {
     $category = Category::create([
-        'id_branches' => $branch->id,
         'name' => 'Categoría '.uniqid(),
         'description' => 'Prueba',
     ]);
 
     $stock = (int) ($attributes['stock'] ?? 50);
+    unset($attributes['stock']);
     $product = Products::create([
         'id_categories' => $category->id,
         'code' => 'P-'.uniqid(),
@@ -106,15 +108,32 @@ function makeProduct(Branch $branch, array $attributes = []): Products
         'promotion_discount' => 0,
         'state' => 'active',
         ...$attributes,
-        'stock' => 0,
     ]);
 
-    // El stock entra por el kardex, como en la aplicación.
+    // La sucursal maneja el producto; el stock entra por el kardex, como en la aplicación.
+    InventoryStock::query()->create(['branch_id' => $branch->id, 'product_id' => $product->id]);
     if ($stock > 0) {
-        app(StockLedger::class)->move($product, $stock, StockMovement::INITIAL);
+        app(StockLedger::class)->move($product->id, $branch->id, $stock, StockMovement::INITIAL);
     }
 
     return $product;
+}
+
+/** Fija el stock de un producto en una sucursal con un ajuste en el kardex (el invariante se mantiene). */
+function setStock(Products $product, Branch $branch, int $quantity): void
+{
+    $delta = $quantity - $product->stockIn($branch->id);
+    if ($delta !== 0) {
+        app(StockLedger::class)->move($product->id, $branch->id, $delta, StockMovement::ADJUSTMENT, null, 'Ajuste de prueba');
+    }
+}
+
+/** Stock de un producto: en una sucursal, o la suma de todas. */
+function stockOf(Products $product, ?Branch $branch = null): int
+{
+    return $branch !== null
+        ? $product->stockIn($branch->id)
+        : (int) InventoryStock::query()->where('product_id', $product->id)->sum('quantity');
 }
 
 function salePayload(Customer $customer, User $seller, array $attributes = []): array

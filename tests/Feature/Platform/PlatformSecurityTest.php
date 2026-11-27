@@ -1,6 +1,5 @@
 <?php
 
-use App\Models\Branch;
 use App\Models\Category;
 use App\Models\PlatformAuditLog;
 use App\Models\PlatformUser;
@@ -92,7 +91,7 @@ test('entrar como el dueño: token de un solo uso, auditado, sesión de soporte 
 
     // Ver sí; modificar no.
     $this->get(LOCAL.'/dashboard')->assertOk()->assertInertia(fn (Assert $page) => $page->where('impersonatedBy', 'Soporte Hyper'));
-    $this->post(LOCAL.'/categories', ['id_branches' => Branch::first()->id, 'name' => 'Soporte', 'description' => 'x'])
+    $this->post(LOCAL.'/categories', ['name' => 'Soporte', 'description' => 'x'])
         ->assertSessionHasErrors('impersonation');
     expect(Category::where('name', 'Soporte')->exists())->toBeFalse();
 

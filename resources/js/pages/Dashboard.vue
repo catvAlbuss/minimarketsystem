@@ -40,7 +40,7 @@ type Branch = {
     state: string;
     opening_time: string;
     closing_time: string;
-    categories_count: number;
+    products_count: number;
     users_count: number;
 };
 type Stats = {
@@ -737,7 +737,7 @@ const colorMap: Record<string, string> = {
                                 <th
                                     class="px-5 py-3 text-center text-xs font-semibold tracking-wider text-slate-400 uppercase"
                                 >
-                                    Categorías
+                                    Productos
                                 </th>
                                 <th
                                     class="px-5 py-3 text-center text-xs font-semibold tracking-wider text-slate-400 uppercase"
@@ -777,7 +777,7 @@ const colorMap: Record<string, string> = {
                                     <span
                                         class="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700 dark:bg-blue-950 dark:text-blue-300"
                                     >
-                                        {{ branch.categories_count }}
+                                        {{ branch.products_count }}
                                     </span>
                                 </td>
                                 <td class="px-5 py-3.5 text-center">

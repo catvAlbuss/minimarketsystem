@@ -104,7 +104,7 @@ test('S-H12: el mismo producto en varias líneas se suma para controlar el stock
         ],
     ]))->assertConflict();
 
-    expect($this->product->fresh()->stock)->toBe(20)
+    expect(stockOf($this->product))->toBe(20)
         ->and(Sale::count())->toBe(0);
 });
 
@@ -115,7 +115,7 @@ test('S-H12: hay tope de unidades por producto', function () {
         'items' => [['product_id' => $this->product->id, 'quantity' => 3], ['product_id' => $this->product->id, 'quantity' => 3]],
     ]))->assertUnprocessable()->assertJsonValidationErrors('items');
 
-    expect($this->product->fresh()->stock)->toBe(20);
+    expect(stockOf($this->product))->toBe(20);
 });
 
 test('S-H12: los pedidos por IP están limitados', function () {
@@ -125,7 +125,7 @@ test('S-H12: los pedidos por IP están limitados', function () {
     $this->postJson('/api/storefront/checkout', checkout())->assertCreated();
     $this->postJson('/api/storefront/checkout', checkout())->assertTooManyRequests();
 
-    expect($this->product->fresh()->stock)->toBe(18);
+    expect(stockOf($this->product))->toBe(18);
 });
 
 test('S-H12: los pedidos sin confirmar expiran y devuelven su stock una sola vez', function () {
@@ -134,7 +134,7 @@ test('S-H12: los pedidos sin confirmar expiran y devuelven su stock una sola vez
     $viejo = Sale::latest('id')->first();
     $this->postJson('/api/storefront/checkout', checkout(['items' => [['product_id' => $this->product->id, 'quantity' => 2]]]))->assertCreated();
     $reciente = Sale::latest('id')->first();
-    expect($this->product->fresh()->stock)->toBe(14);
+    expect(stockOf($this->product))->toBe(14);
 
     $this->travel(61)->minutes();
     Sale::whereKey($reciente->id)->update(['created_at' => now()]); // sigue dentro del plazo
@@ -145,7 +145,7 @@ test('S-H12: los pedidos sin confirmar expiran y devuelven su stock una sola vez
     expect($viejo->fresh()->status)->toBe('expired')
         ->and($viejo->fresh()->expired_at)->not->toBeNull()
         ->and($reciente->fresh()->status)->toBe('pending_activation')
-        ->and($this->product->fresh()->stock)->toBe(18);
+        ->and(stockOf($this->product))->toBe(18);
 });
 
 test('S-H12: un pedido ya aprobado no expira', function () {
@@ -156,7 +156,7 @@ test('S-H12: un pedido ya aprobado no expira', function () {
     $this->artisan('storefront:expire-pending');
 
     expect(Sale::latest('id')->first()->status)->toBe('processing')
-        ->and($this->product->fresh()->stock)->toBe(16);
+        ->and(stockOf($this->product))->toBe(16);
 });
 
 // ── Delivery (S-M11) ─────────────────────────────────────────────────────────
@@ -291,7 +291,7 @@ test('S-M11: si la sucursal no tiene ubicación, hace falta indicar la distancia
 });
 
 test('B3: la API pública no expone el stock exacto', function () {
-    $this->product->update(['stock' => 3]);
+    setStock($this->product, $this->branch, 3);
 
     $this->getJson('/api/storefront/products?branch_id='.$this->branch->id)
         ->assertOk()
@@ -347,7 +347,7 @@ test('M1: una misma IP no puede acaparar la web con pedidos pendientes', functio
     config(['storefront.max_pending_units_per_ip' => 30, 'storefront.max_pending_share' => 1.0]);
     $this->withoutMiddleware(ThrottleRequests::class);
     $pedido = fn (int $cantidad) => ['items' => [['product_id' => $this->product->id, 'quantity' => $cantidad]]];
-    $this->product->update(['stock' => 100]);
+    setStock($this->product, $this->branch, 100);
 
     $this->postJson('/api/storefront/checkout', $pedido(20))->assertCreated();
     $this->postJson('/api/storefront/checkout', $pedido(10))->assertCreated();

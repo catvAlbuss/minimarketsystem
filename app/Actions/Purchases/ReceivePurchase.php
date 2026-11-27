@@ -27,6 +27,7 @@ final class ReceivePurchase
             }
 
             $this->ledger->moveMany(
+                (int) $locked->branch_id,
                 $locked->buyDetails()->groupBy('id_products')->selectRaw('id_products, SUM(quantity) AS quantity')
                     ->pluck('quantity', 'id_products')->map(fn ($quantity) => (int) $quantity)->all(),
                 StockMovement::PURCHASE,

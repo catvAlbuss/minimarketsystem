@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\Products;
 use App\Models\Sale;
@@ -185,9 +186,7 @@ class SalesTableSeeder extends Seeder
         $this->command->info('- Venta 3: Efectivo + Recojo en tienda');
         $this->command->info('- Venta 4: Plin (Otros) + Recojo en tienda');
 
-        // Cada venta pertenece a la sucursal de sus productos.
-        Sale::query()->whereNull('branch_id')->with('saleDetails.product.category')->each(
-            fn (Sale $sale) => $sale->update(['branch_id' => $sale->saleDetails->first()?->product?->category?->id_branches])
-        );
+        // Las ventas de demostración son de la primera sucursal (la que tiene el stock de demostración).
+        Sale::query()->whereNull('branch_id')->update(['branch_id' => Branch::query()->orderBy('id')->value('id')]);
     }
 }

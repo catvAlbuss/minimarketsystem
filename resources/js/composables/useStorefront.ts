@@ -163,12 +163,8 @@ export function useStorefront() {
     let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
     // Derived
-    const filteredCategories = computed(() => {
-        if (selectedBranchId.value === null) return categories.value;
-        return categories.value.filter(
-            (c) => c.branch?.id === selectedBranchId.value,
-        );
-    });
+    // El servidor ya filtra las categorías con productos disponibles en la sucursal elegida (ADR-010).
+    const filteredCategories = computed(() => categories.value);
 
     const cartItems = computed(() => Object.values(cart.value));
 

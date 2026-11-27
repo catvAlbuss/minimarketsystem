@@ -24,7 +24,7 @@ final class UpdateProduct
      * @param  array<string, mixed>  $data  datos validados por UpdateProductRequest
      * @param  UploadedFile|null  $image  imagen nueva; sin ella se conserva la actual
      */
-    public function handle(Products $product, array $data, ?UploadedFile $image): Products
+    public function handle(Products $product, array $data, ?UploadedFile $image, int $branchId): Products
     {
         $imagePath = $product->getRawOriginal('image'); // se conserva la ruta guardada
         $oldPath = null;
@@ -37,7 +37,7 @@ final class UpdateProduct
         // La imagen anterior solo se borra si los cambios se guardaron; si fallan, se borra la nueva
         // (antes la anterior se perdía y la nueva quedaba huérfana).
         try {
-            $this->save($product, $data, $imagePath);
+            $this->save($product, $data, $imagePath, $branchId);
         } catch (Throwable $exception) {
             if ($newPath !== null) {
                 Storage::disk('public')->delete($newPath);
@@ -53,9 +53,9 @@ final class UpdateProduct
         return $product;
     }
 
-    private function save(Products $product, array $data, ?string $imagePath): void
+    private function save(Products $product, array $data, ?string $imagePath, int $branchId): void
     {
-        DB::transaction(function () use ($product, $data, $imagePath): void {
+        DB::transaction(function () use ($product, $data, $imagePath, $branchId): void {
             $product->update([
                 'id_categories' => $data['id_categories'],
                 'code' => $data['code'] ?? $product->code,
@@ -71,10 +71,11 @@ final class UpdateProduct
 
             // Cambiar el stock desde la ficha es un ajuste de inventario: queda en el kardex con quién lo
             // hizo (antes se sobrescribía sin rastro). Se calcula contra el saldo actual, bajo bloqueo.
-            $current = (int) Products::query()->whereKey($product->id)->lock(StockLedger::LOCK)->value('stock');
+            // El stock de la ficha es el de la sucursal en la que se opera (ADR-010).
+            $current = $this->ledger->lockBalances($branchId, [$product->id])[$product->id];
             $delta = (int) $data['stock'] - $current;
             if ($delta !== 0) {
-                $this->ledger->move($product, $delta, StockMovement::ADJUSTMENT, null, 'Ajuste desde la ficha del producto');
+                $this->ledger->move($product->id, $branchId, $delta, StockMovement::ADJUSTMENT, null, 'Ajuste desde la ficha del producto');
             }
         });
     }

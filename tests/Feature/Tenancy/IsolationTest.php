@@ -64,18 +64,18 @@ test('RLS: sin minimarket en el contexto no se ve nada y no se puede escribir', 
     expect(DB::table('products')->count())->toBe(0)
         ->and(DB::table('users')->count())->toBe(0);
 
-    expect(fn () => DB::transaction(fn () => DB::table('categories')->insert(['name' => 'x', 'description' => 'x', 'id_branches' => $this->branchA->id])))
+    expect(fn () => DB::transaction(fn () => DB::table('categories')->insert(['name' => 'x', 'description' => 'x'])))
         ->toThrow(QueryException::class);
     expect(fn () => Customer::create(['dni' => '1', 'name' => 'x', 'last_name' => 'x', 'birthday' => '2000-01-01', 'email' => 'x@x', 'phone' => '1', 'address' => 'x']))
         ->toThrow(MissingTenantContext::class);
 });
 
 test('RLS: no se puede escribir en otro minimarket ni forzando el tenant_id', function () {
-    $category = Category::create(['id_branches' => $this->branchA->id, 'name' => 'Intento', 'description' => 'x', 'tenant_id' => $this->tenantB->id]);
+    $category = Category::create(['name' => 'Intento', 'description' => 'x', 'tenant_id' => $this->tenantB->id]);
     expect($category->tenant_id)->toBe($this->tenant->id); // el contexto manda, no el atributo
 
     expect(fn () => DB::transaction(fn () => DB::table('categories')->insert([
-        'tenant_id' => $this->tenantB->id, 'name' => 'x', 'description' => 'x', 'id_branches' => $this->branchA->id,
+        'tenant_id' => $this->tenantB->id, 'name' => 'x', 'description' => 'x',
     ])))->toThrow(QueryException::class);
 });
 
@@ -119,7 +119,7 @@ test('API pública: no se puede comprar en A un producto de B', function () {
     $this->postJson('/api/storefront/checkout', ['items' => [['product_id' => $this->productB->id, 'quantity' => 1]]])
         ->assertUnprocessable();
 
-    expect(app(TenantContext::class)->run($this->tenantB, fn () => Products::find($this->productB->id)->stock))->toBe(50);
+    expect(app(TenantContext::class)->run($this->tenantB, fn () => stockOf(Products::find($this->productB->id))))->toBe(50);
 });
 
 test('API pública: un pedido hecho en el host de B queda en B', function () {

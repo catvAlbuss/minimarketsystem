@@ -4,6 +4,7 @@ use App\Console\Commands\GeneratePerformanceCatalog;
 use App\Http\Controllers\BuyController;
 use App\Http\Controllers\SaleController;
 use App\Models\Customer;
+use App\Models\InventoryStock;
 use App\Models\Products;
 use App\Models\StockMovement;
 use Database\Seeders\SystemSeeder;
@@ -96,7 +97,7 @@ test('el catálogo generado deja el kardex cuadrado', function () {
 
     $productos = Products::where('code', 'like', GeneratePerformanceCatalog::CODE_PREFIX.'%')->get();
     expect($productos)->toHaveCount(25)
-        ->and((int) StockMovement::whereIn('product_id', $productos->pluck('id'))->sum('quantity'))->toBe((int) $productos->sum('stock'));
+        ->and((int) StockMovement::whereIn('product_id', $productos->pluck('id'))->sum('quantity'))->toBe((int) InventoryStock::whereIn('product_id', $productos->pluck('id'))->sum('quantity'));
 });
 
 test('compras lista los productos por reponer con tope, los más urgentes primero', function () {
@@ -129,5 +130,5 @@ test('una venta en caja hace las mismas consultas con 1 línea que con 20 (cajas
 
     expect($veinteLineas)->toBe($unaLinea)
         ->and(StockMovement::where('type', StockMovement::SALE)->count())->toBe(22)
-        ->and($productos[19]->fresh()->stock)->toBe(98);
+        ->and(stockOf($productos[19]))->toBe(98);
 });

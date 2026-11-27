@@ -16,13 +16,10 @@ class PromotionController extends Controller
 
     public function index()
     {
-        $promotions = Promotion::with('product.category.branch')
-            ->when(! $this->isGlobalUser(), function ($query) {
-                $branchId = $this->currentBranchId();
-                $query->whereHas('product.category', function ($q) use ($branchId) {
-                    $q->where('id_branches', $branchId);
-                });
-            })
+        // Cada promoción es de una sucursal (ADR-010): el personal ve las de la suya.
+        $promotions = Promotion::with(['product:id,name,unit_price,promotion_discount,image', 'branch:id,name'])
+            ->when(! $this->isGlobalUser(), fn ($query) => $query->where('branch_id', $this->currentBranchId()))
+            ->orderBy('name_promotion')
             ->get();
 
         return Inertia::render('promotions/index', [
@@ -40,10 +37,13 @@ class PromotionController extends Controller
             'image' => ['nullable', 'image', 'max:2048'],
             'price' => ['required', 'numeric', 'min:0'],
             'state' => ['required', 'in:active,inactive'],
+            'branch_id' => ['nullable', 'integer'],
         ]);
 
-        // Todos los productos de la promoción son de una sucursal accesible para el usuario (S-H11).
-        $this->branchOfItems($request, $validated['item']);
+        // La promoción es de la sucursal del usuario (o la que elige un usuario global), y todos sus
+        // productos deben manejarse en ella (S-H11, ADR-010).
+        $branchId = $this->operatingBranchId($validated['branch_id'] ?? null);
+        $this->ensureItemsCarriedBy($branchId, $validated['item']);
 
         $imagePath = null;
         if ($request->hasFile('image')) {
@@ -52,6 +52,7 @@ class PromotionController extends Controller
 
         foreach ($validated['item'] as $item) {
             Promotion::create([
+                'branch_id' => $branchId,
                 'id_products' => $item['id'],
                 'name_promotion' => $validated['name_promotion'],
                 'image' => $imagePath,
@@ -65,7 +66,7 @@ class PromotionController extends Controller
 
     public function update(Request $request, string $id_promotion)
     {
-        $promotion = Promotion::query()->with('product.category')->findOrFail($id_promotion);
+        $promotion = Promotion::query()->findOrFail($id_promotion);
         $this->authorize('update', $promotion);
         $oldName = $promotion->getOriginal('name_promotion');
         $branchId = $promotion->branchId();
@@ -79,8 +80,8 @@ class PromotionController extends Controller
             'state' => ['required', 'in:active,inactive'],
         ]);
 
-        // Los productos nuevos deben ser de la misma sucursal que la promoción.
-        abort_unless($this->branchOfItems($request, $validated['item']) === $branchId, 422, 'Los productos deben ser de la sucursal de la promoción.');
+        // Los productos nuevos deben manejarse en la sucursal de la promoción.
+        $this->ensureItemsCarriedBy((int) $branchId, $validated['item']);
 
         // Resolve image
         $imagePath = Promotion::group($oldName, $branchId)->value('image');
@@ -96,6 +97,7 @@ class PromotionController extends Controller
 
         foreach ($validated['item'] as $prod) {
             Promotion::create([
+                'branch_id' => $branchId,
                 'id_products' => $prod['id'],
                 'name_promotion' => $validated['name_promotion'],
                 'image' => $imagePath,
@@ -109,7 +111,7 @@ class PromotionController extends Controller
 
     public function destroy(string $id_promotion)
     {
-        $promotion = Promotion::query()->with('product.category')->findOrFail($id_promotion);
+        $promotion = Promotion::query()->findOrFail($id_promotion);
         $this->authorize('delete', $promotion);
         $nameDelete = $promotion->name_promotion;
         $branchId = $promotion->branchId();
@@ -128,28 +130,18 @@ class PromotionController extends Controller
     }
 
     /**
-     * Sucursal de los productos de una promoción: debe ser una sola y accesible para el usuario.
+     * Todos los productos de la promoción se manejan en su sucursal.
      *
      * @param  list<array{id: int|string}>  $items
      */
-    private function branchOfItems(Request $request, array $items): int
+    private function ensureItemsCarriedBy(int $branchId, array $items): void
     {
-        $branchIds = Products::query()
-            ->whereIn('products.id', collect($items)->pluck('id'))
-            ->join('categories', 'categories.id', '=', 'products.id_categories')
-            ->distinct()
-            ->pluck('categories.id_branches');
-
-        if ($branchIds->count() !== 1) {
+        $ids = collect($items)->pluck('id')->map(fn ($id) => (int) $id)->unique();
+        if (Products::query()->whereIn('id', $ids)->carriedBy($branchId)->count() !== $ids->count()) {
             throw ValidationException::withMessages([
-                'item' => 'Todos los productos de la promoción deben ser de la misma sucursal.',
+                'item' => 'Todos los productos de la promoción deben venderse en su sucursal.',
             ]);
         }
-
-        $branchId = (int) $branchIds->first();
-        abort_unless($request->user()->canAccessBranch($branchId), 403, 'No puedes crear promociones con productos de otra sucursal.');
-
-        return $branchId;
     }
 
     private function promotionImagePathForDeletion(?string $imagePath): ?string

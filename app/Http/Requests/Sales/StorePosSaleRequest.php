@@ -23,6 +23,8 @@ final class StorePosSaleRequest extends FormRequest
     {
         return [
             'id_customers' => 'required|exists:customers,id',
+            // Solo lo usa un usuario global (para el personal de sucursal manda su sucursal).
+            'branch_id' => 'nullable|integer|exists:branches,id',
             'igv' => 'nullable', // obsoleto: el IGV está incluido en el precio (se ignora)
             'payment_method' => 'required|in:cash,card,yape,plin',
             'voucher' => 'required|in:ticket,invoice',

@@ -27,6 +27,10 @@ class StockMovement extends Model
 
     public const ADJUSTMENT = 'adjustment';
 
+    public const TRANSFER_OUT = 'transfer_out';
+
+    public const TRANSFER_IN = 'transfer_in';
+
     public const LABELS = [
         self::INITIAL => 'Saldo inicial',
         self::SALE => 'Venta en caja',
@@ -34,6 +38,8 @@ class StockMovement extends Model
         self::RELEASE => 'Devolución al stock',
         self::PURCHASE => 'Compra recibida',
         self::ADJUSTMENT => 'Ajuste manual',
+        self::TRANSFER_OUT => 'Transferencia enviada',
+        self::TRANSFER_IN => 'Transferencia recibida',
     ];
 
     public const UPDATED_AT = null;

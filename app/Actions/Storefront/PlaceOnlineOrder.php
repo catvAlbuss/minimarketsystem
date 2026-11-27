@@ -96,20 +96,18 @@ final class PlaceOnlineOrder
             throw new ConflictHttpException('Tienes muchos pedidos pendientes de confirmar. Espera a que la tienda los revise o acércate al local.');
         }
 
-        $products = Products::query()
-            ->with('category')
-            ->whereIn('id', $quantities->keys())
-            ->orderBy('id') // orden fijo de bloqueo: evita deadlocks entre pedidos simultáneos
-            ->lock(StockLedger::LOCK)
-            ->get()
-            ->keyBy('id');
+        $products = Products::query()->whereIn('id', $quantities->keys())->get()->keyBy('id');
+        $branch = $this->resolveBranch($validated, $quantities->keys()->map(fn ($id) => (int) $id)->all());
 
-        // Unidades ya apartadas por otros pedidos online pendientes (las filas de producto están bloqueadas:
-        // dos pedidos simultáneos ven el mismo valor en orden).
+        // Saldos de la sucursal bloqueados (en orden de producto: sin deadlocks entre pedidos y cajas).
+        // Dos pedidos simultáneos ven los saldos y las reservas en orden, no a la vez.
+        $stock = $this->ledger->lockBalances($branch->id, $quantities->keys()->map(fn ($id) => (int) $id)->all());
+
+        // Unidades ya apartadas por otros pedidos online pendientes de esta sucursal.
         // Parte de los pedidos pendientes (índice parcial sales_pending_idx), no del historial completo
         // de cada producto: un producto popular tiene cientos de miles de líneas vendidas.
         $pendingReserved = SaleDetail::query()
-            ->whereIn('sale_details.id_sales', Sale::query()->where('status', 'pending_activation')->select('id'))
+            ->whereIn('sale_details.id_sales', Sale::query()->where('status', 'pending_activation')->where('branch_id', $branch->id)->select('id'))
             ->whereIn('sale_details.id_products', $quantities->keys())
             ->groupBy('sale_details.id_products')
             ->selectRaw('sale_details.id_products, SUM(sale_details.quantity) AS reserved')
@@ -129,21 +127,15 @@ final class PlaceOnlineOrder
                 ]);
             }
 
-            if ((int) $product->stock < $quantity) {
+            if ($stock[$productId] < $quantity) {
                 throw new ConflictHttpException("No hay stock suficiente de «{$product->name}».");
             }
 
             // Tope de reserva online: la tienda física conserva su parte del inventario (A1).
             $reserved = (int) ($pendingReserved[$productId] ?? 0);
-            $reservable = max((int) floor(((int) $product->stock + $reserved) * $maxShare), 1);
+            $reservable = max((int) floor(($stock[$productId] + $reserved) * $maxShare), 1);
             if ($reserved + $quantity > $reservable) {
                 throw new ConflictHttpException("Por ahora no podemos apartar más unidades de «{$product->name}» en pedidos online. Inténtalo más tarde o acércate a la tienda.");
-            }
-
-            if (isset($validated['branch_id']) && (int) $product->category->id_branches !== (int) $validated['branch_id']) {
-                throw ValidationException::withMessages([
-                    'items' => ["«{$product->name}» no pertenece a la tienda elegida."],
-                ]);
             }
 
             $unitPrice = Pricing::finalUnitPrice($product);
@@ -157,17 +149,9 @@ final class PlaceOnlineOrder
             $total += $subTotal;
         }
 
-        // Un pedido online es de una sola sucursal (la del catálogo elegido).
-        $branchIds = collect($lines)->map(fn (array $line) => (int) $line['product']->category->id_branches)->unique();
-        if ($branchIds->count() !== 1) {
-            throw ValidationException::withMessages([
-                'items' => ['Todos los productos del pedido deben ser de la misma tienda.'],
-            ]);
-        }
-
         $deliveryType = $validated['delivery_type'] ?? 'store';
         $deliveryDistance = $deliveryType === 'delivery'
-            ? $this->deliveryDistanceKm(Branch::findOrFail($branchIds->first()), $validated)
+            ? $this->deliveryDistanceKm($branch, $validated)
             : null;
         $deliveryFee = $deliveryDistance === null
             ? 0.0
@@ -176,7 +160,7 @@ final class PlaceOnlineOrder
         $contact = $validated['customer'] ?? null;
 
         $sale = Sale::create([
-            'branch_id' => $branchIds->first(),
+            'branch_id' => $branch->id,
             'id_customers' => $this->resolveCustomer($contact)->id,
             'id_users' => $this->systemCashier()->id,
             'voucher_number' => $this->generateVoucherNumber(),
@@ -204,12 +188,41 @@ final class PlaceOnlineOrder
 
         SaleDetail::insertLines($sale, $lines);
         $this->ledger->moveMany(
+            $branch->id,
             collect($lines)->mapWithKeys(fn (array $line) => [$line['product']->id => -$line['quantity']])->all(),
             StockMovement::ONLINE_ORDER,
             $sale,
         );
 
         return $sale->load('saleDetails.product:id,name');
+    }
+
+    /**
+     * Sucursal del pedido (ADR-010: el catálogo es compartido y el stock es de cada sucursal). La que eligió
+     * el cliente, si está activa; si no eligió, la única sucursal activa que maneja todos los productos del
+     * carrito. Con varias posibles, el cliente debe elegir.
+     *
+     * @param  array<string, mixed>  $validated
+     * @param  list<int>  $productIds
+     */
+    private function resolveBranch(array $validated, array $productIds): Branch
+    {
+        $candidates = Branch::query()
+            ->where('state', 'active')
+            ->when(isset($validated['branch_id']), fn ($q) => $q->whereKey($validated['branch_id']))
+            ->whereHas('inventoryStocks', fn ($q) => $q->whereIn('product_id', $productIds), '=', count($productIds))
+            ->orderBy('id')
+            ->get();
+
+        if ($candidates->count() === 1) {
+            return $candidates->first();
+        }
+
+        throw ValidationException::withMessages([
+            'branch_id' => [$candidates->isEmpty()
+                ? 'Algunos productos del carrito no se venden en la tienda elegida. Actualiza tu carrito.'
+                : 'Elige la tienda donde quieres recibir o recoger tu pedido.'],
+        ]);
     }
 
     /**

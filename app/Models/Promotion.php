@@ -20,6 +20,7 @@ class Promotion extends Model
     public const TENANT_CACHE_AREAS = ['catalog'];
 
     protected $fillable = [
+        'branch_id',
         'id_products',
         'name_promotion',
         'image',
@@ -37,12 +38,15 @@ class Promotion extends Model
         return $this->belongsTo(Products::class, 'id_products');
     }
 
-    /** Sucursal de la promoción: la de la categoría de su producto. */
+    /** Sucursal de la promoción (ADR-010: columna propia; antes se deducía de la categoría del producto). */
     public function branchId(): ?int
     {
-        $branchId = $this->product?->category?->id_branches;
+        return $this->branch_id === null ? null : (int) $this->branch_id;
+    }
 
-        return $branchId === null ? null : (int) $branchId;
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     /**
@@ -52,7 +56,7 @@ class Promotion extends Model
     public function scopeGroup(Builder $query, string $name, ?int $branchId): Builder
     {
         return $query->where('name_promotion', $name)
-            ->whereHas('product.category', fn (Builder $q) => $q->where('id_branches', $branchId));
+            ->where('branch_id', $branchId);
     }
 
     public function getImageAttribute(?string $value): ?string

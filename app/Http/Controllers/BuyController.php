@@ -6,13 +6,13 @@ use App\Actions\Purchases\UpdatePurchase;
 use App\Concerns\HasBranchScope;
 use App\Http\Requests\Purchases\UpdatePurchaseRequest;
 use App\Models\Buy;
+use App\Models\InventoryStock;
 use App\Models\Products;
 use App\Models\Provider;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class BuyController extends Controller
@@ -44,14 +44,20 @@ class BuyController extends Controller
         // Products with low stock (<=5) to suggest reorders. Status: 0 -> 'red', 1-5 -> 'yellow'
         // Lista de trabajo para reponer: los más urgentes primero y con tope (con un catálogo grande
         // eran miles de productos con todas sus columnas en cada carga, Fase 2.4).
-        $lowStockProducts = Products::query()
-            ->select(['id', 'code', 'name', 'stock', 'unit_price'])
-            ->where('stock', '<=', 5)
-            ->when(! $this->isGlobalUser(), fn ($q) => $this->scopeByBranchOnProducts($q))
-            ->orderBy('stock')
-            ->orderBy('name')
+        // Por sucursal (ADR-010): la del usuario, o la que elige un usuario global (por defecto, la primera).
+        $branches = $this->availableBranches();
+        $stockBranchId = $this->isGlobalUser()
+            ? ($branches->firstWhere('id', request()->integer('branch_id'))?->id ?? $branches->first()?->id)
+            : $this->currentBranchId();
+        $lowStockProducts = InventoryStock::query()
+            ->join('products', 'products.id', '=', 'inventory_stocks.product_id')
+            ->whereNull('products.deleted_at')
+            ->where('inventory_stocks.quantity', '<=', 5)
+            ->where('inventory_stocks.branch_id', $stockBranchId)
+            ->orderBy('inventory_stocks.quantity')
+            ->orderBy('products.name')
             ->limit(self::LOW_STOCK_LIMIT)
-            ->get()
+            ->get(['products.id', 'products.code', 'products.name', 'products.unit_price', 'inventory_stocks.quantity as stock', 'inventory_stocks.branch_id'])
             ->map(function ($p) {
                 $p->reorder_level = $p->stock === 0 ? 'red' : 'yellow';
 
@@ -62,7 +68,8 @@ class BuyController extends Controller
             'buys' => $buys,
             'providers' => $providers,
             'users' => $users,
-            'branches' => $this->availableBranches(),
+            'branches' => $branches,
+            'stock_branch_id' => $stockBranchId,
             'low_stock_products' => $lowStockProducts,
         ]);
     }
@@ -129,23 +136,12 @@ class BuyController extends Controller
             'items.*.id_products' => 'required|exists:products,id',
             'items.*.quantity' => 'required|integer|min:1',
             'payment_method' => 'nullable|in:cash,card,yape,plin',
+            'branch_id' => 'nullable|integer',
         ]);
 
-        // La orden es de la sucursal de sus productos: una sola, accesible para el usuario.
-        $branchIds = Products::query()
-            ->whereIn('products.id', collect($data['items'])->pluck('id_products'))
-            ->join('categories', 'categories.id', '=', 'products.id_categories')
-            ->distinct()
-            ->pluck('categories.id_branches');
-
-        if ($branchIds->count() !== 1) {
-            throw ValidationException::withMessages([
-                'items' => 'Todos los productos de una orden deben ser de la misma sucursal.',
-            ]);
-        }
-
-        $branchId = (int) $branchIds->first();
-        abort_unless($request->user()->canAccessBranch($branchId), 403, 'No puedes pedir productos de otra sucursal.');
+        // La orden es de la sucursal que compra: la del usuario o la que elige un usuario global. El
+        // catálogo es compartido (ADR-010): se puede pedir un producto que la sucursal aún no maneja.
+        $branchId = $this->operatingBranchId($data['branch_id'] ?? null);
 
         $userId = $request->user()->id;
 

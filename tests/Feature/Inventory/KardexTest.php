@@ -3,6 +3,7 @@
 use App\Inventory\StockLedger;
 use App\Models\Buy;
 use App\Models\Customer;
+use App\Models\InventoryStock;
 use App\Models\Products;
 use App\Models\Provider;
 use App\Models\Sale;
@@ -32,10 +33,12 @@ function movementsOf(Products $product): array
         ->map(fn (StockMovement $m) => [$m->type, $m->quantity, $m->balance_after])->all();
 }
 
+/** El saldo de cada producto en cada sucursal es la suma de sus movimientos en esa sucursal. */
 function assertStockMatchesKardex(): void
 {
-    Products::withTrashed()->get()->each(fn (Products $p) => expect((int) StockMovement::where('product_id', $p->id)->sum('quantity'))
-        ->toBe((int) $p->stock, "El kardex de «{$p->name}» no cuadra con su stock"));
+    InventoryStock::query()->get()->each(fn (InventoryStock $s) => expect((int) StockMovement::where('product_id', $s->product_id)
+        ->where('branch_id', $s->branch_id)->sum('quantity'))
+        ->toBe($s->quantity, "El kardex del producto {$s->product_id} no cuadra en la sucursal {$s->branch_id}"));
 }
 
 test('una venta en caja queda en el kardex con su documento y quién la hizo', function () {
@@ -80,7 +83,7 @@ test('cambiar el stock desde la ficha del producto es un ajuste registrado (ante
 
     $ajuste = StockMovement::where('type', StockMovement::ADJUSTMENT)->sole();
     expect([$ajuste->quantity, $ajuste->balance_after, $ajuste->user_id])->toBe([-5, 45, $this->admin->id])
-        ->and($this->product->fresh()->stock)->toBe(45);
+        ->and(stockOf($this->product))->toBe(45);
 });
 
 test('el alta de un producto registra su saldo inicial', function () {
@@ -103,7 +106,7 @@ test('recibir una compra suma su stock una sola vez; después no se deshace ni s
         'id_provider' => $provider->id, 'items' => [['id_products' => $this->product->id, 'quantity' => 24]],
     ])->assertSessionHasNoErrors();
     $buy = Buy::sole();
-    expect($this->product->fresh()->stock)->toBe(50); // pedida, aún no recibida
+    expect(stockOf($this->product))->toBe(50); // pedida, aún no recibida
 
     $recibir = fn (string $estado) => $this->actingAs($this->admin)->put(route('buys.update', $buy), [
         'id_provider' => $provider->id, 'total' => $buy->total, 'payment_method' => 'cash', 'payment_status' => $estado,
@@ -129,15 +132,15 @@ test('el kardex cuadra con el stock tras un día mezclado de operaciones', funct
     $venta([['id' => $otro->id, 'quantity' => 40]])->assertConflict(); // rechazada: no deja rastro
     $this->postJson('/api/storefront/checkout', ['items' => [['product_id' => $otro->id, 'quantity' => 3]]])->assertCreated();
     $this->actingAs(staffUser('root'))->delete(route('sales.destroy', Sale::where('status', 'completed')->first()));
-    app(StockLedger::class)->move($this->product->fresh(), -1, StockMovement::ADJUSTMENT, null, 'Merma');
+    app(StockLedger::class)->move($this->product->id, $this->branch->id, -1, StockMovement::ADJUSTMENT, null, 'Merma');
 
     assertStockMatchesKardex();
-    expect($this->product->fresh()->stock)->toBe(49)
-        ->and($otro->fresh()->stock)->toBe(27);
+    expect(stockOf($this->product))->toBe(49)
+        ->and(stockOf($otro))->toBe(27);
 });
 
 test('el kardex no permite saldos negativos ni modificar movimientos', function () {
-    expect(fn () => app(StockLedger::class)->move($this->product, -51, StockMovement::ADJUSTMENT))
+    expect(fn () => app(StockLedger::class)->move($this->product->id, $this->branch->id, -51, StockMovement::ADJUSTMENT))
         ->toThrow(ConflictHttpException::class);
 
     $movement = StockMovement::first();

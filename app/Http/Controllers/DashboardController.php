@@ -6,6 +6,7 @@ use App\Concerns\HasBranchScope;
 use App\Models\Branch;
 use App\Models\Buy;
 use App\Models\Category;
+use App\Models\InventoryStock;
 use App\Models\Products;
 use App\Models\Provider;
 use App\Models\Sale;
@@ -41,19 +42,22 @@ class DashboardController extends Controller
 
         // ── Base queries scoped by branch ───────────────────────────────
         $salesQ = Sale::query();
+        // Productos del catálogo; con sucursal, los que ella maneja (ADR-010).
         $productsQ = Products::query()->where('state', 'active');
+        $stockQ = InventoryStock::query()->whereHas('product', fn ($q) => $q->where('state', 'active'));
         $buysQ = Buy::query();
 
         if (! $isGlobal) {
             $salesQ->where('branch_id', $branchId);
-            $productsQ->whereHas('category', fn ($q) => $q->where('id_branches', $branchId));
+            $productsQ->carriedBy($branchId);
+            $stockQ->where('branch_id', $branchId);
             $buysQ->where('branch_id', $branchId);
         }
 
         // ── Stats ────────────────────────────────────────────────────────
         // Cacheados 60 s por alcance (todas las sucursales o una): varias personas abriendo el panel
         // no repiten las mismas sumas. Las ventas no invalidan: el panel tolera un minuto de atraso.
-        $stats = app(TenantCache::class)->remember('dashboard', 'stats:'.($isGlobal ? 'all' : $branchId), 60, function () use ($salesQ, $productsQ): array {
+        $stats = app(TenantCache::class)->remember('dashboard', 'stats:'.($isGlobal ? 'all' : $branchId), 60, function () use ($salesQ, $productsQ, $stockQ): array {
             // Rangos con >= y < para usar el índice por fecha; sin sumar toda la historia en cada carga.
             $today = ReportPeriod::today()->apply((clone $salesQ)->whereNotIn('status', Sale::STOCK_RELEASED_STATUSES))
                 ->selectRaw('COUNT(*) as sales_count, COALESCE(SUM(total), 0) as revenue')->first();
@@ -63,7 +67,8 @@ class DashboardController extends Controller
                 'today_sales' => (int) $today->sales_count,
                 'today_revenue' => round((float) $today->revenue, 2),
                 'month_revenue' => round((float) $monthRevenue, 2),
-                'low_stock' => (clone $productsQ)->where('stock', '<=', 5)->count(),
+                // Global: filas de sucursal con stock bajo (un producto puede faltar en varias sedes).
+                'low_stock' => (clone $stockQ)->where('quantity', '<=', 5)->count(),
                 'total_products' => (clone $productsQ)->count(),
                 'with_discount' => (clone $productsQ)->where('promotion_discount', '>', 0)->count(),
             ];
@@ -95,7 +100,7 @@ class DashboardController extends Controller
 
         // ── Branches (global = all; scoped = only theirs) ───────────────
         $branchesQ = Branch::select('id', 'name', 'address', 'state', 'opening_time', 'closing_time')
-            ->withCount(['categories', 'users']);
+            ->withCount(['inventoryStocks as products_count', 'users']);
         if (! $isGlobal) {
             $branchesQ->where('id', $branchId);
         }

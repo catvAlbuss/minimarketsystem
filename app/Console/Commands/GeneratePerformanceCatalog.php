@@ -15,8 +15,8 @@ use Illuminate\Support\Facades\DB;
  * Catálogo sintético para medir rendimiento (Fase 2.4, docs/08-rendimiento.md): la caja, el inventario
  * y la tienda deben responder igual con 5 000, 50 000 o 200 000 productos que con 10.
  *
- * Inserta por lotes, sin Eloquent, y registra el saldo inicial de cada producto en el kardex para que
- * products.stock siga cuadrando con stock_movements. Solo en local y testing.
+ * Inserta por lotes, sin Eloquent: el producto en el catálogo, su stock en la sucursal y el saldo
+ * inicial en el kardex, para que inventory_stocks siga cuadrando con stock_movements. Solo en local y testing.
  */
 #[Signature('catalog:generate {tenant : Subdominio (slug) del minimarket} {--products=5000 : Cantidad de productos} {--branch= : Id de la sucursal (por defecto, la primera)}')]
 #[Description('Genera un catálogo grande de prueba para medir el rendimiento (solo local/testing)')]
@@ -63,7 +63,7 @@ class GeneratePerformanceCatalog extends Command
             }
 
             $categoryIds = collect(self::CATEGORIES)->map(fn (string $name) => Category::query()->firstOrCreate(
-                ['id_branches' => $branch->id, 'name' => "{$name} (rendimiento)"],
+                ['name' => "{$name} (rendimiento)"],
                 ['description' => 'Catálogo sintético de rendimiento'],
             )->id)->all();
 
@@ -75,12 +75,18 @@ class GeneratePerformanceCatalog extends Command
                     $numbers = range($start + $offset + 1, $start + min($offset + self::CHUNK, $total));
                     DB::table('products')->insert(array_map(fn (int $n) => $this->productRow($n, $categoryIds), $numbers));
 
-                    // Saldo inicial en el kardex de los productos recién insertados.
+                    // Stock de la sucursal y su saldo inicial en el kardex (ADR-010).
                     $codes = array_map(fn (int $n) => self::CODE_PREFIX.str_pad((string) $n, 7, '0', STR_PAD_LEFT), $numbers);
+                    $stockOf = 'CASE WHEN substring(code from 6)::int % 7 = 0 THEN 0 ELSE 10 + substring(code from 6)::int % 90 END';
+                    DB::table('inventory_stocks')->insertUsing(
+                        ['branch_id', 'product_id', 'quantity', 'created_at', 'updated_at'],
+                        DB::table('products')->whereIn('code', $codes)->selectRaw("?, id, {$stockOf}, now(), now()", [$branch->id]),
+                    );
                     DB::table('stock_movements')->insertUsing(
                         ['branch_id', 'product_id', 'type', 'quantity', 'balance_after', 'reason'],
-                        DB::table('products')->whereIn('code', $codes)
-                            ->selectRaw("?, id, 'initial', stock, stock, 'Catálogo de rendimiento'", [$branch->id]),
+                        DB::table('inventory_stocks')->where('branch_id', $branch->id)
+                            ->whereIn('product_id', DB::table('products')->whereIn('code', $codes)->select('id'))
+                            ->selectRaw("branch_id, product_id, 'initial', quantity, quantity, 'Catálogo de rendimiento'"),
                     );
                 });
                 $bar->advance(min(self::CHUNK, $total - $offset));
@@ -113,7 +119,6 @@ class GeneratePerformanceCatalog extends Command
             'description' => "{$item} marca {$brand}, presentación de {$size}",
             'unit_price' => $price,
             'higher_price' => round($price * 0.9, 2),
-            'stock' => $number % 7 === 0 ? 0 : 10 + $number % 90,
             'expiration_date' => now()->addDays(30 + $number % 700)->toDateString(),
             'promotion_discount' => $number % 11 === 0 ? 10 : 0,
             'state' => 'active',

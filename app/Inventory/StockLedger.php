@@ -2,26 +2,22 @@
 
 namespace App\Inventory;
 
-use App\Models\Products;
 use App\Tenancy\TenantContext;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 /**
- * Único punto del sistema que modifica el stock (Fase 2.2).
+ * Único punto del sistema que modifica el stock (Fase 2.2; por sucursal desde ADR-010).
  *
- * Cada cambio, dentro de una transacción y con las filas de producto bloqueadas: valida que ningún
- * saldo quede negativo, actualiza products.stock y registra el movimiento en el kardex con el saldo
- * resultante, el documento que lo causó (venta, compra…) y quién lo hizo. Así products.stock siempre
- * se puede explicar sumando sus movimientos.
+ * El saldo vive en inventory_stocks (una fila por sucursal y producto). Cada cambio, dentro de una
+ * transacción y con esas filas bloqueadas: valida que ningún saldo quede negativo, actualiza el saldo y
+ * registra el movimiento en el kardex con el saldo resultante, la sucursal, el documento que lo causó y
+ * quién lo hizo. Así el stock de cada sucursal siempre se explica sumando sus movimientos.
  *
- * Con muchas cajas vendiendo a la vez (Fase 2.4), las filas de los productos más vendidos son el
- * cuello de botella: una venta de N líneas hace 3 consultas en total (bloqueo, UPDATE y INSERT en
- * lote) en lugar de unas 5 por línea, y el bloqueo es FOR NO KEY UPDATE, que no choca con las claves
- * foráneas (insertar una línea de compra o una promoción que apunta al producto no espera a la caja).
- * Los productos se bloquean siempre en orden de id: dos ventas con los mismos productos no se
- * interbloquean.
+ * Con muchas cajas a la vez (Fase 2.4): una operación de N productos hace 4 consultas (alta de filas
+ * faltantes, bloqueo, UPDATE e INSERT en lote), bloquea en orden de producto (sin interbloqueos) y con
+ * FOR NO KEY UPDATE, que no choca con las claves foráneas.
  */
 final class StockLedger
 {
@@ -29,24 +25,51 @@ final class StockLedger
 
     /**
      * @param  int  $quantity  con signo: positivo entra al stock, negativo sale
+     * @return int saldo resultante en la sucursal
      *
      * @throws ConflictHttpException si el stock quedaría negativo
      */
-    public function move(Products $product, int $quantity, string $type, ?Model $reference = null, ?string $reason = null): void
+    public function move(int $productId, int $branchId, int $quantity, string $type, ?Model $reference = null, ?string $reason = null): int
     {
-        $balances = $this->moveMany([$product->getKey() => $quantity], $type, $reference, $reason);
-        $product->setAttribute('stock', $balances[$product->getKey()]);
+        return $this->moveMany($branchId, [$productId => $quantity], $type, $reference, $reason)[$productId] ?? $this->balances($branchId, [$productId])[$productId];
     }
 
     /**
-     * Varios productos en una sola operación (las líneas de una venta, una compra o una devolución).
+     * Bloquea los saldos de la sucursal (en orden de producto) y los devuelve; 0 si no maneja el producto.
+     * Para validar con el saldo vigente antes de mover (caja, pedido online) sin que otra operación lo
+     * cambie en el medio. Debe llamarse dentro de una transacción.
+     *
+     * @param  list<int>  $productIds
+     * @return array<int, int> product_id => saldo
+     */
+    public function lockBalances(int $branchId, array $productIds): array
+    {
+        sort($productIds);
+        $balances = array_fill_keys($productIds, 0);
+
+        DB::table('inventory_stocks')
+            ->where('branch_id', $branchId)
+            ->whereIn('product_id', $productIds)
+            ->orderBy('product_id')
+            ->lock(self::LOCK)
+            ->pluck('quantity', 'product_id')
+            ->each(function ($quantity, $productId) use (&$balances): void {
+                $balances[(int) $productId] = (int) $quantity;
+            });
+
+        return $balances;
+    }
+
+    /**
+     * Varios productos de una sucursal en una sola operación (las líneas de una venta, una compra, una
+     * transferencia o una devolución).
      *
      * @param  array<int, int>  $quantities  product_id => cantidad con signo
      * @return array<int, int> product_id => saldo resultante
      *
-     * @throws ConflictHttpException si algún stock quedaría negativo (y no se aplica ninguno)
+     * @throws ConflictHttpException si algún saldo quedaría negativo (y no se aplica ninguno)
      */
-    public function moveMany(array $quantities, string $type, ?Model $reference = null, ?string $reason = null): array
+    public function moveMany(int $branchId, array $quantities, string $type, ?Model $reference = null, ?string $reason = null): array
     {
         $quantities = array_filter($quantities, fn (int $quantity) => $quantity !== 0);
         if ($quantities === []) {
@@ -54,37 +77,39 @@ final class StockLedger
         }
         ksort($quantities);
 
-        return DB::transaction(function () use ($quantities, $type, $reference, $reason): array {
-            // Saldo leído bajo el bloqueo (reentrante si el llamador ya lo tomó), no el de los objetos en memoria.
-            $locked = Products::withTrashed()
-                ->leftJoin('categories', 'categories.id', '=', 'products.id_categories')
-                ->whereIn('products.id', array_keys($quantities))
-                ->orderBy('products.id')
-                ->lock(self::LOCK.' of products')
-                ->get(['products.id', 'products.name', 'products.stock', 'categories.id_branches'])
-                ->keyBy('id');
+        return DB::transaction(function () use ($branchId, $quantities, $type, $reference, $reason): array {
+            // Sin minimarket en el contexto falla cerrado (las inserciones directas fijan tenant_id).
+            $tenantId = app(TenantContext::class)->getOrFail()->id;
+            $productIds = array_keys($quantities);
+
+            // Una entrada (compra, transferencia) puede ser la primera vez que la sucursal maneja el producto.
+            $values = implode(', ', array_fill(0, count($productIds), '(?, ?, ?, 0, now(), now())'));
+            DB::insert(
+                "INSERT INTO inventory_stocks (tenant_id, branch_id, product_id, quantity, created_at, updated_at) VALUES {$values} ON CONFLICT (branch_id, product_id) DO NOTHING",
+                array_merge(...array_map(fn (int $productId) => [$tenantId, $branchId, $productId], $productIds)),
+            );
+
+            $current = $this->lockBalances($branchId, $productIds);
 
             $balances = [];
             foreach ($quantities as $productId => $quantity) {
-                $product = $locked->get($productId) ?? throw new ConflictHttpException('Uno de los productos ya no existe.');
-                $balances[$productId] = (int) $product->stock + $quantity;
-
+                $balances[$productId] = $current[$productId] + $quantity;
                 if ($balances[$productId] < 0) {
-                    throw new ConflictHttpException("Stock insuficiente de «{$product->name}»: quedan {$product->stock}.");
+                    $name = DB::table('products')->where('id', $productId)->value('name');
+
+                    throw new ConflictHttpException("Stock insuficiente de «{$name}»: quedan {$current[$productId]}.");
                 }
             }
 
-            $values = implode(', ', array_fill(0, count($balances), '(?::bigint, ?::integer)'));
+            $rows = implode(', ', array_fill(0, count($balances), '(?::bigint, ?::integer)'));
             DB::update(
-                "UPDATE products SET stock = v.stock, updated_at = now() FROM (VALUES {$values}) AS v(id, stock) WHERE products.id = v.id",
-                array_merge(...array_map(fn (int $id, int $stock) => [$id, $stock], array_keys($balances), $balances)),
+                "UPDATE inventory_stocks SET quantity = v.quantity, updated_at = now() FROM (VALUES {$rows}) AS v(product_id, quantity) WHERE inventory_stocks.branch_id = ? AND inventory_stocks.product_id = v.product_id",
+                [...array_merge(...array_map(fn (int $id, int $quantity) => [$id, $quantity], array_keys($balances), $balances)), $branchId],
             );
 
-            // Inserción directa en lote: el minimarket se fija explícito (sin contexto, falla cerrado).
-            $tenantId = app(TenantContext::class)->getOrFail()->id;
             DB::table('stock_movements')->insert(array_map(fn (int $productId) => [
                 'tenant_id' => $tenantId,
-                'branch_id' => $locked[$productId]->id_branches,
+                'branch_id' => $branchId,
                 'product_id' => $productId,
                 'type' => $type,
                 'quantity' => $quantities[$productId],
@@ -93,9 +118,20 @@ final class StockLedger
                 'reference_id' => $reference?->getKey(),
                 'user_id' => auth()->id(),
                 'reason' => $reason,
-            ], array_keys($quantities)));
+            ], $productIds));
 
             return $balances;
         });
+    }
+
+    /**
+     * @param  list<int>  $productIds
+     * @return array<int, int>
+     */
+    private function balances(int $branchId, array $productIds): array
+    {
+        return array_replace(array_fill_keys($productIds, 0), DB::table('inventory_stocks')
+            ->where('branch_id', $branchId)->whereIn('product_id', $productIds)->pluck('quantity', 'product_id')
+            ->map(fn ($quantity) => (int) $quantity)->all());
     }
 }

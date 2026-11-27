@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, useForm } from '@inertiajs/vue3';
+import { Head, router, useForm } from '@inertiajs/vue3';
 import Swal from 'sweetalert2';
 import { computed, reactive, ref } from 'vue';
 import BuyController from '@/actions/App/Http/Controllers/BuyController';
@@ -30,6 +30,9 @@ type Props = {
     providers: Provider[];
     users: User[];
     low_stock_products?: Product[];
+    // Sucursal de la reposición: la orden de compra se registra en ella (ADR-010).
+    branches: { id: number; name: string }[];
+    stock_branch_id: number | null;
 };
 
 const props = defineProps<Props>();
@@ -70,14 +73,24 @@ const selectedProviderName = computed(() => {
 });
 
 const orderForm = useForm<{
+    branch_id: number | null;
     id_provider: number | string;
     payment_method: string;
     items: { id_products: number; quantity: number }[];
 }>({
+    branch_id: props.stock_branch_id,
     id_provider: props.providers?.[0]?.id ?? '',
     payment_method: 'cash',
     items: [],
 });
+
+const selectStockBranch = (event: Event) => {
+    router.get(
+        buysRoutes.index.url(),
+        { branch_id: (event.target as HTMLSelectElement).value },
+        { preserveScroll: true },
+    );
+};
 
 const deleteForm = useForm({});
 const isDarkMode = (): boolean =>
@@ -534,6 +547,25 @@ const deleteBuy = async (buy: Buy): Promise<void> => {
                         >
                             Alerta preventiva: stock bajo
                         </h2>
+                        <label
+                            v-if="props.branches.length > 1"
+                            class="mt-2 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"
+                        >
+                            Sucursal
+                            <select
+                                :value="props.stock_branch_id ?? ''"
+                                class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                @change="selectStockBranch"
+                            >
+                                <option
+                                    v-for="branch in props.branches"
+                                    :key="branch.id"
+                                    :value="branch.id"
+                                >
+                                    {{ branch.name }}
+                                </option>
+                            </select>
+                        </label>
                         <p class="text-sm text-slate-600 dark:text-slate-400">
                             Productos con stock entre 1 y 5. Usalos para pedidos
                             de reposicion.

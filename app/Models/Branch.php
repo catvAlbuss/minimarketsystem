@@ -43,9 +43,10 @@ class Branch extends Model
         return $this->belongsTo(User::class, 'id_users');
     }
 
-    public function categories(): HasMany
+    /** Stock de los productos que maneja esta sucursal (ADR-010). */
+    public function inventoryStocks(): HasMany
     {
-        return $this->hasMany(Category::class, 'id_branches');
+        return $this->hasMany(InventoryStock::class);
     }
 
     public function users(): HasMany

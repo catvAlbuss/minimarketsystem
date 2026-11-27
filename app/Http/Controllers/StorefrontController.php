@@ -6,6 +6,7 @@ use App\Actions\Storefront\PlaceOnlineOrder;
 use App\Http\Requests\Storefront\CheckoutRequest;
 use App\Models\Branch;
 use App\Models\Category;
+use App\Models\InventoryStock;
 use App\Models\Products;
 use App\Models\Promotion;
 use App\Models\SaleDetail;
@@ -49,27 +50,17 @@ class StorefrontController extends Controller
         ]);
 
         return response()->json($this->cached('catalog', 'categories:'.md5((string) json_encode($validated)), 60, function () use ($validated): array {
+            // Categorías del catálogo con algún producto disponible en la sucursal elegida (o en alguna).
             $categories = Category::query()
-                ->with(['branch:id,name'])
-                ->whereHas('products', function ($query) {
-                    $query->where('state', 'active')
-                        ->where('stock', '>', 0);
-                })
-                ->when(isset($validated['branch_id']), function ($query) use ($validated) {
-                    $query->where('id_branches', $validated['branch_id']);
-                })
+                ->whereHas('products', fn ($query) => $query->where('state', 'active')->availableIn($validated['branch_id'] ?? null))
                 ->orderBy('name')
-                ->get(['id', 'id_branches', 'name', 'description']);
+                ->get(['id', 'name', 'description']);
 
             return [
                 'data' => $categories->map(fn (Category $category) => [
                     'id' => $category->id,
                     'name' => $category->name,
                     'description' => $category->description,
-                    'branch' => [
-                        'id' => $category->branch?->id,
-                        'name' => $category->branch?->name,
-                    ],
                 ])->values(),
             ];
         }));
@@ -90,15 +81,13 @@ class StorefrontController extends Controller
 
         return response()->json($this->cached('catalog', $cacheKey, 60, function () use ($validated, $perPage, $request): array {
 
+            // Stock de la sucursal elegida; sin sucursal, disponible en alguna (el checkout la resuelve).
+            $branchId = $validated['branch_id'] ?? null;
             $products = Products::query()
-                ->with(['category:id,id_branches,name', 'category.branch:id,name'])
+                ->with('category:id,name')
                 ->where('state', 'active')
-                ->where('stock', '>', 0)
-                ->when(isset($validated['branch_id']), function ($query) use ($validated) {
-                    $query->whereHas('category', function ($categoryQuery) use ($validated) {
-                        $categoryQuery->where('id_branches', $validated['branch_id']);
-                    });
-                })
+                ->availableIn($branchId)
+                ->when($branchId !== null, fn ($query) => $query->withBranchStock($branchId), fn ($query) => $query->withTotalStock())
                 ->when(isset($validated['category_id']), function ($query) use ($validated) {
                     $query->where('id_categories', $validated['category_id']);
                 })
@@ -129,26 +118,28 @@ class StorefrontController extends Controller
         ]);
 
         return response()->json($this->cached('catalog', 'promotions:'.md5((string) json_encode($validated)), 60, function () use ($validated): array {
+            // Cada promoción es de una sucursal (ADR-010); sus productos cuentan si hay stock en ella.
             $promotions = Promotion::query()
-                ->with([
-                    'product:id,id_categories,name,image,state,stock',
-                    'product.category:id,id_branches,name',
-                ])
+                ->with('product:id,name,image,state')
                 ->where('state', 'active')
-                ->when(isset($validated['branch_id']), function ($query) use ($validated) {
-                    $query->whereHas('product.category', function ($categoryQuery) use ($validated) {
-                        $categoryQuery->where('id_branches', $validated['branch_id']);
-                    });
-                })
+                ->when(isset($validated['branch_id']), fn ($query) => $query->where('branch_id', $validated['branch_id']))
                 ->get();
 
+            $inStock = InventoryStock::query()
+                ->where('quantity', '>', 0)
+                ->whereIn('product_id', $promotions->pluck('id_products')->unique())
+                ->get(['branch_id', 'product_id'])
+                ->mapWithKeys(fn (InventoryStock $stock) => [$stock->branch_id.':'.$stock->product_id => true]);
+
             $grouped = $promotions
-                ->groupBy('name_promotion')
-                ->map(function ($group, $namePromotion) {
+                ->groupBy(fn (Promotion $promotion) => $promotion->branch_id.'|'.$promotion->name_promotion)
+                ->map(function ($group) use ($inStock) {
                     $first = $group->first();
+                    $namePromotion = $first->name_promotion;
 
                     $items = $group
-                        ->filter(fn (Promotion $promotion) => $promotion->product && $promotion->product->state === 'active' && $promotion->product->stock > 0)
+                        ->filter(fn (Promotion $promotion) => $promotion->product && $promotion->product->state === 'active'
+                            && $inStock->has($promotion->branch_id.':'.$promotion->id_products))
                         ->map(fn (Promotion $promotion) => [
                             'id' => $promotion->product->id,
                             'name' => $promotion->product->name,
@@ -234,10 +225,6 @@ class StorefrontController extends Controller
             'category' => [
                 'id' => $product->category?->id,
                 'name' => $product->category?->name,
-            ],
-            'branch' => [
-                'id' => $product->category?->branch?->id,
-                'name' => $product->category?->branch?->name,
             ],
         ];
     }

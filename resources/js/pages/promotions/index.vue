@@ -9,6 +9,7 @@ import { type BreadcrumbItem } from '@/types';
 
 type Promotion = {
     id: number;
+    branch_id: number | null;
     id_products: number;
     name_promotion: string;
     price: number;
@@ -33,6 +34,8 @@ type Products = {
 
 type Props = {
     promotions: Promotion[];
+    // Sucursales en las que el usuario puede crear promociones (cada promoción es de una).
+    branches: { id: number; name: string }[];
 };
 
 const AddProduct = ref<AddProducts[]>([]);
@@ -43,6 +46,7 @@ const form = useForm({
 });
 
 const imageFile = ref<File | null>(null);
+const branchId = ref<number | null>(null);
 const imagePreviewUrl = ref<string | null>(null);
 
 const onImageChange = (event: Event) => {
@@ -52,6 +56,7 @@ const onImageChange = (event: Event) => {
 };
 
 const props = defineProps<Props>();
+branchId.value = props.branches[0]?.id ?? null;
 const promotion = computed(() => props.promotions);
 // Productos desde el servidor (búsqueda con tope): antes llegaba el catálogo completo en las props.
 const productLookup = useProductLookup();
@@ -124,6 +129,7 @@ const selectedIds = computed(() => {
 
 const resetData = () => {
     editingId.value = null;
+    branchId.value = props.branches[0]?.id ?? null;
     form.reset();
     AddProduct.value = [];
     imageFile.value = null;
@@ -144,6 +150,9 @@ const crearPromotion = async () => {
     formData.append('name_promotion', form.name_promotion);
     formData.append('price', String(total.value));
     formData.append('state', form.state);
+    if (branchId.value) {
+        formData.append('branch_id', String(branchId.value));
+    }
     if (imageFile.value) {
         formData.append('image', imageFile.value);
     }
@@ -176,6 +185,7 @@ const crearPromotion = async () => {
 
 const startEdit = async (prom: Promotion): Promise<void> => {
     editingId.value = prom.id;
+    branchId.value = prom.branch_id;
     form.name_promotion = prom.name_promotion;
     form.state = prom.state;
     imageFile.value = null;
@@ -912,6 +922,28 @@ const remove = (prom: Promotion): void => {
                                         type="text"
                                         class="mt-1 w-full rounded-lg border border-gray-300 bg-gray-50 px-4 py-2.5 text-sm font-semibold text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
                                     />
+                                </div>
+
+                                <div v-if="props.branches.length > 1">
+                                    <Label
+                                        for="promotion_branch"
+                                        class="text-sm font-medium text-gray-700 dark:text-gray-300"
+                                        >Sucursal</Label
+                                    >
+                                    <select
+                                        id="promotion_branch"
+                                        v-model="branchId"
+                                        :disabled="isEditing"
+                                        class="mt-1 w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                                    >
+                                        <option
+                                            v-for="branch in props.branches"
+                                            :key="branch.id"
+                                            :value="branch.id"
+                                        >
+                                            {{ branch.name }}
+                                        </option>
+                                    </select>
                                 </div>
 
                                 <div>

@@ -54,7 +54,7 @@ test('S-H1: un cliente no puede vender desde el POS ni ver el catálogo del pane
     ])->assertForbidden();
 
     $this->actingAs($cliente)->get(route('products.index'))->assertForbidden();
-    expect($product->fresh()->stock)->toBe(50);
+    expect(stockOf($product))->toBe(50);
 });
 
 // ── Ventas (S-H7) ────────────────────────────────────────────────────────────
@@ -124,20 +124,23 @@ test('S-H7: el POS no vende productos de otra sucursal ni mezcla sucursales', fu
         'items' => array_map(fn ($p) => ['id' => $p->id, 'quantity' => 1, 'price_unit' => 10, 'total' => 10], $productos),
     ];
 
-    $this->actingAs($cajeroA)->post(route('sales.store'), $venta([$productoB]))->assertForbidden();
+    // ADR-010: el catálogo es compartido; lo que no maneja la sucursal del cajero no se vende en ella,
+    // y la sucursal de la venta es la del cajero aunque el request pida otra.
+    $this->actingAs($cajeroA)->post(route('sales.store'), $venta([$productoB]))->assertSessionHasErrors('items');
     $this->actingAs($cajeroA)->post(route('sales.store'), $venta([$productoA, $productoB]))->assertSessionHasErrors('items');
+    $this->actingAs($cajeroA)->post(route('sales.store'), [...$venta([$productoB]), 'branch_id' => $this->branchB->id])->assertSessionHasErrors('items');
 
     $this->actingAs($cajeroA)->postJson(route('sales.store'), $venta([$productoA]))->assertOk();
     expect(Sale::latest('id')->first()->branch_id)->toBe($this->branchA->id)
-        ->and($productoB->fresh()->stock)->toBe(50);
+        ->and(stockOf($productoB))->toBe(50);
 });
 
 // ── Promociones (S-H11) ──────────────────────────────────────────────────────
 
 test('S-H11: borrar "2x1" en A no borra el "2x1" de B, y el cajero de A no toca promociones de B', function () {
     $adminA = staffUser('administrator', ['branch_id' => $this->branchA->id]);
-    $promoA = Promotion::create(['id_products' => makeProduct($this->branchA)->id, 'name_promotion' => '2x1', 'price' => 5, 'state' => 'active']);
-    $promoB = Promotion::create(['id_products' => makeProduct($this->branchB)->id, 'name_promotion' => '2x1', 'price' => 5, 'state' => 'active']);
+    $promoA = Promotion::create(['branch_id' => $this->branchA->id, 'id_products' => makeProduct($this->branchA)->id, 'name_promotion' => '2x1', 'price' => 5, 'state' => 'active']);
+    $promoB = Promotion::create(['branch_id' => $this->branchB->id, 'id_products' => makeProduct($this->branchB)->id, 'name_promotion' => '2x1', 'price' => 5, 'state' => 'active']);
 
     $this->actingAs($adminA)->delete(route('promotions.destroy', $promoB))->assertForbidden();
     $this->actingAs($adminA)->delete(route('promotions.destroy', $promoA))->assertRedirect();
@@ -154,14 +157,15 @@ test('S-H11: no se crea una promoción con productos de otra sucursal', function
         'name_promotion' => 'Robada',
         'price' => 1,
         'state' => 'active',
-    ])->assertForbidden();
+        'branch_id' => $this->branchB->id, // se ignora: la promoción es de la sucursal del usuario
+    ])->assertSessionHasErrors('item');
 
     expect(Promotion::where('name_promotion', 'Robada')->exists())->toBeFalse();
 });
 
 // ── Productos (S-M2) ─────────────────────────────────────────────────────────
 
-test('S-M2: el admin de A no mueve un producto a una categoría de B ni edita productos de B', function () {
+test('S-M2: el admin de A edita los productos que maneja su sucursal, no los que solo maneja B', function () {
     $adminA = staffUser('administrator', ['branch_id' => $this->branchA->id]);
     $productoA = makeProduct($this->branchA);
     $productoB = makeProduct($this->branchB);
@@ -178,15 +182,19 @@ test('S-M2: el admin de A no mueve un producto a una categoría de B ni edita pr
         'state' => 'active',
     ];
 
+    // ADR-010: las categorías son del catálogo del minimarket, compartidas por todas las sucursales.
     $this->actingAs($adminA)
         ->put(route('products.update', $productoA), $datos($productoA, $productoB->id_categories))
-        ->assertSessionHasErrors('id_categories');
+        ->assertSessionHasNoErrors();
     $this->actingAs($adminA)
         ->put(route('products.update', $productoB), $datos($productoB, $productoB->id_categories))
         ->assertForbidden();
 
-    expect($productoA->fresh()->id_categories)->not->toBe($productoB->id_categories)
-        ->and($productoB->fresh()->name)->not->toBe('Editado');
+    expect($productoA->fresh()->id_categories)->toBe($productoB->id_categories)
+        ->and($productoB->fresh()->name)->not->toBe('Editado')
+        // El stock de la ficha es el de la sucursal del admin: B no cambia.
+        ->and(stockOf($productoA, $this->branchA))->toBe(1)
+        ->and(stockOf($productoB, $this->branchB))->toBe(50);
 });
 
 // ── Compras (S-M3, S-M4) ─────────────────────────────────────────────────────
@@ -272,12 +280,11 @@ test('S-M9: los rankings de analytics del admin de A no incluyen ventas de B', f
 // ── Integridad: borrar una categoría arrastraba productos y detalles de venta ──
 
 test('una categoría con productos no se elimina (perdería historial de ventas)', function () {
-    $adminA = staffUser('administrator', ['branch_id' => $this->branchA->id]);
-    $adminA->givePermissionTo('delete categories');
+    $root = staffUser('root');
     $venta = makeSale($this->branchA);
     $categoria = $venta->saleDetails()->first()->product->category;
 
-    $this->actingAs($adminA)->delete(route('categories.destroy', $categoria))->assertSessionHasErrors('delete');
+    $this->actingAs($root)->delete(route('categories.destroy', $categoria))->assertSessionHasErrors('delete');
 
     expect($categoria->fresh())->not->toBeNull()
         ->and($venta->saleDetails()->count())->toBe(1);
@@ -285,9 +292,12 @@ test('una categoría con productos no se elimina (perdería historial de ventas)
 
 test('una categoría vacía sí se elimina', function () {
     $adminA = staffUser('administrator', ['branch_id' => $this->branchA->id]);
-    $categoria = Category::create(['id_branches' => $this->branchA->id, 'name' => 'Vacía', 'description' => 'x']);
+    $adminA->givePermissionTo('delete categories');
+    $categoria = Category::create(['name' => 'Vacía', 'description' => 'x']);
 
-    $this->actingAs($adminA)->delete(route('categories.destroy', $categoria))->assertRedirect(route('categories.index'));
+    // ADR-010: la categoría es de todas las sucursales; solo la administración general la borra.
+    $this->actingAs($adminA)->delete(route('categories.destroy', $categoria))->assertForbidden();
+    $this->actingAs(staffUser('root'))->delete(route('categories.destroy', $categoria))->assertRedirect(route('categories.index'));
 
     expect($categoria->fresh())->toBeNull();
 });

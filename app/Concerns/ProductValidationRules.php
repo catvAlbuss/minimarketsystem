@@ -4,7 +4,6 @@ namespace App\Concerns;
 
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Exists;
 
 /**
  * Reglas comunes del alta y la edición de productos (antes duplicadas en ProductsController).
@@ -22,25 +21,26 @@ trait ProductValidationRules
     protected function productRules(array $codeRules): array
     {
         return [
-            // La categoría (también la nueva, al editar) debe ser de la sucursal del usuario (S-M2).
-            'id_categories' => ['required', $this->categoryInScopeRule()],
+            // Categoría del catálogo del minimarket (compartida entre sucursales, ADR-010).
+            'id_categories' => ['required', Rule::exists('categories', 'id')],
             'code' => $codeRules,
             'name' => ['required', 'string', 'max:255'],
             'description' => ['required', 'string'],
             'image' => ['nullable', 'image', 'max:2048'],
             'unit_price' => ['required', 'numeric', 'min:0'],
             'higher_price' => ['required', 'numeric', 'min:0'],
+            // Stock en la sucursal en la que se opera (la del usuario, o la elegida por un usuario global).
             'stock' => ['required', 'integer', 'min:0'],
+            'branch_id' => ['nullable', 'integer'],
             'expiration_date' => ['required', 'date'],
             'promotion_discount' => ['required', 'integer', 'min:0', 'max:100'],
             'state' => ['required', 'in:active,inactive'],
         ];
     }
 
-    /** Categoría existente y, para usuarios no globales, de su propia sucursal. */
-    protected function categoryInScopeRule(): Exists
+    /** Sucursal del stock de la ficha: la del usuario, o la que eligió un usuario global. */
+    public function stockBranchId(): int
     {
-        return Rule::exists('categories', 'id')
-            ->when(! $this->isGlobalUser(), fn (Exists $rule) => $rule->where('id_branches', $this->currentBranchId()));
+        return $this->operatingBranchId($this->input('branch_id'));
     }
 }

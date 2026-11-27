@@ -2,7 +2,6 @@
 
 namespace Database\Seeders;
 
-use App\Models\Branch;
 use App\Models\Category;
 use Illuminate\Database\Seeder;
 
@@ -41,22 +40,9 @@ class CategoriesTableSeeder extends Seeder
 
     public function run(): void
     {
-        $firstBranch = Branch::first();
-
-        if (! $firstBranch) {
-            $this->command->error('No hay sucursales disponibles. Ejecuta primero el seeder de branches.');
-
-            return;
-        }
-
+        // Categorías del catálogo del minimarket, compartidas por sus sucursales (ADR-010).
         foreach (self::CATEGORIES as $categoryData) {
-            Category::firstOrCreate(
-                ['name' => $categoryData['name'], 'id_branches' => $firstBranch->id],
-                [
-                    'description' => $categoryData['description'],
-                    'id_branches' => $firstBranch->id,
-                ]
-            );
+            Category::firstOrCreate(['name' => $categoryData['name']], ['description' => $categoryData['description']]);
         }
 
         $this->command->info('5 categorías peruanas creadas exitosamente.');

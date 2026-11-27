@@ -2,14 +2,16 @@
 
 namespace Database\Seeders;
 
+use App\Inventory\StockLedger;
 use App\Models\Branch;
 use App\Models\Category;
 use App\Models\Products;
+use App\Models\StockMovement;
 use Illuminate\Database\Seeder;
 
 class ProductsTableSeeder extends Seeder
 {
-    public function run(): void
+    public function run(StockLedger $ledger): void
     {
         $firstBranch = Branch::first();
 
@@ -21,11 +23,11 @@ class ProductsTableSeeder extends Seeder
 
         // Obtener categorías peruanas creadas por CategoriesTableSeeder
         $categories = [
-            'bebidas' => Category::where('name', 'Bebidas Peruanas')->where('id_branches', $firstBranch->id)->first(),
-            'andinos' => Category::where('name', 'Productos Andinos')->where('id_branches', $firstBranch->id)->first(),
-            'snacks' => Category::where('name', 'Snacks y Golosinas')->where('id_branches', $firstBranch->id)->first(),
-            'conservas' => Category::where('name', 'Conservas y Enlatados')->where('id_branches', $firstBranch->id)->first(),
-            'lacteos' => Category::where('name', 'Lácteos y Derivados')->where('id_branches', $firstBranch->id)->first(),
+            'bebidas' => Category::where('name', 'Bebidas Peruanas')->first(),
+            'andinos' => Category::where('name', 'Productos Andinos')->first(),
+            'snacks' => Category::where('name', 'Snacks y Golosinas')->first(),
+            'conservas' => Category::where('name', 'Conservas y Enlatados')->first(),
+            'lacteos' => Category::where('name', 'Lácteos y Derivados')->first(),
         ];
 
         // Verificar que existan todas las categorías
@@ -155,7 +157,7 @@ class ProductsTableSeeder extends Seeder
             $categoryId = $categories[$productData['category']]->id;
             $expirationDate = now()->addDays($productData['expiration_days']);
 
-            Products::firstOrCreate(
+            $product = Products::firstOrCreate(
                 ['code' => $productData['code']],
                 [
                     'id_categories' => $categoryId,
@@ -163,12 +165,16 @@ class ProductsTableSeeder extends Seeder
                     'description' => $productData['description'],
                     'unit_price' => $productData['unit_price'],
                     'higher_price' => $productData['higher_price'],
-                    'stock' => $productData['stock'],
                     'expiration_date' => $expirationDate,
                     'promotion_discount' => $productData['promotion_discount'],
                     'state' => 'active',
                 ]
             );
+
+            // Stock en la primera sucursal, con su saldo inicial en el kardex (ADR-010).
+            if ($product->wasRecentlyCreated) {
+                $ledger->move($product->id, $firstBranch->id, (int) $productData['stock'], StockMovement::INITIAL, null, 'Catálogo de demostración');
+            }
             $totalProducts++;
         }
 

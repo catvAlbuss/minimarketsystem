@@ -48,7 +48,7 @@ test('S-H1: el POS calcula precios y totales en el servidor (IGV incluido, no se
         ->and((float) $sale->igv)->toBe(0.18)
         ->and((float) $sale->saleDetails->first()->sub_total)->toBe(20.0)
         ->and($sale->id_users)->toBe($this->cajero->id)
-        ->and($this->product->fresh()->stock)->toBe(3);
+        ->and(stockOf($this->product))->toBe(3);
 });
 
 test('precio único: la caja cobra lo mismo que la tienda online, con la misma promoción', function () {
@@ -88,7 +88,7 @@ test('S-H1: el POS no deja el stock en negativo, tampoco repitiendo el producto 
         ['id' => $this->product->id, 'quantity' => 3],
     ]))->assertConflict();
 
-    expect($this->product->fresh()->stock)->toBe(5)
+    expect(stockOf($this->product))->toBe(5)
         ->and(Sale::count())->toBe(0);
 });
 
@@ -108,7 +108,7 @@ test('caja y web comparten inventario: lo que vende la caja ya no se puede pedir
         'payment_method' => 'cash',
     ])->assertConflict();
 
-    expect($this->product->fresh()->stock)->toBe(0);
+    expect(stockOf($this->product))->toBe(0);
 });
 
 test('un pedido online pendiente reserva stock que la caja ya no puede vender', function () {
@@ -120,11 +120,11 @@ test('un pedido online pendiente reserva stock que la caja ya no puede vender', 
     $this->actingAs($this->cajero)->postJson(route('sales.store'), posSale([['id' => $this->product->id, 'quantity' => 4]]))
         ->assertConflict();
 
-    expect($this->product->fresh()->stock)->toBe(3);
+    expect(stockOf($this->product))->toBe(3);
 });
 
 test('A1: pedidos online sin pagar no pueden dejar sin stock a la tienda física', function () {
-    $this->product->update(['stock' => 100]);
+    setStock($this->product, $this->branch, 100);
     $this->withoutMiddleware(ThrottleRequests::class);
     $pedido = ['items' => [['product_id' => $this->product->id, 'quantity' => 20]], 'payment_method' => 'cash'];
 
@@ -134,7 +134,7 @@ test('A1: pedidos online sin pagar no pueden dejar sin stock a la tienda física
     )->count();
 
     expect($aceptados)->toBe(2) // 40 unidades; la tercera llevaría la reserva a 60 > 50
-        ->and($this->product->fresh()->stock)->toBe(60);
+        ->and(stockOf($this->product))->toBe(60);
 
     // La caja sigue vendiendo.
     $this->actingAs($this->cajero)->postJson(route('sales.store'), posSale([['id' => $this->product->id, 'quantity' => 1]]))
@@ -146,35 +146,35 @@ test('A1: pedidos online sin pagar no pueden dejar sin stock a la tienda física
 test('S-M5: rechazar dos veces devuelve el stock una sola vez', function () {
     $sale = makeSale($this->branch, ['status' => 'pending_activation']);
     $productId = $sale->saleDetails()->first()->id_products;
-    $stockInicial = Products::find($productId)->stock;
+    $stockInicial = stockOf(Products::find($productId));
 
     $this->actingAs($this->cajero)->post(route('sales.reject', $sale));
     $this->actingAs($this->cajero)->post(route('sales.reject', $sale))->assertSessionHas('error');
 
-    expect(Products::find($productId)->stock)->toBe($stockInicial + 1);
+    expect(stockOf(Products::find($productId)))->toBe($stockInicial + 1);
 });
 
 test('S-M5: una venta expirada no se puede rechazar (no devuelve stock otra vez)', function () {
     $sale = makeSale($this->branch, ['status' => 'pending_activation']);
     $productId = $sale->saleDetails()->first()->id_products;
-    $stockInicial = Products::find($productId)->stock;
+    $stockInicial = stockOf(Products::find($productId));
 
     expect($sale->transitionTo('expired', ['pending_activation'], releaseStock: true))->toBeTrue();
     $this->actingAs($this->cajero)->post(route('sales.reject', $sale))->assertSessionHas('error');
 
-    expect(Products::find($productId)->stock)->toBe($stockInicial + 1);
+    expect(stockOf(Products::find($productId)))->toBe($stockInicial + 1);
 });
 
 test('S-M5: borrar una venta rechazada no devuelve el stock por segunda vez', function () {
     $root = staffUser('root');
     $sale = makeSale($this->branch, ['status' => 'pending_activation']);
     $productId = $sale->saleDetails()->first()->id_products;
-    $stockInicial = Products::find($productId)->stock;
+    $stockInicial = stockOf(Products::find($productId));
 
     $this->actingAs($root)->post(route('sales.reject', $sale));
     $this->actingAs($root)->delete(route('sales.destroy', $sale))->assertRedirect();
 
-    expect(Products::find($productId)->stock)->toBe($stockInicial + 1)
+    expect(stockOf(Products::find($productId)))->toBe($stockInicial + 1)
         ->and(Sale::find($sale->id))->toBeNull();
 });
 
@@ -245,8 +245,7 @@ test('S-H10: la base de datos impide borrar físicamente un producto con ventas'
 });
 
 test('una categoría con productos eliminados tampoco se puede borrar', function () {
-    $admin = staffUser('administrator', ['branch_id' => $this->branch->id]);
-    $admin->givePermissionTo('delete categories');
+    $admin = staffUser('root');
     $category = Category::find($this->product->id_categories);
     $this->product->delete();
 

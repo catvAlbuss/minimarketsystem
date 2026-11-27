@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Products extends Model
@@ -34,13 +35,17 @@ class Products extends Model
         'image',
         'unit_price',
         'higher_price',
-        'stock',
         'expiration_date',
         'promotion_discount',
         'state',
     ];
 
     /** Precio final al público: IGV incluido y promoción aplicada (App\Support\Pricing). */
+    protected function casts(): array
+    {
+        return ['stock' => 'integer'];
+    }
+
     protected function finalPrice(): Attribute
     {
         return Attribute::get(fn () => Pricing::finalUnitPrice($this));
@@ -63,6 +68,96 @@ class Products extends Model
                 ->orWhere('code', 'ilike', $pattern)
                 ->when($includeDescription, fn (Builder $q) => $q->orWhereRaw('app_unaccent(description) ILIKE app_unaccent(?)', [$pattern]));
         });
+    }
+
+    /**
+     * Solo los productos que maneja la sucursal (tienen su fila de stock, aunque esté en 0). Usa el
+     * índice único (branch_id, product_id).
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function carriedBy(Builder $query, int $branchId): void
+    {
+        $query->whereExists(fn ($exists) => $exists->from('inventory_stocks')
+            ->whereColumn('inventory_stocks.product_id', 'products.id')
+            ->where('inventory_stocks.branch_id', $branchId));
+    }
+
+    /**
+     * Agrega la columna "stock" con el saldo en la sucursal (0 si no lo maneja). Mantiene el nombre de
+     * siempre para las pantallas y la API.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function withBranchStock(Builder $query, int $branchId): void
+    {
+        // RLS limita la subconsulta al minimarket actual; el índice único (branch_id, product_id) la resuelve.
+        $this->selectAllColumnsUnlessChosen($query);
+        $query->selectRaw('COALESCE((SELECT quantity FROM inventory_stocks WHERE inventory_stocks.product_id = products.id AND inventory_stocks.branch_id = ?), 0) AS stock', [$branchId]);
+    }
+
+    /** Productos de la sucursal con su saldo en ella. @param  Builder<self>  $query */
+    #[Scope]
+    protected function inBranch(Builder $query, int $branchId): void
+    {
+        $query->carriedBy($branchId)->withBranchStock($branchId);
+    }
+
+    /**
+     * Agrega "stock" con la suma de todas las sucursales (vista global del catálogo).
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function withTotalStock(Builder $query): void
+    {
+        $this->selectAllColumnsUnlessChosen($query);
+        $query->selectRaw('COALESCE((SELECT SUM(quantity) FROM inventory_stocks WHERE inventory_stocks.product_id = products.id), 0) AS stock');
+    }
+
+    /**
+     * Con stock disponible: en la sucursal dada o, sin sucursal, en alguna sucursal activa (tienda online).
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function availableIn(Builder $query, ?int $branchId): void
+    {
+        $query->whereExists(fn ($exists) => $exists->from('inventory_stocks')
+            ->whereColumn('inventory_stocks.product_id', 'products.id')
+            ->where('inventory_stocks.quantity', '>', 0)
+            ->when(
+                $branchId !== null,
+                fn ($q) => $q->where('inventory_stocks.branch_id', $branchId),
+                fn ($q) => $q->whereIn('inventory_stocks.branch_id', Branch::query()->where('state', 'active')->select('id')),
+            ));
+    }
+
+    /**
+     * selectRaw() sobre una consulta sin columnas elegidas dejaría solo la columna agregada: primero se
+     * eligen todas las del producto.
+     *
+     * @param  Builder<self>  $query
+     */
+    private function selectAllColumnsUnlessChosen(Builder $query): void
+    {
+        if ($query->getQuery()->columns === null) {
+            $query->select('products.*');
+        }
+    }
+
+    /** Saldo en una sucursal (0 si no lo maneja). */
+    public function stockIn(int $branchId): int
+    {
+        return (int) $this->inventoryStocks()->where('branch_id', $branchId)->value('quantity');
+    }
+
+    /** @return HasMany<InventoryStock, $this> */
+    public function inventoryStocks(): HasMany
+    {
+        return $this->hasMany(InventoryStock::class, 'product_id');
     }
 
     public function category(): BelongsTo

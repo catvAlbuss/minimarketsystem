@@ -47,9 +47,10 @@ class SaleController extends Controller
             : $this->currentBranchId();
 
         $catalog = fn () => Products::query()
-            ->select(['id', 'id_categories', 'code', 'name', 'description', 'unit_price', 'stock', 'promotion_discount', 'image', 'state'])
-            ->with('category:id,name,id_branches')
-            ->whereHas('category', fn ($c) => $c->where('id_branches', $branchId))
+            ->select(['id', 'id_categories', 'code', 'name', 'description', 'unit_price', 'promotion_discount', 'image', 'state'])
+            ->with('category:id,name')
+            // Catálogo compartido, stock de la sucursal (ADR-010).
+            ->inBranch((int) $branchId)
             ->when($categoryId, fn ($q) => $q->where('id_categories', $categoryId));
 
         // Un escaneo trae el código exacto: se resuelve por el índice único (tenant_id, code), sin
@@ -69,7 +70,7 @@ class SaleController extends Controller
             // Precio final (IGV incluido, con promoción): el mismo que cobra el servidor.
             'products' => $products->take(self::POS_RESULTS)->each->append('final_price')->values(),
             'products_has_more' => $hasMore,
-            'categories' => Category::query()->where('id_branches', $branchId)->orderBy('name')->get(['id', 'name', 'id_branches']),
+            'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
             // Solo el cliente genérico: los demás se buscan por DNI/RUC (CustomerController@lookup).
             'customers' => Customer::query()->where('email', Customer::GUEST_EMAIL)->get(['id', 'name', 'last_name', 'dni']),
             'branches' => $branches->values(),

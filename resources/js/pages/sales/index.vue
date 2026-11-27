@@ -22,7 +22,7 @@ type Product = {
     final_price: number;
     promotion_discount: number;
     stock: number;
-    category?: { id: number; name: string; id_branches: number };
+    category?: { id: number; name: string };
 };
 
 type Customer = {
@@ -34,7 +34,7 @@ type Customer = {
 
 const props = defineProps<{
     products: Product[];
-    categories: { id: number; name: string; id_branches: number }[];
+    categories: { id: number; name: string }[];
     branches: { id: number; name: string }[];
     current_branch_id: number | null;
     customers: Customer[];
@@ -112,6 +112,8 @@ const searchNow = () => {
 const selectBranch = (id: number) => {
     activeBranchId.value = id;
     activeCategoryId.value = null;
+    // El stock es de cada sucursal: el carrito de otra sucursal no aplica.
+    cart.value = [];
     loadCatalog();
 };
 
@@ -319,6 +321,8 @@ const submitSale = async () => {
         payment_method: paymentForm.payment_method,
         voucher: paymentForm.voucher,
         document: paymentForm.document,
+        // Sucursal de la venta: el servidor la fija para el personal de sucursal; un usuario global elige.
+        branch_id: activeBranchId.value,
         items: cart.value.map((item) => ({
             id: item.id,
             quantity: item.cart_quantity,

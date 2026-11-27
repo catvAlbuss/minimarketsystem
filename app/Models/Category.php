@@ -6,7 +6,6 @@ use App\Tenancy\BelongsToTenant;
 use App\Tenancy\FlushesTenantCache;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Category extends Model
@@ -23,15 +22,9 @@ class Category extends Model
     use HasFactory;
 
     protected $fillable = [
-        'id_branches',
         'name',
         'description',
     ];
-
-    public function branch(): BelongsTo
-    {
-        return $this->belongsTo(Branch::class, 'id_branches');
-    }
 
     public function products(): HasMany
     {

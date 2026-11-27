@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Head, useForm } from '@inertiajs/vue3';
+import { Head, router, useForm } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import ProductsController from '@/actions/App/Http/Controllers/ProductsController';
 import InputError from '@/components/InputError.vue';
+import SimplePager from '@/components/SimplePager.vue';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/AppLayout.vue';
@@ -38,11 +39,16 @@ type Products = {
 
 type PaginatedProducts = {
     data: Products[];
+    prev_page_url: string | null;
+    next_page_url: string | null;
 };
 
 type props = {
     products: Products[] | PaginatedProducts;
     categories: Category[];
+    // El stock que se ve y se edita es el de esta sucursal (catálogo compartido, ADR-010).
+    branches: { id: number; name: string }[];
+    stock_branch_id: number | null;
 };
 
 const props = defineProps<props>();
@@ -52,6 +58,20 @@ const products = computed<Products[]>(() =>
         : (props.products?.data ?? []),
 );
 const categories = computed(() => props.categories);
+const pagination = computed(() =>
+    Array.isArray(props.products) ? null : props.products,
+);
+const stockBranchName = computed(
+    () =>
+        props.branches.find((b) => b.id === props.stock_branch_id)?.name ?? '',
+);
+const selectStockBranch = (event: Event) => {
+    router.get(
+        ProductsController.index.url(),
+        { branch_id: (event.target as HTMLSelectElement).value },
+        { preserveScroll: true },
+    );
+};
 
 const editingId = ref<number | null>(null);
 
@@ -67,6 +87,7 @@ const form = useForm({
     promotion_discount: 0,
     state: 'active',
     image: null as File | null,
+    branch_id: props.stock_branch_id,
 });
 
 // Image preview URL (local blob for new uploads, or existing URL)
@@ -160,6 +181,25 @@ const remove = (products: Products): void => {
                         Gestión de Productos
                     </h1>
                 </div>
+                <label
+                    v-if="props.branches.length > 1"
+                    class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300"
+                >
+                    Stock de la sucursal
+                    <select
+                        :value="props.stock_branch_id ?? ''"
+                        class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                        @change="selectStockBranch"
+                    >
+                        <option
+                            v-for="branch in props.branches"
+                            :key="branch.id"
+                            :value="branch.id"
+                        >
+                            {{ branch.name }}
+                        </option>
+                    </select>
+                </label>
             </div>
 
             <!-- KPIs Cards -->
@@ -494,7 +534,9 @@ const remove = (products: Products): void => {
                         <Label
                             for="stock"
                             class="text-sm font-medium text-gray-700 dark:text-gray-300"
-                            >Stock</Label
+                            >Stock<template v-if="stockBranchName">
+                                en {{ stockBranchName }}</template
+                            ></Label
                         >
                         <input
                             id="stock"
@@ -920,6 +962,11 @@ const remove = (products: Products): void => {
                         </tbody>
                     </table>
                 </div>
+                <SimplePager
+                    v-if="pagination"
+                    :prev-url="pagination.prev_page_url"
+                    :next-url="pagination.next_page_url"
+                />
                 <InputError :message="deleteError" class="mt-3 px-6 pb-4" />
             </section>
         </main>

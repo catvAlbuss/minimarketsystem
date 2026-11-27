@@ -4,6 +4,7 @@ namespace App\Concerns;
 
 use App\Models\Branch;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Validation\ValidationException;
 
 trait HasBranchScope
 {
@@ -37,33 +38,49 @@ trait HasBranchScope
     }
 
     /**
-     * Apply branch scope to a query on the `categories` table via `id_branches`.
-     */
-    protected function scopeByBranchOnCategories(Builder $query): Builder
-    {
-        $branchId = $this->currentBranchId();
-
-        if ($branchId !== null) {
-            $query->where('id_branches', $branchId);
-        }
-
-        return $query;
-    }
-
-    /**
-     * Apply branch scope to a query on products (through category → branch).
+     * Productos que maneja la sucursal del usuario (ADR-010: el catálogo es compartido, el stock es de
+     * cada sucursal). Un usuario global ve todo el catálogo.
      */
     protected function scopeByBranchOnProducts(Builder $query): Builder
     {
         $branchId = $this->currentBranchId();
 
         if ($branchId !== null) {
-            $query->whereHas('category', function (Builder $q) use ($branchId) {
-                $q->where('id_branches', $branchId);
-            });
+            $query->carriedBy($branchId);
         }
 
         return $query;
+    }
+
+    /**
+     * Sucursal en la que se opera (stock inicial, ajustes, órdenes de compra, promociones): la del
+     * personal de sucursal siempre (lo que envíe se ignora); un usuario global indica una, salvo que el
+     * minimarket tenga una sola sucursal. Nunca se deduce de los productos: el catálogo es compartido.
+     *
+     * @throws ValidationException
+     */
+    protected function operatingBranchId(mixed $requested, string $field = 'branch_id'): int
+    {
+        if (! $this->isGlobalUser()) {
+            $branchId = $this->currentBranchId();
+            abort_if($branchId === null, 403, 'Tu usuario no tiene una sucursal asignada.');
+
+            return $branchId;
+        }
+
+        if (filled($requested)) {
+            $branchId = Branch::query()->whereKey((int) $requested)->value('id');
+            if ($branchId !== null) {
+                return (int) $branchId;
+            }
+        }
+
+        $branchIds = Branch::query()->orderBy('id')->limit(2)->pluck('id');
+        if ($branchIds->count() === 1 && blank($requested)) {
+            return (int) $branchIds->first();
+        }
+
+        throw ValidationException::withMessages([$field => 'Elige la sucursal.']);
     }
 
     /**

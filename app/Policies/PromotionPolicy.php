@@ -5,7 +5,7 @@ namespace App\Policies;
 use App\Models\Promotion;
 use App\Models\User;
 
-/** La sucursal de una promoción es la de su producto (S-H11). */
+/** Cada promoción es de una sucursal (S-H11; columna propia desde ADR-010). */
 class PromotionPolicy
 {
     public function update(User $user, Promotion $promotion): bool
