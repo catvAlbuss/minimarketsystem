@@ -105,6 +105,12 @@ Internet ──▶ hyper-edge (Caddy, 80/443) ──┬──▶ minimarket-prod
 - Custodia segura del `APP_KEY`: sin ella no se pueden descifrar los certificados ni las credenciales SOL.
 - Copia fuera del VPS (restic hacia S3, B2 o similar); restauración probada cada mes en staging.
 
+**CAPTCHA del checkout (Cloudflare Turnstile)**, antes de abrir la tienda online al público:
+1. Crear una cuenta gratuita en Cloudflare → *Turnstile* → *Add widget*.
+2. Dominios: el de producción (y `localhost` para probar en desarrollo). Modo recomendado: *Managed*.
+3. Copiar la *Site Key* y la *Secret Key* en el `.env`: `TURNSTILE_SITE_KEY` y `TURNSTILE_SECRET_KEY`.
+4. Sin las claves el CAPTCHA queda desactivado (no rompe nada); con ellas el carrito muestra la verificación y el servidor la exige.
+
 **Scheduler obligatorio**: el servicio `tareas` (`schedule:work`) debe correr siempre: hace expirar los pedidos online sin confirmar y devuelve su stock (`storefront:expire-pending`).
 
 **Observabilidad**: logs JSON a stdout con `tenant_id`, Sentry para errores, Laravel Pulse para métricas y una alerta si la cola `sunat` se acumula.

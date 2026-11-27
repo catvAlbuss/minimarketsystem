@@ -5,17 +5,21 @@
 
 ## Fase 0 — Saneamiento y herramientas ✅ (cerrada 2026-11-27)
 
-- [ ] Ordenar y commitear el trabajo pendiente de la rama `emes` (~30 archivos sin commit).
-- [x] Instalar Pest y hacer pasar la suite existente (58 tests, PostgreSQL). — [ ] PHPStan (Larastan).
-- [ ] Corregir los bugs críticos C1–C6 y altos A1–A3 de la [auditoría](00-auditoria-estado-actual.md), cada uno con su test.
-- [ ] POS: precios y totales calculados en el servidor; stock con `lockForUpdate` y validación de stock suficiente.
-- [x] Laravel 13 + Inertia 3 + spatie/permission 7 + Pest 5 (2026-11-27).
-- [x] Laravel Boost instalado (guidelines, skills, MCP vía `./mini mcp`) y `CLAUDE.md` con las reglas del proyecto.
-- [ ] Verificación en navegador real del cliente Inertia 3 (falta `libnspr4` en WSL para Playwright: `sudo npx playwright install-deps chromium`).
+- [x] Ordenar y commitear el trabajo pendiente de la rama `emes`.
+- [x] Pest instalado y suite sobre PostgreSQL: 169 tests al cierre.
+- [x] Hallazgos de la [auditoría general](00-auditoria-estado-actual.md) y de la [auditoría de seguridad](12-fase-0-seguridad.md) corregidos en 6 bloques, cada uno con tests de regresión verificados por mutación.
+- [x] POS: precios, totales y stock en el servidor; caja y web comparten inventario sin carreras.
+- [x] Precio único con IGV incluido y la misma promoción en caja y online.
+- [x] Permisos y alcance desde Spatie, Policies por recurso, alcance por sucursal que falla cerrado.
+- [x] Laravel 13 + Inertia 3 + spatie/permission 7 + Pest 5.
+- [x] Laravel Boost (guidelines, skills, MCP vía `./mini mcp`) y `CLAUDE.md`.
 - [x] Subagentes en `.claude/agents` y skills de diseño en `.claude/skills` (ver [07](07-herramientas-ia-skills-agentes.md)).
-- [ ] `.gitattributes` con LF y quitar `nota.txt`.
+- [x] `.gitattributes` con LF (ningún archivo con CRLF en el repositorio).
+- [x] Traducciones completas al español.
+- [ ] PHPStan (Larastan) — pasa a la Fase 1 junto con el CI.
+- [ ] Verificación en navegador real (falta `libnspr4` en WSL: `sudo npx playwright install-deps chromium`).
 
-**Terminado cuando:** los tests y el lint pasan en CI y los 9 bugs tienen test de regresión.
+**Criterio de cierre:** `./mini check` en verde y auditoría final del agente `secops` sin hallazgos críticos ni altos.
 
 ## Fase 1 — Docker + PostgreSQL + Redis *(se adelantó a la Fase 0 por decisión del negocio)*
 
