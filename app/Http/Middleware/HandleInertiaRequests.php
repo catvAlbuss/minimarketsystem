@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Branding\Branding;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
+use Illuminate\Notifications\DatabaseNotification;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -61,11 +62,24 @@ class HandleInertiaRequests extends Middleware
                 // $user->toArray() con DNI, dirección y datos de planilla (S-L2).
                 'user' => $user ? [
                     ...$user->only(['id', 'name', 'lastname', 'email', 'email_verified_at', 'branch_id', 'role']),
+                    // Dónde está trabajando (barra superior): su sede, o todas si es global.
+                    'branch_name' => $user->branch?->name,
                     'avatar' => null,
-                    'permissions' => $user->getPermissionNames()->values()->all(),
+                    // Spatie 7: getPermissionNames() son solo los directos; el menú necesita también los del rol.
+                    'permissions' => $user->getAllPermissions()->pluck('name')->values()->all(),
                     'roles' => $user->getRoleNames()->values()->all(),
                 ] : null,
             ],
+            // Campana de la barra superior: no leídas y las últimas (se evalúa solo con sesión del personal).
+            'notifications' => fn () => $user ? [
+                'unread' => $user->unreadNotifications()->count(),
+                'latest' => $user->notifications()->latest()->limit(6)->get()->map(fn (DatabaseNotification $n) => [
+                    'id' => $n->id,
+                    'message' => (string) ($n->data['message'] ?? 'Tienes un aviso nuevo'),
+                    'read' => $n->read_at !== null,
+                    'at' => $n->created_at?->toIso8601String(),
+                ])->all(),
+            ] : null,
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

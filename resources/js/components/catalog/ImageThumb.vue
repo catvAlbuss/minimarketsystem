@@ -1,12 +1,19 @@
 <script setup lang="ts">
-import { ImageOff } from 'lucide-vue-next';
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { categoryIcon } from '@/lib/categoryIcon';
 
 /** Miniatura de producto o combo: carga diferida y un marcador si no hay imagen o falla. */
 const props = withDefaults(
-    defineProps<{ src?: string | null; alt?: string; size?: 'sm' | 'md' }>(),
-    { src: null, alt: '', size: 'md' },
+    defineProps<{
+        src?: string | null;
+        alt?: string;
+        size?: 'sm' | 'md';
+        /** Sin foto se muestra el icono de su categoría. */
+        category?: string | null;
+    }>(),
+    { src: null, alt: '', size: 'md', category: null },
 );
+const icon = computed(() => categoryIcon(props.category));
 
 const failed = ref(false);
 watch(
@@ -17,7 +24,7 @@ watch(
 
 <template>
     <span
-        class="grid shrink-0 place-items-center overflow-hidden rounded-md border bg-muted"
+        class="grid shrink-0 place-items-center overflow-hidden rounded-md border bg-[color-mix(in_oklch,var(--brand)_8%,var(--card))]"
         :class="size === 'sm' ? 'size-10' : 'size-12'"
     >
         <img
@@ -29,10 +36,11 @@ watch(
             class="size-full object-cover"
             @error="failed = true"
         />
-        <ImageOff
+        <component
+            :is="icon"
             v-else
             aria-hidden="true"
-            class="size-5 text-muted-foreground"
+            class="size-5 text-brand/70"
         />
     </span>
 </template>

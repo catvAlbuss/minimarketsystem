@@ -63,6 +63,8 @@ class SalesTableSeeder extends Seeder
             'quantity' => 2,
             'discount' => 0,
             'sub_total' => $products[0]->unit_price * 2,
+            'product_name' => $products[0]->name,
+            'unit_cost' => $products[0]->cost_price,
         ]);
         SaleDetail::create([
             'id_sales' => $sale1->id,
@@ -70,6 +72,8 @@ class SalesTableSeeder extends Seeder
             'quantity' => 1,
             'discount' => 0,
             'sub_total' => $products[1]->unit_price,
+            'product_name' => $products[1]->name,
+            'unit_cost' => $products[1]->cost_price,
         ]);
 
         // Venta 2: Pago Yape + Delivery (recojo en casa)
@@ -99,6 +103,8 @@ class SalesTableSeeder extends Seeder
             'quantity' => 3,
             'discount' => 0,
             'sub_total' => $products[2]->unit_price * 3,
+            'product_name' => $products[2]->name,
+            'unit_cost' => $products[2]->cost_price,
         ]);
         SaleDetail::create([
             'id_sales' => $sale2->id,
@@ -106,6 +112,8 @@ class SalesTableSeeder extends Seeder
             'quantity' => 2,
             'discount' => 0,
             'sub_total' => $products[3]->unit_price * 2,
+            'product_name' => $products[3]->name,
+            'unit_cost' => $products[3]->cost_price,
         ]);
 
         // Venta 3: Pago Efectivo + Recojo en tienda
@@ -135,6 +143,8 @@ class SalesTableSeeder extends Seeder
             'quantity' => 1,
             'discount' => 0,
             'sub_total' => $products[4]->unit_price,
+            'product_name' => $products[4]->name,
+            'unit_cost' => $products[4]->cost_price,
         ]);
         SaleDetail::create([
             'id_sales' => $sale3->id,
@@ -142,6 +152,8 @@ class SalesTableSeeder extends Seeder
             'quantity' => 2,
             'discount' => 0,
             'sub_total' => $products[5]->unit_price * 2,
+            'product_name' => $products[5]->name,
+            'unit_cost' => $products[5]->cost_price,
         ]);
 
         // Venta 4: Pago en Otros (Plin) + Recojo en tienda
@@ -171,6 +183,8 @@ class SalesTableSeeder extends Seeder
             'quantity' => 2,
             'discount' => 0,
             'sub_total' => $products[6]->unit_price * 2,
+            'product_name' => $products[6]->name,
+            'unit_cost' => $products[6]->cost_price,
         ]);
         SaleDetail::create([
             'id_sales' => $sale4->id,
@@ -178,6 +192,8 @@ class SalesTableSeeder extends Seeder
             'quantity' => 1,
             'discount' => 0,
             'sub_total' => $products[7]->unit_price,
+            'product_name' => $products[7]->name,
+            'unit_cost' => $products[7]->cost_price,
         ]);
 
         $this->command->info('4 ventas de prueba creadas exitosamente:');

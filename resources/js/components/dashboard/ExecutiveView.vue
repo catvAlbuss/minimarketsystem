@@ -539,7 +539,7 @@ const differenceText = (value: number) =>
                         </div>
                         <div class="mt-1 h-2 rounded-full bg-muted">
                             <div
-                                class="h-2 rounded-full bg-route-orange"
+                                class="h-2 rounded-full bg-foreground/70"
                                 :style="{ width: `${row.width}%` }"
                             />
                         </div>

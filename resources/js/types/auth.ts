@@ -9,6 +9,7 @@ export type User = {
     email: string;
     email_verified_at: string | null;
     branch_id: number | null;
+    branch_name?: string | null;
     role: string;
     avatar?: string | null;
     permissions: string[];

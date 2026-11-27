@@ -584,6 +584,7 @@ const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
                                             <ImageThumb
                                                 :src="p.image"
                                                 :alt="p.name"
+                                                :category="p.category?.name"
                                                 size="sm"
                                             />
                                             <div class="min-w-0">

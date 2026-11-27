@@ -168,6 +168,8 @@ class ProductsTableSeeder extends Seeder
                     'expiration_date' => $expirationDate,
                     'promotion_discount' => $productData['promotion_discount'],
                     'state' => 'active',
+                    // Costo de demostración: ~72 % del precio (margen típico de bodega).
+                    'cost_price' => round($productData['unit_price'] * 0.72, 2),
                 ]
             );
 

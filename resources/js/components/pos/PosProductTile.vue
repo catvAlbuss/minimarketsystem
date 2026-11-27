@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { Package, TriangleAlert } from 'lucide-vue-next';
+import { TriangleAlert } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
+import { categoryIcon } from '@/lib/categoryIcon';
 import { amount, LOW_STOCK, toneText, type PosProduct } from './types';
 
 /**
@@ -11,6 +12,8 @@ const props = defineProps<{ product: PosProduct; inCart: number }>();
 defineEmits<{ add: [product: PosProduct] }>();
 
 const imageFailed = ref(false);
+// Sin foto: el icono de su categoría sobre un tinte de la marca (no un cuadro gris).
+const icon = computed(() => categoryIcon(props.product.category?.name));
 const soldOut = computed(() => props.product.stock <= 0);
 const remaining = computed(() => props.product.stock - props.inCart);
 const lowStock = computed(
@@ -27,7 +30,7 @@ const lowStock = computed(
         @click="$emit('add', product)"
     >
         <span
-            class="relative grid h-20 place-items-center bg-muted"
+            class="relative grid h-20 place-items-center bg-[color-mix(in_oklch,var(--brand)_8%,var(--card))]"
             :class="soldOut && 'opacity-50'"
         >
             <img
@@ -41,10 +44,12 @@ const lowStock = computed(
                 class="size-full object-contain p-1.5"
                 @error="imageFailed = true"
             />
-            <Package
+            <component
+                :is="icon"
                 v-else
                 aria-hidden="true"
-                class="size-7 text-muted-foreground/70"
+                class="size-9 text-brand/70"
+                stroke-width="1.5"
             />
             <span
                 v-if="inCart > 0"

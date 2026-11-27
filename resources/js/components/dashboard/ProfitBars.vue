@@ -65,7 +65,7 @@ const shown = computed(() => selected.value ?? props.days.at(-1) ?? null);
                         :class="
                             day.date === today
                                 ? 'bg-now'
-                                : 'bg-route-green group-hover:brightness-110'
+                                : 'bg-success group-hover:brightness-110'
                         "
                         :style="{ height: `${(day.net / scale) * 100}%` }"
                     />
@@ -75,7 +75,7 @@ const shown = computed(() => selected.value ?? props.days.at(-1) ?? null);
                 <span v-if="hasLoss" class="flex flex-1 items-start">
                     <span
                         v-if="day.net < 0"
-                        class="w-full rounded-b-sm bg-route-red transition-[height] duration-500 ease-out"
+                        class="w-full rounded-b-sm bg-destructive transition-[height] duration-500 ease-out"
                         :style="{
                             height: `${(Math.abs(day.net) / scale) * 100}%`,
                         }"

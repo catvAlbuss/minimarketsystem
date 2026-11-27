@@ -1,5 +1,6 @@
 import { usePage } from '@inertiajs/vue3';
-import { computed, onMounted, ref, watch } from 'vue';
+import type { Ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 
 // ────────────────── Types ──────────────────
 export type Branch = {
@@ -119,6 +120,8 @@ export function useStorefront() {
     const categories = ref<Category[]>([]);
     const products = ref<Product[]>([]);
     const offers = ref<Product[]>([]);
+    /** Cuántos productos en oferta hay en total (la banda muestra solo los primeros). */
+    const offersTotal = ref(0);
     const promotions = ref<Promotion[]>([]);
 
     const selectedBranchId = ref<number | null>(null);
@@ -331,7 +334,7 @@ export function useStorefront() {
         catalogError.value = false;
         try {
             const params: Record<string, string | number | boolean> = {
-                per_page: 12,
+                per_page: 24,
                 page: currentPage.value,
             };
             if (selectedBranchId.value !== null)
@@ -351,7 +354,7 @@ export function useStorefront() {
             productsMeta.value = payload.meta ?? {
                 current_page: 1,
                 last_page: 1,
-                per_page: 12,
+                per_page: 24,
                 total: 0,
             };
         } catch {
@@ -364,8 +367,9 @@ export function useStorefront() {
     const fetchOffers = async () => {
         loadingOffers.value = true;
         const params: Record<string, string | number | boolean> = {
-            per_page: 6,
-            only_offers: true,
+            per_page: 8,
+            // La regla `boolean` de Laravel no acepta el texto "true": se envía 1.
+            only_offers: 1,
         };
         if (selectedBranchId.value !== null)
             params.branch_id = selectedBranchId.value;
@@ -379,8 +383,10 @@ export function useStorefront() {
             );
             const payload = res.ok ? await res.json() : null;
             offers.value = payload?.data ?? [];
+            offersTotal.value = payload?.meta?.total ?? offers.value.length;
         } catch {
             offers.value = [];
+            offersTotal.value = 0;
         } finally {
             loadingOffers.value = false;
         }
@@ -545,9 +551,8 @@ export function useStorefront() {
                     return;
                 }
                 try {
-                    const token = await requestPaymentToken(
-                        cartTotal.value + deliveryFee.value,
-                    );
+                    // cartTotal ya incluye el delivery; el servidor cobra su propio total.
+                    const token = await requestPaymentToken(cartTotal.value);
                     formData.append('payment_method', 'card');
                     formData.append('payment_token', token);
                     formData.append('payer_email', customerEmail.value);
@@ -697,12 +702,14 @@ export function useStorefront() {
         filteredCategories,
         products,
         offers,
+        offersTotal,
         promotions,
         productsMeta,
         selectedBranchId,
         selectedCategoryId,
         search,
         currentPage,
+        selectedBranch,
         loadingBranches,
         loadingCatalog,
         loadingPromotions,
@@ -751,4 +758,69 @@ export function useStorefront() {
         deliveryFee,
         deliveryConfig,
     };
+}
+
+// ────────────────── Horario de la sede ──────────────────
+export type StoreClock =
+    | { state: 'unknown' }
+    | { state: 'open'; remainingMs: number; closesAt: string }
+    | { state: 'closed'; opensAt: string; tomorrow: boolean };
+
+const minutesOf = (time: string | null | undefined): number | null => {
+    const match = /^(\d{1,2}):(\d{2})/.exec(time ?? '');
+    return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+};
+
+/**
+ * Estado de la sede ahora mismo según su horario (opening_time/closing_time del servidor):
+ * abierta con el tiempo que falta para cerrar, o cerrada con la hora a la que abre.
+ * Soporta horarios que pasan la medianoche (08:00 a 02:00). Sin horario no inventa nada.
+ */
+export function useClosingCountdown(branch: Ref<Branch | null>) {
+    const now = ref(Date.now());
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    onMounted(() => {
+        timer = setInterval(() => {
+            now.value = Date.now();
+        }, 1000);
+    });
+    onUnmounted(() => {
+        if (timer) clearInterval(timer);
+    });
+
+    return computed<StoreClock>(() => {
+        const current = branch.value;
+        const open = minutesOf(current?.opening_time);
+        const close = minutesOf(current?.closing_time);
+        if (!current || open === null || close === null || open === close) {
+            return { state: 'unknown' };
+        }
+
+        // Hora de Lima (UTC−5, sin horario de verano): la sede cierra a su hora, no a la del navegador.
+        const DAY = 24 * 60;
+        const minuteNow = (((now.value / 60000 - 5 * 60) % DAY) + DAY) % DAY;
+        const crossesMidnight = close < open;
+        const isOpen = crossesMidnight
+            ? minuteNow >= open || minuteNow < close
+            : minuteNow >= open && minuteNow < close;
+        const hhmm = (minutes: number) =>
+            `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+
+        if (isOpen) {
+            const remainingMinutes = (((close - minuteNow) % DAY) + DAY) % DAY;
+
+            return {
+                state: 'open',
+                remainingMs: remainingMinutes * 60000,
+                closesAt: hhmm(close),
+            };
+        }
+
+        return {
+            state: 'closed',
+            opensAt: hhmm(open),
+            tomorrow: minuteNow >= open,
+        };
+    });
 }

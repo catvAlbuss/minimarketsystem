@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { ImageOff, Search, ShoppingCart, UserRound, X } from 'lucide-vue-next';
+import { Menu, Search, ShoppingCart, UserRound, X } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 import type { Product } from '@/composables/useStorefront';
 import { soles } from './format';
+import ProductImage from './ProductImage.vue';
 
 /**
- * Encabezado de la tienda en el color de su marca: logo y nombre, buscador protagonista con
- * sugerencias (imagen y precio) y carrito con contador. Todo se maneja con teclado.
+ * Cabecera blanca de retail: logo o nombre, botón "Categorías" (megamenú), buscador píldora con
+ * sugerencias (imagen y precio), sede ("¿Dónde recibes?" por slot), cuenta y carrito con contador.
+ * Todo se maneja con teclado.
  */
 const props = defineProps<{
     name: string;
@@ -18,7 +20,8 @@ const props = defineProps<{
     cartCount: number;
     /** Cambia cada vez que se agrega algo: hace rebotar el contador. */
     cartBump: number;
-    account: { href: string; label: string };
+    account: { href: string; greeting: string; label: string };
+    menuOpen: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -26,6 +29,7 @@ const emit = defineEmits<{
     submit: [];
     pick: [product: Product];
     'open-cart': [];
+    'open-menu': [];
 }>();
 
 const input = ref<HTMLInputElement | null>(null);
@@ -96,49 +100,52 @@ defineExpose({
         input.value?.scrollIntoView({ block: 'nearest' });
     },
 });
-
-const headerControl =
-    'focus-visible:outline-brand-foreground focus-visible:outline-2 focus-visible:outline-offset-2';
 </script>
 
 <template>
-    <header class="sticky top-0 z-30 bg-brand text-brand-foreground">
+    <header
+        id="store-header"
+        class="sticky top-0 z-30 border-b border-border bg-card text-card-foreground"
+    >
         <div
-            class="mx-auto grid max-w-screen-2xl grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2.5 px-4 py-2.5 sm:px-6 md:grid-cols-[auto_1fr_auto] md:gap-x-6 md:py-3"
+            class="mx-auto grid max-w-screen-2xl grid-cols-[auto_1fr_auto] items-center gap-x-2 gap-y-2 px-4 py-2 sm:px-6 md:grid-cols-[auto_auto_1fr_auto] md:gap-x-4 md:py-3 lg:gap-x-5"
         >
+            <button
+                type="button"
+                class="flex size-11 items-center justify-center rounded-full hover:bg-secondary md:col-start-2 md:row-start-1 md:h-12 md:w-auto md:gap-2 md:border md:border-border md:px-4 md:font-bold"
+                aria-haspopup="dialog"
+                :aria-expanded="menuOpen"
+                @click="emit('open-menu')"
+            >
+                <Menu class="size-6 md:size-5" aria-hidden="true" />
+                <span class="sr-only md:not-sr-only">Categorías</span>
+            </button>
+
             <a
                 href="/"
-                :class="headerControl"
-                class="flex min-h-11 min-w-0 items-center gap-2.5 rounded-md"
+                class="flex min-h-11 min-w-0 items-center gap-2.5 rounded-md md:col-start-1 md:row-start-1"
             >
-                <span
+                <img
                     v-if="logoUrl && !logoFailed"
-                    class="flex h-11 max-w-32 shrink-0 items-center rounded-md bg-card p-1"
-                >
-                    <img
-                        :src="logoUrl"
-                        :alt="`Logo de ${name}`"
-                        class="h-full w-auto object-contain"
-                        @error="logoFailed = true"
-                    />
-                </span>
+                    :src="logoUrl"
+                    :alt="`Logo de ${name}`"
+                    class="h-9 w-auto max-w-28 shrink-0 object-contain md:h-11 md:max-w-36"
+                    @error="logoFailed = true"
+                />
                 <span
                     :title="name"
-                    class="plate-title truncate text-2xl leading-none md:text-[1.75rem]"
+                    class="plate-title truncate text-[1.65rem] leading-none text-brand md:text-[2rem] dark:text-foreground"
+                    :class="{ 'hidden xl:inline': logoUrl && !logoFailed }"
                     >{{ name }}</span
                 >
             </a>
 
             <div
-                class="relative col-span-2 row-start-2 md:col-span-1 md:row-start-1"
+                class="relative col-span-3 row-start-2 md:col-span-1 md:col-start-3 md:row-start-1"
             >
                 <label for="store-search" class="sr-only"
                     >Buscar productos en {{ name }}</label
                 >
-                <Search
-                    class="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground"
-                    aria-hidden="true"
-                />
                 <input
                     id="store-search"
                     ref="input"
@@ -147,7 +154,7 @@ const headerControl =
                     enterkeyhint="search"
                     autocomplete="off"
                     spellcheck="false"
-                    placeholder="¿Qué necesitas hoy?"
+                    placeholder="¿Qué estás buscando hoy?"
                     role="combobox"
                     aria-autocomplete="list"
                     aria-controls="search-suggestions"
@@ -155,7 +162,7 @@ const headerControl =
                     :aria-activedescendant="
                         activeIndex >= 0 ? optionId(activeIndex) : undefined
                     "
-                    class="search-input h-12 w-full rounded-md border-0 bg-card pr-12 pl-11 text-base text-card-foreground shadow-[0_1px_2px_color-mix(in_oklch,var(--foreground)_20%,transparent)] outline-none placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-foreground"
+                    class="search-input h-12 w-full rounded-full border-2 border-border bg-secondary/60 pr-24 pl-5 text-base text-card-foreground transition-[border-color,background-color] outline-none placeholder:text-muted-foreground hover:border-input focus:border-brand focus:bg-card focus-visible:outline-none"
                     @input="
                         emit(
                             'update:search',
@@ -169,7 +176,7 @@ const headerControl =
                 <button
                     v-if="search"
                     type="button"
-                    class="absolute top-0.5 right-0.5 flex size-11 items-center justify-center rounded-md text-muted-foreground hover:text-card-foreground"
+                    class="absolute top-0.5 right-12 flex size-11 items-center justify-center rounded-full text-muted-foreground hover:text-card-foreground"
                     aria-label="Borrar búsqueda"
                     @click="
                         emit('update:search', '');
@@ -178,11 +185,19 @@ const headerControl =
                 >
                     <X class="size-5" aria-hidden="true" />
                 </button>
+                <button
+                    type="button"
+                    class="absolute top-1 right-1 flex size-10 items-center justify-center rounded-full bg-brand text-brand-foreground transition-[filter,transform] hover:brightness-95 active:scale-95"
+                    aria-label="Buscar"
+                    @click="submit"
+                >
+                    <Search class="size-5" aria-hidden="true" />
+                </button>
 
                 <Transition name="drop">
                     <div
                         v-if="showSuggestions"
-                        class="absolute inset-x-0 top-full z-40 mt-1.5 overflow-hidden rounded-md border border-border bg-popover text-popover-foreground shadow-[0_16px_32px_-12px_color-mix(in_oklch,var(--foreground)_35%,transparent)]"
+                        class="absolute inset-x-0 top-full z-40 mt-2 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-[0_16px_32px_-12px_color-mix(in_oklch,var(--foreground)_35%,transparent)]"
                     >
                         <ul
                             id="search-suggestions"
@@ -204,20 +219,9 @@ const headerControl =
                                 @mousedown.prevent="pick(product)"
                             >
                                 <span
-                                    class="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-secondary dark:bg-foreground/90"
+                                    class="size-11 shrink-0 overflow-hidden rounded-md [&_.stand-in_span]:hidden [&_svg]:size-6!"
                                 >
-                                    <img
-                                        v-if="product.image"
-                                        :src="product.image"
-                                        alt=""
-                                        loading="lazy"
-                                        class="h-full w-full object-contain mix-blend-multiply dark:mix-blend-normal"
-                                    />
-                                    <ImageOff
-                                        v-else
-                                        class="size-4 text-muted-foreground dark:text-background/70"
-                                        aria-hidden="true"
-                                    />
+                                    <ProductImage :product="product" />
                                 </span>
                                 <span
                                     class="min-w-0 flex-1 truncate text-sm"
@@ -225,7 +229,7 @@ const headerControl =
                                     >{{ product.name }}</span
                                 >
                                 <span
-                                    class="shrink-0 text-sm font-semibold tabular-nums"
+                                    class="shrink-0 text-sm font-bold tabular-nums"
                                     >{{ soles(product.final_price) }}</span
                                 >
                             </li>
@@ -242,33 +246,47 @@ const headerControl =
                 </Transition>
             </div>
 
-            <div class="flex items-center gap-1 sm:gap-2">
+            <div
+                class="flex items-center gap-1 md:col-start-4 md:row-start-1 md:gap-2 lg:gap-3"
+            >
+                <div class="hidden lg:block">
+                    <slot name="branch" />
+                </div>
                 <a
                     :href="account.href"
-                    :class="headerControl"
-                    class="hidden min-h-11 items-center gap-2 rounded-md px-3 text-sm font-semibold hover:bg-brand-foreground/10 md:flex"
+                    class="flex min-h-11 items-center gap-2 rounded-lg px-2 hover:bg-secondary"
                 >
-                    <UserRound class="size-5" aria-hidden="true" />
-                    {{ account.label }}
+                    <UserRound class="size-6 shrink-0" aria-hidden="true" />
+                    <span class="hidden leading-tight xl:block">
+                        <span class="block text-xs text-muted-foreground">{{
+                            account.greeting
+                        }}</span>
+                        <span class="block text-sm font-bold">{{
+                            account.label
+                        }}</span>
+                    </span>
+                    <span class="sr-only xl:hidden">{{ account.label }}</span>
                 </a>
                 <button
                     type="button"
-                    :class="headerControl"
-                    class="relative flex min-h-11 items-center gap-2 rounded-md px-2.5 text-sm font-semibold hover:bg-brand-foreground/10"
+                    class="relative flex min-h-11 items-center gap-2 rounded-lg px-2 hover:bg-secondary"
                     :aria-label="`Ver carrito, ${cartCount} ${cartCount === 1 ? 'producto' : 'productos'}`"
                     @click="emit('open-cart')"
                 >
                     <span class="relative">
-                        <ShoppingCart class="size-6" aria-hidden="true" />
+                        <ShoppingCart class="size-7" aria-hidden="true" />
                         <span
-                            v-if="cartCount > 0"
                             :key="cartBump"
-                            class="badge-bump absolute -top-2 -right-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-foreground px-1 text-[0.6875rem] font-bold text-brand tabular-nums"
+                            class="absolute -top-2 -right-2.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[0.6875rem] font-bold tabular-nums"
+                            :class="
+                                cartCount > 0
+                                    ? 'badge-bump bg-brand text-brand-foreground'
+                                    : 'bg-secondary text-muted-foreground'
+                            "
                             aria-hidden="true"
                             >{{ cartCount > 99 ? '99+' : cartCount }}</span
                         >
                     </span>
-                    <span class="hidden lg:inline">Carrito</span>
                 </button>
             </div>
         </div>

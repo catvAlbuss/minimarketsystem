@@ -2,21 +2,27 @@
 import { Head, usePage } from '@inertiajs/vue3';
 import { MessageCircle } from 'lucide-vue-next';
 import { computed, nextTick, ref } from 'vue';
+import AnnouncementBar from '@/components/storefront/AnnouncementBar.vue';
 import BenefitsStrip from '@/components/storefront/BenefitsStrip.vue';
+import BranchButton from '@/components/storefront/BranchButton.vue';
 import BranchSelector from '@/components/storefront/BranchSelector.vue';
 import CartSidebar from '@/components/storefront/CartSidebar.vue';
+import CategoryMenu from '@/components/storefront/CategoryMenu.vue';
 import CategoryRail from '@/components/storefront/CategoryRail.vue';
 import ComboCard from '@/components/storefront/ComboCard.vue';
 import { whatsappLink } from '@/components/storefront/format';
 import MobileTabBar from '@/components/storefront/MobileTabBar.vue';
-import ProductCard from '@/components/storefront/ProductCard.vue';
+import OffersBand from '@/components/storefront/OffersBand.vue';
 import ProductsGrid from '@/components/storefront/ProductsGrid.vue';
 import ProductShelf from '@/components/storefront/ProductShelf.vue';
 import StoreFooter from '@/components/storefront/StoreFooter.vue';
 import StoreHeader from '@/components/storefront/StoreHeader.vue';
 import StoreHero from '@/components/storefront/StoreHero.vue';
 import type { Product } from '@/composables/useStorefront';
-import { useStorefront } from '@/composables/useStorefront';
+import {
+    useClosingCountdown,
+    useStorefront,
+} from '@/composables/useStorefront';
 import { dashboard, login } from '@/routes';
 
 defineProps<{ canRegister?: boolean; turnstileSiteKey?: string | null }>();
@@ -50,11 +56,21 @@ const branding = computed<StoreBranding>(
         },
 );
 const isLoggedIn = computed(() => !!page.props.auth?.user);
-const account = computed(() =>
-    isLoggedIn.value
-        ? { href: dashboard().url, label: 'Mi cuenta' }
-        : { href: login().url, label: 'Ingresar' },
-);
+const account = computed(() => {
+    const firstName = page.props.auth?.user?.name?.split(' ')[0];
+
+    return isLoggedIn.value
+        ? {
+              href: dashboard().url,
+              greeting: firstName ? `Hola, ${firstName}` : 'Hola',
+              label: 'Mi cuenta',
+          }
+        : {
+              href: login().url,
+              greeting: 'Hola, inicia sesión',
+              label: 'Mi cuenta',
+          };
+});
 const whatsappHref = computed(() =>
     whatsappLink(
         branding.value.whatsapp,
@@ -67,9 +83,11 @@ const {
     filteredCategories,
     products,
     offers,
+    offersTotal,
     promotions,
     productsMeta,
     selectedBranchId,
+    selectedBranch,
     selectedCategoryId,
     search,
     loadingBranches,
@@ -121,6 +139,8 @@ const {
 } = useStorefront();
 
 const cartOpen = ref(false);
+const menuOpen = ref(false);
+const branchOpen = ref(false);
 const cartBump = ref(0);
 const announcement = ref('');
 const header = ref<InstanceType<typeof StoreHeader> | null>(null);
@@ -146,6 +166,47 @@ const showCombos = computed(
     () =>
         isHome.value &&
         (loadingPromotions.value || promotions.value.length > 0),
+);
+/** Sede que manda el horario: la elegida o, si la tienda tiene una sola, esa. */
+const clockBranch = computed(
+    () =>
+        selectedBranch.value ??
+        (branches.value.length === 1 ? branches.value[0] : null),
+);
+const clock = useClosingCountdown(clockBranch);
+/** Estado real de la sede para la portada; sin sede definida no se afirma nada. */
+const heroStatus = computed(() => {
+    const state = clock.value;
+    if (state.state === 'open')
+        return {
+            open: true,
+            text: `Abierto · cerramos a las ${state.closesAt}`,
+        };
+    if (state.state === 'closed')
+        return {
+            open: false,
+            text: `Cerrado · abrimos ${state.tomorrow ? 'mañana' : 'hoy'} a las ${state.opensAt}`,
+        };
+    return null;
+});
+const hoursText = computed(() => {
+    if (branding.value.opening_hours) return branding.value.opening_hours;
+    const branch = clockBranch.value;
+    return branch?.opening_time
+        ? `Hoy de ${branch.opening_time.slice(0, 5)} a ${branch.closing_time.slice(0, 5)}`
+        : null;
+});
+const maxDiscount = computed(() =>
+    offers.value.reduce(
+        (max, product) => Math.max(max, product.promotion_discount),
+        0,
+    ),
+);
+const minDeliveryFee = computed(() =>
+    loadingBranches.value || branches.value.length === 0
+        ? null
+        : deliveryConfig.value.base_fee +
+          deliveryConfig.value.min_km * deliveryConfig.value.fee_per_km,
 );
 const heroCta = computed(() =>
     offers.value.length > 0
@@ -202,11 +263,9 @@ const goHome = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 
-const goCategories = () => {
-    scrollToSection('categorias');
-    window.document.getElementById('categories-title')?.focus({
-        preventScroll: true,
-    });
+const goOffers = () => {
+    clearFilters();
+    nextTick(() => scrollToSection('ofertas'));
 };
 </script>
 
@@ -220,6 +279,12 @@ const goCategories = () => {
             >Ir a los productos</a
         >
 
+        <AnnouncementBar
+            :hours-text="hoursText"
+            :whatsapp="branding.whatsapp"
+            :store-name="storeName"
+        />
+
         <StoreHeader
             ref="header"
             :name="storeName"
@@ -231,43 +296,38 @@ const goCategories = () => {
             :cart-count="cartCount"
             :cart-bump="cartBump"
             :account="account"
+            :menu-open="menuOpen"
             @update:search="setSearch"
             @submit="scrollToSection('catalogo')"
             @pick="onPick"
             @open-cart="cartOpen = true"
-        />
-
-        <div class="border-b border-border bg-card">
-            <div class="mx-auto max-w-screen-2xl px-4 py-1.5 sm:px-6">
-                <BranchSelector
-                    :branches="branches"
-                    :selected-branch-id="selectedBranchId"
+            @open-menu="menuOpen = true"
+        >
+            <template #branch>
+                <BranchButton
+                    variant="header"
+                    :branch-name="selectedBranch?.name ?? null"
                     :loading="loadingBranches"
-                    @update:branch="setBranch"
+                    @open="branchOpen = true"
+                />
+            </template>
+        </StoreHeader>
+
+        <div class="border-b border-border bg-card lg:hidden">
+            <div class="mx-auto max-w-screen-2xl px-4 sm:px-6">
+                <BranchButton
+                    variant="bar"
+                    :branch-name="selectedBranch?.name ?? null"
+                    :loading="loadingBranches"
+                    @open="branchOpen = true"
                 />
             </div>
         </div>
 
         <main
-            class="mx-auto max-w-screen-2xl space-y-10 px-4 py-5 sm:px-6 md:space-y-14 md:py-8"
+            class="mx-auto max-w-screen-2xl space-y-8 px-4 pt-4 pb-6 sm:px-6 md:space-y-12 md:pt-6"
         >
             <h1 class="sr-only">{{ storeName }}: compra en línea</h1>
-
-            <div v-if="isHome" class="space-y-4">
-                <StoreHero
-                    :name="storeName"
-                    :tagline="branding.tagline"
-                    :cover-url="branding.cover_url"
-                    :opening-hours="branding.opening_hours"
-                    :cta-href="heroCta.href"
-                    :cta-label="heroCta.label"
-                />
-                <BenefitsStrip
-                    :delivery-config="deliveryConfig"
-                    :delivery-ready="!loadingBranches && branches.length > 0"
-                    :opening-hours="branding.opening_hours"
-                />
-            </div>
 
             <CategoryRail
                 id="categorias"
@@ -278,49 +338,68 @@ const goCategories = () => {
                 @update:category="onCategory"
             />
 
-            <ProductShelf
-                v-if="showOffers"
-                id="ofertas"
-                class="scroll-mt-40 md:scroll-mt-28"
-                title="Ofertas"
-                description="Precios rebajados por tiempo limitado."
-                :loading="loadingOffers && offers.length === 0"
-                item-class="w-[40vw] max-w-52 sm:w-52"
-            >
-                <li
-                    v-for="product in offers"
-                    :key="product.id"
-                    class="w-[40vw] max-w-52 shrink-0 snap-start sm:w-52"
-                >
-                    <ProductCard
-                        :product="product"
-                        :quantity="quantityOf(product.id)"
-                        @add="onAdd"
-                        @decrease="onDecrease"
+            <template v-if="isHome">
+                <div class="space-y-4">
+                    <StoreHero
+                        :name="storeName"
+                        :tagline="branding.tagline"
+                        :cover-url="branding.cover_url"
+                        :opening-hours="branding.opening_hours"
+                        :status="heroStatus"
+                        :cta-href="heroCta.href"
+                        :cta-label="heroCta.label"
+                        :max-discount="maxDiscount"
+                        :offers-count="offersTotal"
+                        :min-delivery-fee="minDeliveryFee"
+                        :max-km="deliveryConfig.max_km"
+                        :branch-name="selectedBranch?.name ?? null"
+                        @choose-branch="branchOpen = true"
                     />
-                </li>
-            </ProductShelf>
+                    <BenefitsStrip
+                        :delivery-config="deliveryConfig"
+                        :delivery-ready="
+                            !loadingBranches && branches.length > 0
+                        "
+                        :opening-hours="branding.opening_hours"
+                        :online-payments="onlinePayments.online"
+                    />
+                </div>
 
-            <ProductShelf
-                v-if="showCombos"
-                id="combos"
-                class="scroll-mt-40 md:scroll-mt-28"
-                title="Combos"
-                description="Varios productos juntos a un solo precio."
-                :loading="loadingPromotions && promotions.length === 0"
-                item-class="w-[85vw] max-w-96 sm:w-96"
-            >
-                <li
-                    v-for="promotion in promotions"
-                    :key="promotion.name_promotion"
-                    class="w-[85vw] max-w-96 shrink-0 snap-start sm:w-96"
+                <OffersBand
+                    v-if="showOffers"
+                    id="ofertas"
+                    class="scroll-mt-40 md:scroll-mt-28"
+                    :offers="offers"
+                    :loading="loadingOffers"
+                    :branch="clockBranch"
+                    :quantity-of="quantityOf"
+                    @add="onAdd"
+                    @decrease="onDecrease"
+                    @choose-branch="branchOpen = true"
+                />
+
+                <ProductShelf
+                    v-if="showCombos"
+                    id="combos"
+                    class="scroll-mt-40 md:scroll-mt-28"
+                    title="Combos"
+                    description="Varios productos juntos a un solo precio."
+                    :loading="loadingPromotions && promotions.length === 0"
+                    :count="promotions.length"
+                    item-class="w-[86vw] max-w-[30rem] sm:w-[30rem]"
                 >
-                    <ComboCard
-                        :promotion="promotion"
-                        :whatsapp="branding.whatsapp"
-                    />
-                </li>
-            </ProductShelf>
+                    <li
+                        v-for="promotion in promotions"
+                        :key="promotion.name_promotion"
+                        class="w-[86vw] max-w-[30rem] shrink-0 snap-start sm:w-[30rem]"
+                    >
+                        <ComboCard
+                            :promotion="promotion"
+                            :whatsapp="branding.whatsapp"
+                        />
+                    </li>
+                </ProductShelf>
+            </template>
 
             <ProductsGrid
                 id="catalogo"
@@ -343,11 +422,13 @@ const goCategories = () => {
         <StoreFooter
             :name="storeName"
             :tagline="branding.tagline"
+            :logo-url="branding.logo_url"
             :branches="branches"
             :opening-hours="branding.opening_hours"
             :whatsapp="branding.whatsapp"
             :login-href="login().url"
             :is-logged-in="isLoggedIn"
+            :online-payments="onlinePayments.online"
         />
 
         <a
@@ -355,7 +436,7 @@ const goCategories = () => {
             :href="whatsappHref"
             target="_blank"
             rel="noopener"
-            class="fixed right-4 bottom-20 z-30 flex size-14 items-center justify-center gap-2 rounded-full bg-foreground text-background shadow-[0_8px_20px_-6px_color-mix(in_oklch,var(--foreground)_45%,transparent)] transition-transform hover:-translate-y-0.5 md:right-6 md:bottom-6 md:size-auto md:h-12 md:px-5"
+            class="fixed right-4 bottom-20 z-30 flex size-14 items-center justify-center gap-2 rounded-full bg-success text-background shadow-[0_8px_20px_-6px_color-mix(in_oklch,var(--foreground)_45%,transparent)] transition-transform hover:-translate-y-0.5 md:right-6 md:bottom-6 md:size-auto md:h-12 md:px-5"
             aria-label="Escríbenos por WhatsApp"
         >
             <MessageCircle class="size-6 md:size-5" aria-hidden="true" />
@@ -366,7 +447,7 @@ const goCategories = () => {
             :cart-count="cartCount"
             :cart-bump="cartBump"
             @home="goHome"
-            @categories="goCategories"
+            @categories="menuOpen = true"
             @search="header?.focusSearch()"
             @cart="cartOpen = true"
         />
@@ -375,6 +456,22 @@ const goCategories = () => {
             {{ announcement }}
         </p>
 
+        <CategoryMenu
+            v-model:open="menuOpen"
+            :categories="filteredCategories"
+            :selected-category-id="selectedCategoryId"
+            :loading="loadingCatalog"
+            :has-offers="offers.length > 0"
+            @pick="onCategory"
+            @offers="goOffers"
+        />
+
+        <BranchSelector
+            v-model:open="branchOpen"
+            :branches="branches"
+            :selected-branch-id="selectedBranchId"
+            @update:branch="setBranch"
+        />
         <CartSidebar
             v-model:payment-method="paymentMethod"
             :online-payments="onlinePayments"

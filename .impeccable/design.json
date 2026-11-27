@@ -1,0 +1,840 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-27T21:32:37.938168+00:00",
+  "title": "Design System: Hyper MiniMarket",
+  "extensions": {
+    "colorMeta": {
+      "brand": {
+        "role": "primary",
+        "displayName": "Marca del minimarket",
+        "canonical": "oklch(0.5 0.16 255)",
+        "tonalRamp": [
+          "oklch(0.15 0.073 255)",
+          "oklch(0.25 0.095 255)",
+          "oklch(0.35 0.116 255)",
+          "oklch(0.45 0.138 255)",
+          "oklch(0.55 0.160 255)",
+          "oklch(0.68 0.132 255)",
+          "oklch(0.82 0.101 255)",
+          "oklch(0.95 0.073 255)"
+        ],
+        "note": "Por minimarket: el servidor inyecta html:root{--brand;--brand-foreground} (Branding::css), oscurecida hasta 3:1 sobre blanco. Valor por defecto #1f5fbf; respaldo en app.css oklch(0.5 0.16 255)."
+      },
+      "brand-foreground": {
+        "role": "primary",
+        "displayName": "Texto sobre marca",
+        "canonical": "oklch(1 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0.000 0)",
+          "oklch(0.25 0.000 0)",
+          "oklch(0.35 0.000 0)",
+          "oklch(0.45 0.000 0)",
+          "oklch(0.55 0.000 0)",
+          "oklch(0.68 0.000 0)",
+          "oklch(0.82 0.000 0)",
+          "oklch(0.95 0.000 0)"
+        ]
+      },
+      "ground": {
+        "role": "neutral",
+        "displayName": "Blanco frío",
+        "canonical": "oklch(0.975 0.005 250)",
+        "tonalRamp": [
+          "oklch(0.15 0.002 250)",
+          "oklch(0.25 0.003 250)",
+          "oklch(0.35 0.004 250)",
+          "oklch(0.45 0.004 250)",
+          "oklch(0.55 0.005 250)",
+          "oklch(0.68 0.004 250)",
+          "oklch(0.82 0.003 250)",
+          "oklch(0.95 0.002 250)"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Tarjeta",
+        "canonical": "oklch(1 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0.000 0)",
+          "oklch(0.25 0.000 0)",
+          "oklch(0.35 0.000 0)",
+          "oklch(0.45 0.000 0)",
+          "oklch(0.55 0.000 0)",
+          "oklch(0.68 0.000 0)",
+          "oklch(0.82 0.000 0)",
+          "oklch(0.95 0.000 0)"
+        ]
+      },
+      "foreground": {
+        "role": "neutral",
+        "displayName": "Tinta pizarra",
+        "canonical": "oklch(0.21 0.02 258)",
+        "tonalRamp": [
+          "oklch(0.15 0.009 258)",
+          "oklch(0.25 0.012 258)",
+          "oklch(0.35 0.015 258)",
+          "oklch(0.45 0.017 258)",
+          "oklch(0.55 0.020 258)",
+          "oklch(0.68 0.016 258)",
+          "oklch(0.82 0.013 258)",
+          "oklch(0.95 0.009 258)"
+        ]
+      },
+      "secondary": {
+        "role": "neutral",
+        "displayName": "Gris frío",
+        "canonical": "oklch(0.94 0.008 250)",
+        "tonalRamp": [
+          "oklch(0.15 0.004 250)",
+          "oklch(0.25 0.005 250)",
+          "oklch(0.35 0.006 250)",
+          "oklch(0.45 0.007 250)",
+          "oklch(0.55 0.008 250)",
+          "oklch(0.68 0.007 250)",
+          "oklch(0.82 0.005 250)",
+          "oklch(0.95 0.004 250)"
+        ]
+      },
+      "secondary-foreground": {
+        "role": "neutral",
+        "displayName": "Tinta de chip",
+        "canonical": "oklch(0.25 0.02 258)",
+        "tonalRamp": [
+          "oklch(0.15 0.009 258)",
+          "oklch(0.25 0.012 258)",
+          "oklch(0.35 0.015 258)",
+          "oklch(0.45 0.017 258)",
+          "oklch(0.55 0.020 258)",
+          "oklch(0.68 0.016 258)",
+          "oklch(0.82 0.013 258)",
+          "oklch(0.95 0.009 258)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Gris apagado",
+        "canonical": "oklch(0.95 0.006 250)",
+        "tonalRamp": [
+          "oklch(0.15 0.003 250)",
+          "oklch(0.25 0.004 250)",
+          "oklch(0.35 0.004 250)",
+          "oklch(0.45 0.005 250)",
+          "oklch(0.55 0.006 250)",
+          "oklch(0.68 0.005 250)",
+          "oklch(0.82 0.004 250)",
+          "oklch(0.95 0.003 250)"
+        ]
+      },
+      "muted-foreground": {
+        "role": "neutral",
+        "displayName": "Pizarra media",
+        "canonical": "oklch(0.47 0.02 258)",
+        "tonalRamp": [
+          "oklch(0.15 0.009 258)",
+          "oklch(0.25 0.012 258)",
+          "oklch(0.35 0.015 258)",
+          "oklch(0.45 0.017 258)",
+          "oklch(0.55 0.020 258)",
+          "oklch(0.68 0.016 258)",
+          "oklch(0.82 0.013 258)",
+          "oklch(0.95 0.009 258)"
+        ]
+      },
+      "accent": {
+        "role": "neutral",
+        "displayName": "Hover frío",
+        "canonical": "oklch(0.94 0.012 250)",
+        "tonalRamp": [
+          "oklch(0.15 0.005 250)",
+          "oklch(0.25 0.007 250)",
+          "oklch(0.35 0.009 250)",
+          "oklch(0.45 0.010 250)",
+          "oklch(0.55 0.012 250)",
+          "oklch(0.68 0.010 250)",
+          "oklch(0.82 0.008 250)",
+          "oklch(0.95 0.005 250)"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Línea",
+        "canonical": "oklch(0.9 0.008 250)",
+        "tonalRamp": [
+          "oklch(0.15 0.004 250)",
+          "oklch(0.25 0.005 250)",
+          "oklch(0.35 0.006 250)",
+          "oklch(0.45 0.007 250)",
+          "oklch(0.55 0.008 250)",
+          "oklch(0.68 0.007 250)",
+          "oklch(0.82 0.005 250)",
+          "oklch(0.95 0.004 250)"
+        ]
+      },
+      "input": {
+        "role": "neutral",
+        "displayName": "Hilo de campo",
+        "canonical": "oklch(0.86 0.01 250)",
+        "tonalRamp": [
+          "oklch(0.15 0.005 250)",
+          "oklch(0.25 0.006 250)",
+          "oklch(0.35 0.007 250)",
+          "oklch(0.45 0.009 250)",
+          "oklch(0.55 0.010 250)",
+          "oklch(0.68 0.008 250)",
+          "oklch(0.82 0.006 250)",
+          "oklch(0.95 0.005 250)"
+        ]
+      },
+      "rail": {
+        "role": "neutral",
+        "displayName": "Asfalto",
+        "canonical": "oklch(0.22 0.025 258)",
+        "tonalRamp": [
+          "oklch(0.15 0.011 258)",
+          "oklch(0.25 0.015 258)",
+          "oklch(0.35 0.018 258)",
+          "oklch(0.45 0.022 258)",
+          "oklch(0.55 0.025 258)",
+          "oklch(0.68 0.021 258)",
+          "oklch(0.82 0.016 258)",
+          "oklch(0.95 0.011 258)"
+        ]
+      },
+      "rail-foreground": {
+        "role": "neutral",
+        "displayName": "Texto del riel",
+        "canonical": "oklch(0.96 0.005 250)",
+        "tonalRamp": [
+          "oklch(0.15 0.002 250)",
+          "oklch(0.25 0.003 250)",
+          "oklch(0.35 0.004 250)",
+          "oklch(0.45 0.004 250)",
+          "oklch(0.55 0.005 250)",
+          "oklch(0.68 0.004 250)",
+          "oklch(0.82 0.003 250)",
+          "oklch(0.95 0.002 250)"
+        ]
+      },
+      "rail-muted": {
+        "role": "neutral",
+        "displayName": "Rótulo del riel",
+        "canonical": "oklch(0.72 0.02 258)",
+        "tonalRamp": [
+          "oklch(0.15 0.009 258)",
+          "oklch(0.25 0.012 258)",
+          "oklch(0.35 0.015 258)",
+          "oklch(0.45 0.017 258)",
+          "oklch(0.55 0.020 258)",
+          "oklch(0.68 0.016 258)",
+          "oklch(0.82 0.013 258)",
+          "oklch(0.95 0.009 258)"
+        ]
+      },
+      "rail-accent": {
+        "role": "neutral",
+        "displayName": "Asfalto activo",
+        "canonical": "oklch(0.29 0.03 258)",
+        "tonalRamp": [
+          "oklch(0.15 0.014 258)",
+          "oklch(0.25 0.018 258)",
+          "oklch(0.35 0.022 258)",
+          "oklch(0.45 0.026 258)",
+          "oklch(0.55 0.030 258)",
+          "oklch(0.68 0.025 258)",
+          "oklch(0.82 0.019 258)",
+          "oklch(0.95 0.014 258)"
+        ]
+      },
+      "now": {
+        "role": "tertiary",
+        "displayName": "Amarillo ahora",
+        "canonical": "oklch(0.86 0.16 92)",
+        "tonalRamp": [
+          "oklch(0.15 0.073 92)",
+          "oklch(0.25 0.095 92)",
+          "oklch(0.35 0.116 92)",
+          "oklch(0.45 0.138 92)",
+          "oklch(0.55 0.160 92)",
+          "oklch(0.68 0.132 92)",
+          "oklch(0.82 0.101 92)",
+          "oklch(0.95 0.073 92)"
+        ]
+      },
+      "now-foreground": {
+        "role": "tertiary",
+        "displayName": "Texto sobre ahora",
+        "canonical": "oklch(0.22 0.03 80)",
+        "tonalRamp": [
+          "oklch(0.15 0.014 80)",
+          "oklch(0.25 0.018 80)",
+          "oklch(0.35 0.022 80)",
+          "oklch(0.45 0.026 80)",
+          "oklch(0.55 0.030 80)",
+          "oklch(0.68 0.025 80)",
+          "oklch(0.82 0.019 80)",
+          "oklch(0.95 0.014 80)"
+        ]
+      },
+      "route-blue": {
+        "role": "secondary",
+        "displayName": "Ruta azul",
+        "canonical": "oklch(0.5 0.16 255)",
+        "tonalRamp": [
+          "oklch(0.15 0.073 255)",
+          "oklch(0.25 0.095 255)",
+          "oklch(0.35 0.116 255)",
+          "oklch(0.45 0.138 255)",
+          "oklch(0.55 0.160 255)",
+          "oklch(0.68 0.132 255)",
+          "oklch(0.82 0.101 255)",
+          "oklch(0.95 0.073 255)"
+        ]
+      },
+      "route-red": {
+        "role": "secondary",
+        "displayName": "Ruta roja",
+        "canonical": "oklch(0.56 0.2 27)",
+        "tonalRamp": [
+          "oklch(0.15 0.091 27)",
+          "oklch(0.25 0.118 27)",
+          "oklch(0.35 0.145 27)",
+          "oklch(0.45 0.173 27)",
+          "oklch(0.55 0.200 27)",
+          "oklch(0.68 0.165 27)",
+          "oklch(0.82 0.126 27)",
+          "oklch(0.95 0.091 27)"
+        ]
+      },
+      "route-green": {
+        "role": "secondary",
+        "displayName": "Ruta verde",
+        "canonical": "oklch(0.55 0.14 152)",
+        "tonalRamp": [
+          "oklch(0.15 0.064 152)",
+          "oklch(0.25 0.083 152)",
+          "oklch(0.35 0.102 152)",
+          "oklch(0.45 0.121 152)",
+          "oklch(0.55 0.140 152)",
+          "oklch(0.68 0.115 152)",
+          "oklch(0.82 0.088 152)",
+          "oklch(0.95 0.064 152)"
+        ]
+      },
+      "route-orange": {
+        "role": "secondary",
+        "displayName": "Ruta naranja",
+        "canonical": "oklch(0.66 0.17 52)",
+        "tonalRamp": [
+          "oklch(0.15 0.077 52)",
+          "oklch(0.25 0.100 52)",
+          "oklch(0.35 0.124 52)",
+          "oklch(0.45 0.147 52)",
+          "oklch(0.55 0.170 52)",
+          "oklch(0.68 0.140 52)",
+          "oklch(0.82 0.107 52)",
+          "oklch(0.95 0.077 52)"
+        ]
+      },
+      "route-purple": {
+        "role": "secondary",
+        "displayName": "Ruta morada",
+        "canonical": "oklch(0.5 0.17 305)",
+        "tonalRamp": [
+          "oklch(0.15 0.077 305)",
+          "oklch(0.25 0.100 305)",
+          "oklch(0.35 0.124 305)",
+          "oklch(0.45 0.147 305)",
+          "oklch(0.55 0.170 305)",
+          "oklch(0.68 0.140 305)",
+          "oklch(0.82 0.107 305)",
+          "oklch(0.95 0.077 305)"
+        ]
+      },
+      "route-teal": {
+        "role": "secondary",
+        "displayName": "Ruta turquesa",
+        "canonical": "oklch(0.55 0.1 205)",
+        "tonalRamp": [
+          "oklch(0.15 0.045 205)",
+          "oklch(0.25 0.059 205)",
+          "oklch(0.35 0.073 205)",
+          "oklch(0.45 0.086 205)",
+          "oklch(0.55 0.100 205)",
+          "oklch(0.68 0.082 205)",
+          "oklch(0.82 0.063 205)",
+          "oklch(0.95 0.045 205)"
+        ]
+      },
+      "success": {
+        "role": "status",
+        "displayName": "Verde cuadra",
+        "canonical": "oklch(0.52 0.13 152)",
+        "tonalRamp": [
+          "oklch(0.15 0.059 152)",
+          "oklch(0.25 0.077 152)",
+          "oklch(0.35 0.095 152)",
+          "oklch(0.45 0.112 152)",
+          "oklch(0.55 0.130 152)",
+          "oklch(0.68 0.107 152)",
+          "oklch(0.82 0.082 152)",
+          "oklch(0.95 0.059 152)"
+        ]
+      },
+      "warning": {
+        "role": "status",
+        "displayName": "Ámbar advertencia",
+        "canonical": "oklch(0.62 0.15 70)",
+        "tonalRamp": [
+          "oklch(0.15 0.068 70)",
+          "oklch(0.25 0.089 70)",
+          "oklch(0.35 0.109 70)",
+          "oklch(0.45 0.130 70)",
+          "oklch(0.55 0.150 70)",
+          "oklch(0.68 0.123 70)",
+          "oklch(0.82 0.095 70)",
+          "oklch(0.95 0.068 70)"
+        ]
+      },
+      "destructive": {
+        "role": "status",
+        "displayName": "Rojo error",
+        "canonical": "oklch(0.55 0.2 27)",
+        "tonalRamp": [
+          "oklch(0.15 0.091 27)",
+          "oklch(0.25 0.118 27)",
+          "oklch(0.35 0.145 27)",
+          "oklch(0.45 0.173 27)",
+          "oklch(0.55 0.200 27)",
+          "oklch(0.68 0.165 27)",
+          "oklch(0.82 0.126 27)",
+          "oklch(0.95 0.091 27)"
+        ]
+      },
+      "destructive-foreground": {
+        "role": "status",
+        "displayName": "Texto sobre rojo",
+        "canonical": "oklch(0.99 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0.000 0)",
+          "oklch(0.25 0.000 0)",
+          "oklch(0.35 0.000 0)",
+          "oklch(0.45 0.000 0)",
+          "oklch(0.55 0.000 0)",
+          "oklch(0.68 0.000 0)",
+          "oklch(0.82 0.000 0)",
+          "oklch(0.95 0.000 0)"
+        ]
+      },
+      "night-ground": {
+        "role": "neutral",
+        "displayName": "Asfalto de noche",
+        "canonical": "oklch(0.18 0.02 258)",
+        "tonalRamp": [
+          "oklch(0.15 0.009 258)",
+          "oklch(0.25 0.012 258)",
+          "oklch(0.35 0.015 258)",
+          "oklch(0.45 0.017 258)",
+          "oklch(0.55 0.020 258)",
+          "oklch(0.68 0.016 258)",
+          "oklch(0.82 0.013 258)",
+          "oklch(0.95 0.009 258)"
+        ]
+      },
+      "night-card": {
+        "role": "neutral",
+        "displayName": "Tarjeta de noche",
+        "canonical": "oklch(0.22 0.022 258)",
+        "tonalRamp": [
+          "oklch(0.15 0.010 258)",
+          "oklch(0.25 0.013 258)",
+          "oklch(0.35 0.016 258)",
+          "oklch(0.45 0.019 258)",
+          "oklch(0.55 0.022 258)",
+          "oklch(0.68 0.018 258)",
+          "oklch(0.82 0.014 258)",
+          "oklch(0.95 0.010 258)"
+        ]
+      },
+      "night-foreground": {
+        "role": "neutral",
+        "displayName": "Tinta de noche",
+        "canonical": "oklch(0.95 0.006 250)",
+        "tonalRamp": [
+          "oklch(0.15 0.003 250)",
+          "oklch(0.25 0.004 250)",
+          "oklch(0.35 0.004 250)",
+          "oklch(0.45 0.005 250)",
+          "oklch(0.55 0.006 250)",
+          "oklch(0.68 0.005 250)",
+          "oklch(0.82 0.004 250)",
+          "oklch(0.95 0.003 250)"
+        ]
+      },
+      "night-muted-foreground": {
+        "role": "neutral",
+        "displayName": "Pizarra de noche",
+        "canonical": "oklch(0.72 0.02 258)",
+        "tonalRamp": [
+          "oklch(0.15 0.009 258)",
+          "oklch(0.25 0.012 258)",
+          "oklch(0.35 0.015 258)",
+          "oklch(0.45 0.017 258)",
+          "oklch(0.55 0.020 258)",
+          "oklch(0.68 0.016 258)",
+          "oklch(0.82 0.013 258)",
+          "oklch(0.95 0.009 258)"
+        ]
+      },
+      "night-border": {
+        "role": "neutral",
+        "displayName": "Línea de noche",
+        "canonical": "oklch(0.31 0.022 258)",
+        "tonalRamp": [
+          "oklch(0.15 0.010 258)",
+          "oklch(0.25 0.013 258)",
+          "oklch(0.35 0.016 258)",
+          "oklch(0.45 0.019 258)",
+          "oklch(0.55 0.022 258)",
+          "oklch(0.68 0.018 258)",
+          "oklch(0.82 0.014 258)",
+          "oklch(0.95 0.010 258)"
+        ]
+      },
+      "night-rail": {
+        "role": "neutral",
+        "displayName": "Riel de noche",
+        "canonical": "oklch(0.14 0.018 258)",
+        "tonalRamp": [
+          "oklch(0.15 0.008 258)",
+          "oklch(0.25 0.011 258)",
+          "oklch(0.35 0.013 258)",
+          "oklch(0.45 0.016 258)",
+          "oklch(0.55 0.018 258)",
+          "oklch(0.68 0.015 258)",
+          "oklch(0.82 0.011 258)",
+          "oklch(0.95 0.008 258)"
+        ]
+      },
+      "night-success": {
+        "role": "status",
+        "displayName": "Verde de noche",
+        "canonical": "oklch(0.7 0.14 152)",
+        "tonalRamp": [
+          "oklch(0.15 0.064 152)",
+          "oklch(0.25 0.083 152)",
+          "oklch(0.35 0.102 152)",
+          "oklch(0.45 0.121 152)",
+          "oklch(0.55 0.140 152)",
+          "oklch(0.68 0.115 152)",
+          "oklch(0.82 0.088 152)",
+          "oklch(0.95 0.064 152)"
+        ]
+      },
+      "night-warning": {
+        "role": "status",
+        "displayName": "Ámbar de noche",
+        "canonical": "oklch(0.78 0.14 75)",
+        "tonalRamp": [
+          "oklch(0.15 0.064 75)",
+          "oklch(0.25 0.083 75)",
+          "oklch(0.35 0.102 75)",
+          "oklch(0.45 0.121 75)",
+          "oklch(0.55 0.140 75)",
+          "oklch(0.68 0.115 75)",
+          "oklch(0.82 0.088 75)",
+          "oklch(0.95 0.064 75)"
+        ]
+      },
+      "night-destructive": {
+        "role": "status",
+        "displayName": "Rojo de noche",
+        "canonical": "oklch(0.68 0.19 25)",
+        "tonalRamp": [
+          "oklch(0.15 0.086 25)",
+          "oklch(0.25 0.112 25)",
+          "oklch(0.35 0.138 25)",
+          "oklch(0.45 0.164 25)",
+          "oklch(0.55 0.190 25)",
+          "oklch(0.68 0.156 25)",
+          "oklch(0.82 0.120 25)",
+          "oklch(0.95 0.086 25)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "poster": {
+        "displayName": "Cifra de cartel",
+        "purpose": "La cifra principal de un área (efectivo esperado, ganancia de hoy), 3.75–4.5 rem. Una por pantalla."
+      },
+      "figure": {
+        "displayName": "Cifra",
+        "purpose": "Cifras de la franja de resumen y precios de la tienda, 1.5–3 rem."
+      },
+      "headline": {
+        "displayName": "Letrero de página",
+        "purpose": "h1 de cada área junto a su franja; 1.875 rem en móvil, 2.25 rem desde sm."
+      },
+      "title": {
+        "displayName": "Título de panel",
+        "purpose": "Panel lateral, bloques de caja."
+      },
+      "plate-small": {
+        "displayName": "Letrero chico",
+        "purpose": "h2 de sección, paradas de la ruta, sellos, estados vacíos."
+      },
+      "body": {
+        "displayName": "Cuerpo",
+        "purpose": "Texto, campos y tablas de caja y personas."
+      },
+      "body-dense": {
+        "displayName": "Cuerpo denso",
+        "purpose": "Tablas de catálogo, compras, kardex; ayudas."
+      },
+      "label": {
+        "displayName": "Etiqueta",
+        "purpose": "Etiquetas de campo, chips, estados."
+      }
+    },
+    "shadows": [
+      {
+        "name": "control",
+        "value": "0 1px 2px 0 rgb(0 0 0 / 0.05)",
+        "purpose": "Campos y botón principal (shadow-xs)."
+      },
+      {
+        "name": "ticket",
+        "value": "0 8px 24px -16px color-mix(in oklch, var(--rail) 40%, transparent)",
+        "purpose": "Ticket de caja y campo de escaneo sobre la grilla."
+      },
+      {
+        "name": "charge",
+        "value": "0 8px 20px -10px var(--brand)",
+        "purpose": "Halo de la marca bajo el botón de cobrar."
+      },
+      {
+        "name": "dialog",
+        "value": "0 24px 48px -16px color-mix(in oklch, var(--rail) 45%, transparent)",
+        "purpose": "Alertas SweetAlert2 y tarjeta de ingreso."
+      },
+      {
+        "name": "drawer",
+        "value": "0 -8px 24px -12px color-mix(in oklch, var(--rail) 40%, transparent)",
+        "purpose": "Cajón inferior del ticket en móvil."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-route",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Curva única de entradas, contadores, barra de carga y selector de cantidad."
+      },
+      {
+        "name": "rise",
+        "value": "rise 420ms cubic-bezier(0.16, 1, 0.3, 1) both (opacity 0, translateY 6px)",
+        "purpose": "Entrada de tarjetas, diálogos y escáner."
+      },
+      {
+        "name": "bump",
+        "value": "380ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Contador del carrito al agregar."
+      },
+      {
+        "name": "stepper-in",
+        "value": "260ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Botón agregar que se vuelve selector de cantidad."
+      },
+      {
+        "name": "busy-slide",
+        "value": "1.1s cubic-bezier(0.16, 1, 0.3, 1) infinite",
+        "purpose": "Barra de 2 px en la marca mientras se refresca una lista."
+      },
+      {
+        "name": "state",
+        "value": "150ms ease",
+        "purpose": "Hover de botones y campos."
+      },
+      {
+        "name": "sheet-close",
+        "value": "320ms",
+        "purpose": "Espera antes de abrir una alerta tras cerrar el panel lateral."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "animation/transition-duration: 0.01ms !important",
+        "purpose": "Bajo prefers-reduced-motion: reduce, en todo el documento."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Botón principal",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "La acción evidente del área, en la marca del minimarket.",
+      "html": "<button class=\"ds-btn-primary\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/><path d=\"M12 5v14\"/></svg>Nuevo producto</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 16px;border:0;border-radius:4px;background:var(--brand,#1f5fbf);color:var(--brand-foreground,#fff);font-family:'Barlow',ui-sans-serif,sans-serif;font-size:1rem;font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.05);transition:background-color 150ms,transform 150ms;cursor:pointer}.ds-btn-primary:hover{background:color-mix(in oklch,var(--brand,#1f5fbf) 90%,transparent)}.ds-btn-primary:active{transform:translateY(1px)}.ds-btn-primary:focus-visible{outline:2px solid var(--brand,#1f5fbf);outline-offset:2px}"
+    },
+    {
+      "name": "Botón secundario",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Cancelar y acciones de segundo orden.",
+      "html": "<button class=\"ds-btn-secondary\">Cancelar</button>",
+      "css": ".ds-btn-secondary{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 16px;border:1px solid oklch(0.86 0.01 250);border-radius:4px;background:oklch(1 0 0);color:oklch(0.21 0.02 258);font-family:'Barlow',ui-sans-serif,sans-serif;font-size:1rem;font-weight:500;transition:background-color 150ms;cursor:pointer}.ds-btn-secondary:hover{background:oklch(0.94 0.012 250)}.ds-btn-secondary:focus-visible{outline:2px solid var(--brand,#1f5fbf);outline-offset:2px}"
+    },
+    {
+      "name": "Campo",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Campo nativo de 44 px con etiqueta siempre visible.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field__label\">Precio de venta</span><input class=\"ds-input\" value=\"S/ 4.50\"/><span class=\"ds-field__hint\">Incluye IGV.</span></label>",
+      "css": ".ds-field{display:grid;gap:6px;font-family:'Barlow',ui-sans-serif,sans-serif}.ds-field__label{font-size:.875rem;font-weight:600;color:oklch(0.21 0.02 258)}.ds-field__hint{font-size:.875rem;color:oklch(0.47 0.02 258)}.ds-input{height:44px;padding:0 12px;border:1px solid oklch(0.86 0.01 250);border-radius:4px;background:oklch(1 0 0);color:oklch(0.21 0.02 258);font:inherit;font-size:1rem;box-shadow:0 1px 2px rgba(0,0,0,.05);transition:border-color 150ms,box-shadow 150ms}.ds-input:focus-visible{outline:none;border-color:var(--brand,#1f5fbf);box-shadow:0 0 0 3px color-mix(in oklch,var(--brand,#1f5fbf) 32%,transparent)}"
+    },
+    {
+      "name": "Letrero de área",
+      "kind": "custom",
+      "refersTo": "route-plate",
+      "description": "Encabezado de toda área: franja en la tinta de la sede o la marca, título condensado en mayúsculas.",
+      "html": "<header class=\"ds-plate\"><span class=\"ds-plate__bar\"></span><div><h1 class=\"ds-plate__title\">Caja</h1><p class=\"ds-plate__sub\">Sede Centro · turno de la mañana</p></div></header>",
+      "css": ".ds-plate{display:flex;align-items:stretch;gap:12px;font-family:'Barlow',ui-sans-serif,sans-serif}.ds-plate__bar{width:6px;border-radius:9999px;background:var(--brand,#1f5fbf)}.ds-plate__title{margin:0;font-family:'Barlow Condensed','Barlow',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.02em;line-height:1;font-size:2.25rem;color:oklch(0.21 0.02 258)}.ds-plate__sub{margin:4px 0 0;font-size:.875rem;color:oklch(0.47 0.02 258)}"
+    },
+    {
+      "name": "Chip de sede",
+      "kind": "chip",
+      "refersTo": "chip-branch",
+      "description": "La sede con su tinta de ruta fija.",
+      "html": "<span class=\"ds-branch\"><span class=\"ds-branch__ink\"></span>Sede Norte</span>",
+      "css": ".ds-branch{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:4px;background:oklch(0.94 0.008 250);color:oklch(0.25 0.02 258);font-family:'Barlow',sans-serif;font-size:.875rem;font-weight:600}.ds-branch__ink{width:10px;height:10px;border-radius:2px;background:oklch(0.55 0.14 152)}"
+    },
+    {
+      "name": "Estado ahora y sello de anulado",
+      "kind": "chip",
+      "refersTo": "badge-now",
+      "description": "El amarillo reservado para lo que está en curso; lo anulado se estampa.",
+      "html": "<span class=\"ds-now\"><span class=\"ds-now__dot\"></span>En curso</span> <span class=\"ds-stamp\">Anulada</span>",
+      "css": ".ds-now{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:4px;background:oklch(0.86 0.16 92);color:oklch(0.22 0.03 80);font-family:'Barlow',sans-serif;font-size:.875rem;font-weight:600}.ds-now__dot{width:8px;height:8px;border-radius:9999px;background:oklch(0.22 0.03 80)}.ds-stamp{display:inline-block;transform:rotate(-3deg);padding:2px 6px;border:2px solid oklch(0.55 0.2 27);border-radius:2px;color:oklch(0.55 0.2 27);font-family:'Barlow Condensed','Barlow',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.02em;line-height:1;font-size:.875rem}"
+    },
+    {
+      "name": "Franja de cifras",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Cifras del área en una sola pieza con divisiones; la primera, más grande.",
+      "html": "<dl class=\"ds-figs\"><div><dt>Ganancia de hoy</dt><dd class=\"ds-figs__main\">S/ 1,284.50</dd></div><div><dt>Ventas</dt><dd>S/ 4,910.00</dd></div><div><dt>Gastos</dt><dd>S/ 86.00</dd></div></dl>",
+      "css": ".ds-figs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;margin:0;border:1px solid oklch(0.9 0.008 250);border-radius:6px;background:oklch(1 0 0);overflow:hidden;font-family:'Barlow',sans-serif}.ds-figs>div{padding:16px 20px}.ds-figs>div+div{border-left:1px solid oklch(0.9 0.008 250)}.ds-figs dt{font-size:.875rem;font-weight:500;color:oklch(0.47 0.02 258)}.ds-figs dd{margin:6px 0 0;font-family:'Barlow Condensed','Barlow',sans-serif;font-weight:800;font-variant-numeric:tabular-nums;line-height:.95;letter-spacing:-.01em;font-size:2.25rem;color:oklch(0.21 0.02 258)}.ds-figs dd.ds-figs__main{font-size:3rem}"
+    },
+    {
+      "name": "Ruta del día",
+      "kind": "custom",
+      "refersTo": "day-route",
+      "description": "El turno de caja como recorrido: hecha, ahora, pendiente.",
+      "html": "<ol class=\"ds-route\"><li class=\"done\"><b>Apertura</b><span>S/ 200.00</span><small>08:00</small></li><li class=\"now\"><b>Ventas</b><span>S/ 1,930.40</span><small>en curso</small></li><li><b>Cierre</b><small>pendiente</small></li></ol>",
+      "css": ".ds-route{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;list-style:none;margin:0;padding:0;font-family:'Barlow',sans-serif}.ds-route li{position:relative;padding:32px 16px 0 0;display:grid;gap:4px}.ds-route li::before{content:'';position:absolute;top:0;left:0;width:20px;height:20px;box-sizing:border-box;border-radius:9999px;border:4px solid oklch(0.9 0.008 250);background:#fff;z-index:1}.ds-route li::after{content:'';position:absolute;top:8px;left:16px;right:0;height:4px;background:oklch(0.9 0.008 250)}.ds-route li:last-child::after{display:none}.ds-route li.done::before{border-color:var(--brand,#1f5fbf)}.ds-route li.done::after{background:var(--brand,#1f5fbf)}.ds-route li.now::before{border-color:oklch(0.86 0.16 92);background:oklch(0.86 0.16 92);box-shadow:0 0 0 4px color-mix(in oklch,oklch(0.86 0.16 92) 30%,transparent)}.ds-route b{font-family:'Barlow Condensed','Barlow',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.02em;font-size:1rem;color:oklch(0.21 0.02 258)}.ds-route span{font-family:'Barlow Condensed','Barlow',sans-serif;font-weight:800;font-variant-numeric:tabular-nums;font-size:1.5rem;line-height:.95}.ds-route small{font-size:.875rem;color:oklch(0.47 0.02 258)}"
+    },
+    {
+      "name": "Riel",
+      "kind": "nav",
+      "refersTo": "rail",
+      "description": "Navegación por tareas en asfalto, franja de marca, activo con icono amarillo.",
+      "html": "<nav class=\"ds-rail\"><div class=\"ds-rail__band\"></div><p class=\"ds-rail__group\">Vender</p><a class=\"ds-rail__item is-active\" href=\"#\"><span class=\"ds-rail__icon\"></span>Caja</a><a class=\"ds-rail__item\" href=\"#\"><span class=\"ds-rail__icon\"></span>Stock</a></nav>",
+      "css": ".ds-rail{width:240px;background:oklch(0.22 0.025 258);color:oklch(0.96 0.005 250);font-family:'Barlow',sans-serif;padding-bottom:8px}.ds-rail__band{height:6px;background:var(--brand,#1f5fbf)}.ds-rail__group{margin:12px 16px 4px;font-family:'Barlow Condensed','Barlow',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.05em;font-size:.75rem;color:oklch(0.72 0.02 258)}.ds-rail__item{display:flex;align-items:center;gap:10px;height:44px;margin:0 8px;padding:0 8px;border-radius:4px;color:color-mix(in oklch,oklch(0.96 0.005 250) 85%,transparent);text-decoration:none;font-size:.95rem}.ds-rail__item:hover,.ds-rail__item.is-active{background:oklch(0.29 0.03 258);color:oklch(0.96 0.005 250)}.ds-rail__item.is-active{font-weight:600}.ds-rail__icon{width:20px;height:20px;border-radius:4px;border:2px solid oklch(0.72 0.02 258);box-sizing:border-box}.ds-rail__item.is-active .ds-rail__icon{border-color:oklch(0.86 0.16 92)}.ds-rail__item:focus-visible{outline:2px solid oklch(0.86 0.16 92);outline-offset:2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Letrero de ruta",
+    "overview": "El negocio se lee como el letrero de destino de una combi limeña. Cada sede es una ruta con su tinta fija; el turno de caja es un recorrido con paradas (apertura, ventas, gastos, cierre); lo que está pasando ahora va en un amarillo que nadie más usa; lo anulado se estampa como un boleto sellado, nunca desaparece. Los títulos de área son letreros: condensada de señalética, mayúsculas, junto a una franja de color. La cifra que importa a cada rol (ganancia de hoy, efectivo esperado en caja) se lee a dos metros.\n\nEl mundo es de luz de día y de mostrador: fondo blanco frío, tarjetas blancas, un riel lateral en tinta asfalto con la marca del minimarket como franja superior. La densidad es de herramienta de trabajo (tablas, filas, cifras tabulares), pero cada pantalla tiene una sola acción evidente en el color de la marca y todo objetivo táctil mide al menos 44 px. La noche (modo oscuro) cambia el fondo a asfalto y conserva las mismas tintas de ruta.\n\nRechazos confirmados: el panel gris de tarjetas idénticas con un solo acento (lo rechaza la tesis del mundo) y todo lo que delate una interfaz generada por la letra o el color (lo rechaza el dueño del producto). Los referentes retail (Tottus, Plaza Vea, Promart, Oechsle, Falabella) aportan patrones, nunca marca.",
+    "keyCharacteristics": [
+      "Sedes = rutas con tinta fija, idéntica en chips, gráficos y transferencias.",
+      "Amarillo \"ahora\" reservado: parada actual, ítem activo del riel, lo que pide atención.",
+      "Títulos como letreros: Barlow Condensed 700 en mayúsculas junto a una franja de 6 px.",
+      "Cifras de cartel en Barlow Condensed 800, siempre tabulares.",
+      "Riel de asfalto con la marca del minimarket como franja; la marca es el único color de acción.",
+      "Anulado se estampa (sello girado, borde rojo); el registro sigue visible.",
+      "Todo control mide 44 px; el escáner y el botón de cobrar, 64 px."
+    ],
+    "rules": [
+      {
+        "name": "La Regla del Amarillo Reservado",
+        "body": "El amarillo \"ahora\" marca dónde estás y qué pide atención, y nada más. Nunca es una tinta de sede, nunca un acento decorativo, nunca un botón.",
+        "section": "colors"
+      },
+      {
+        "name": "La Regla de la Tinta Fija",
+        "body": "El color de una sede sale de `routeInk(id, ids)` y es el mismo en cualquier pantalla. Si una superficie pinta una sede, usa esa función; no elige un color a mano.",
+        "section": "colors"
+      },
+      {
+        "name": "La Regla del Texto Neutro",
+        "body": "En estados y avisos, el color vive en el fondo tenue (12–15 %), el anillo o el icono; el texto queda en foreground para pasar AA en claro y oscuro. Nunca se comunica un estado solo con color: siempre hay texto, y casi siempre icono.",
+        "section": "colors"
+      },
+      {
+        "name": "La Regla de la Marca Única",
+        "body": "La marca es el único color de acción. Un botón principal por área; lo demás es secundario (borde y tarjeta) o acción de fila (sin fondo).",
+        "section": "colors"
+      },
+      {
+        "name": "La Regla del Letrero",
+        "body": "Mayúsculas solo en la condensada y solo en títulos, paradas y sellos. El cuerpo nunca va en mayúsculas ni con tracking abierto.",
+        "section": "typography"
+      },
+      {
+        "name": "La Regla de la Cifra Tabular",
+        "body": "Toda tabla y toda cifra usa números tabulares (`table`, `.tabular`, `.figure-poster`), para que las columnas de soles se alineen.",
+        "section": "typography"
+      },
+      {
+        "name": "La Regla del Rango",
+        "body": "Toda lista dice qué muestra (\"Mostrando 20 de 143 clientes\"), arriba de la lista o en el paginador.",
+        "section": "layout"
+      },
+      {
+        "name": "La Regla de lo Plano por Defecto",
+        "body": "En reposo, borde y no sombra. La sombra solo separa lo que flota (ticket, diálogo, cajón, menú de búsqueda) o responde a un hover en la tienda.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** encabezar cada área con el letrero (franja de 6 px + condensada 700 en mayúsculas) y una sola acción principal en la marca.",
+      "**Do** pintar cada sede con `routeInk(id, ids)`, igual en chips, gráficos y transferencias.",
+      "**Do** reservar el amarillo \"ahora\" para la parada actual, el ítem activo del riel y lo que pide atención.",
+      "**Do** estampar lo anulado (sello rojo girado -3°, total tachado) y dejarlo visible.",
+      "**Do** dar 44 px a todo control y acción de fila, y 64 px al escáner y al botón de cobrar.",
+      "**Do** mostrar las cifras con números tabulares y la cifra principal del rol a escala de cartel.",
+      "**Do** crear y editar en panel lateral derecho con pie fijo (Cancelar + acción).",
+      "**Do** pasar las tablas a filas por debajo de md y decir qué rango muestra cada lista.",
+      "**Do** cubrir vacío, carga, error y sin conexión en toda lista que pide datos al servidor.",
+      "**Do** dejar el foco visible (2 px en la marca, separado 2 px) y respetar `prefers-reduced-motion` (las animaciones bajan a 0.01 ms).",
+      "**Do** animar entradas con `rise` (420 ms, `cubic-bezier(0.16, 1, 0.3, 1)`, sube 6 px) y micro-respuestas de 260–380 ms con la misma curva."
+    ],
+    "donts": [
+      "**Don't** asignar el amarillo \"ahora\" a una sede ni usarlo como acento o botón.",
+      "**Don't** usar otra familia que Barlow / Barlow Condensed, ni cargar fuentes desde terceros.",
+      "**Don't** poner rótulos chicos en mayúsculas encima de los títulos: el letrero es el título.",
+      "**Don't** construir el panel gris de tarjetas idénticas con un acento; las cifras van en una franja con divisiones.",
+      "**Don't** comunicar un estado solo con color, ni poner el texto del estado en verde, ámbar o rojo sobre tenue.",
+      "**Don't** usar sombras negras o desplazadas en duro; las sombras son difusas y teñidas de asfalto.",
+      "**Don't** doblar las líneas de ruta en diagonal o en curva.",
+      "**Don't** copiar logos, colores, tipografías, fotos ni textos de los referentes retail.",
+      "**Don't** fijar colores fuera de los tokens (slate, gray, hex sueltos) en superficies nuevas.",
+      "**Don't** reemplazar la marca del minimarket por el azul por defecto en su panel o su tienda."
+    ]
+  }
+}

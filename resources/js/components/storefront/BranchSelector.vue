@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, ChevronDown, Clock, MapPin, X } from 'lucide-vue-next';
+import { Check, Clock, MapPin, X } from 'lucide-vue-next';
 import {
     DialogClose,
     DialogContent,
@@ -8,29 +8,24 @@ import {
     DialogPortal,
     DialogRoot,
     DialogTitle,
-    DialogTrigger,
 } from 'reka-ui';
-import { computed, ref } from 'vue';
 import type { Branch } from '@/composables/useStorefront';
 
 /**
  * "¿Dónde recibes tu pedido?": la sede define el stock y desde dónde sale el delivery o dónde
  * se recoge. En el celular se abre como hoja inferior; en la PC como panel centrado.
+ * Se abre desde BranchButton (cabecera o franja móvil) o desde la banda de ofertas.
  */
-const props = defineProps<{
+defineProps<{
     branches: Branch[];
     selectedBranchId: number | null;
-    loading: boolean;
 }>();
 
 const emit = defineEmits<{
     'update:branch': [id: number | null];
 }>();
 
-const open = ref(false);
-const selected = computed(
-    () => props.branches.find((b) => b.id === props.selectedBranchId) ?? null,
-);
+const open = defineModel<boolean>('open', { default: false });
 const hours = (branch: Branch) =>
     `${branch.opening_time?.slice(0, 5)} a ${branch.closing_time?.slice(0, 5)}`;
 
@@ -45,36 +40,6 @@ const option =
 
 <template>
     <DialogRoot v-model:open="open">
-        <DialogTrigger
-            class="flex min-h-11 w-full items-center gap-2.5 rounded-md text-left transition-colors hover:bg-secondary sm:w-auto sm:px-2"
-            :disabled="loading"
-        >
-            <MapPin
-                class="size-5 shrink-0 text-foreground"
-                aria-hidden="true"
-            />
-            <span class="min-w-0 flex-1 leading-tight">
-                <span class="block text-xs text-muted-foreground"
-                    >¿Dónde recibes tu pedido?</span
-                >
-                <span
-                    v-if="loading"
-                    class="block h-4 w-32 animate-pulse rounded-sm bg-muted"
-                />
-                <span v-else class="block truncate text-sm font-semibold">
-                    {{
-                        selected
-                            ? `Desde ${selected.name}`
-                            : 'Todas las sedes · elige la tuya'
-                    }}
-                </span>
-            </span>
-            <ChevronDown
-                class="size-4 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-            />
-        </DialogTrigger>
-
         <DialogPortal>
             <DialogOverlay
                 class="fixed inset-0 z-50 bg-foreground/40 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 dark:bg-black/60"

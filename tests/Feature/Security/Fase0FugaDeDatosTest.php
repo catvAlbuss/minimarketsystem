@@ -53,6 +53,8 @@ test('S-L2: el usuario compartido en cada página es una lista blanca, sin datos
                 ->has('name')->has('lastname')->has('email')->has('email_verified_at')
                 ->has('branch_id')->has('role')->has('avatar')
                 ->has('permissions')->has('roles')
+                // Nombre de su sede para la barra superior (dato del negocio, no personal).
+                ->has('branch_name')
                 // Nada más: ni dni, ni address, ni children, ni affiliate, ni insured, ni retention…
             ));
 });

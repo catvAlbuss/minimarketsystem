@@ -57,7 +57,7 @@ const pageButton =
         >
             <h2
                 id="catalog-title"
-                class="plate-title text-2xl text-balance sm:text-3xl"
+                class="plate-title text-3xl text-balance sm:text-4xl"
             >
                 {{ title }}
             </h2>
@@ -71,13 +71,13 @@ const pageButton =
 
         <div
             v-if="loading"
-            class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6"
+            class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-6"
             aria-hidden="true"
         >
             <div
                 v-for="n in 12"
                 :key="n"
-                class="overflow-hidden rounded-lg border border-border bg-card"
+                class="overflow-hidden rounded-xl border border-border bg-card"
             >
                 <Skeleton class="aspect-square rounded-none" />
                 <div class="space-y-2 p-3">
@@ -140,7 +140,7 @@ const pageButton =
 
         <ul
             v-else
-            class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6"
+            class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-6"
         >
             <li
                 v-for="(product, index) in products"

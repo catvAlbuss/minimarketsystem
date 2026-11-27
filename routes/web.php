@@ -10,6 +10,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\ImpersonationController;
 use App\Http\Controllers\InventoryController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProductsController;
 use App\Http\Controllers\PromotionController;
 use App\Http\Controllers\ProviderController;
@@ -53,6 +54,10 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
          */
 
         // ── Ventas ──────────────────────────────────────────────────────────
+        // ── Notificaciones de la barra superior ─────────────────────────────
+        Route::get('notifications/{notification}', [NotificationController::class, 'open'])->name('notifications.open');
+        Route::post('notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
+
         // ── Caja: turnos con apertura y cierre (arqueo) ─────────────────────
         Route::middleware('permission:create sales')->group(function (): void {
             Route::get('cash', [CashSessionController::class, 'index'])->name('cash.index');
