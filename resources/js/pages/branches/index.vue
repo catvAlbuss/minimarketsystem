@@ -27,6 +27,8 @@ type Branches = {
     opening_time: string;
     closing_time: string;
     state: string;
+    lat: number | null;
+    lng: number | null;
 };
 
 type Props = {
@@ -47,7 +49,36 @@ const form = useForm({
     opening_time: '',
     closing_time: '',
     state: '',
+    // Ubicación: permite calcular la distancia de delivery en el servidor.
+    lat: null as number | null,
+    lng: null as number | null,
 });
+
+const locating = ref(false);
+const locationError = ref('');
+
+/** Toma la ubicación del dispositivo (pensado para registrarla estando en la tienda). */
+const useCurrentLocation = (): void => {
+    locationError.value = '';
+    if (!('geolocation' in navigator)) {
+        locationError.value = 'Este navegador no permite obtener la ubicación.';
+        return;
+    }
+    locating.value = true;
+    navigator.geolocation.getCurrentPosition(
+        (position) => {
+            form.lat = Number(position.coords.latitude.toFixed(7));
+            form.lng = Number(position.coords.longitude.toFixed(7));
+            locating.value = false;
+        },
+        () => {
+            locationError.value =
+                'No se pudo obtener la ubicación. Ingresa las coordenadas.';
+            locating.value = false;
+        },
+        { enableHighAccuracy: true, timeout: 10000 },
+    );
+};
 
 const deleteForm = useForm({});
 const deleteError = computed(
@@ -84,6 +115,8 @@ const startEdit = (branch: Branches): void => {
     form.opening_time = branch.opening_time;
     form.closing_time = branch.closing_time;
     form.state = branch.state;
+    form.lat = branch.lat;
+    form.lng = branch.lng;
 };
 
 const submit = (): void => {
@@ -377,6 +410,64 @@ const remove = (branch: Branches): void => {
                             />
                             <InputError :message="form.errors.address" />
                         </div>
+
+                        <!-- Ubicación (para la distancia de delivery) -->
+                        <fieldset class="space-y-2 md:col-span-2">
+                            <legend
+                                class="text-sm font-medium text-gray-700 dark:text-gray-300"
+                            >
+                                Ubicación de la tienda
+                                <span class="font-normal text-gray-500"
+                                    >(para calcular el delivery)</span
+                                >
+                            </legend>
+                            <div
+                                class="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]"
+                            >
+                                <input
+                                    v-model.number="form.lat"
+                                    type="number"
+                                    step="0.0000001"
+                                    min="-90"
+                                    max="90"
+                                    placeholder="Latitud, ej. -12.0464"
+                                    aria-label="Latitud"
+                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
+                                />
+                                <input
+                                    v-model.number="form.lng"
+                                    type="number"
+                                    step="0.0000001"
+                                    min="-180"
+                                    max="180"
+                                    placeholder="Longitud, ej. -77.0428"
+                                    aria-label="Longitud"
+                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder-gray-500 dark:focus:border-blue-400 dark:focus:ring-blue-400/20"
+                                />
+                                <button
+                                    type="button"
+                                    class="rounded-lg border border-blue-600 px-3 py-2 text-sm font-medium text-blue-700 transition hover:bg-blue-50 disabled:opacity-60 dark:border-sky-400 dark:text-sky-300 dark:hover:bg-slate-900"
+                                    :disabled="locating"
+                                    @click="useCurrentLocation"
+                                >
+                                    {{
+                                        locating
+                                            ? 'Ubicando…'
+                                            : 'Usar ubicación actual'
+                                    }}
+                                </button>
+                            </div>
+                            <p
+                                v-if="locationError"
+                                role="alert"
+                                class="text-xs text-amber-700"
+                            >
+                                {{ locationError }}
+                            </p>
+                            <InputError
+                                :message="form.errors.lat || form.errors.lng"
+                            />
+                        </fieldset>
 
                         <!-- Hora apertura -->
                         <div class="space-y-2">

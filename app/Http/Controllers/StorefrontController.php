@@ -11,12 +11,15 @@ use App\Models\Sale;
 use App\Models\SaleDetail;
 use App\Models\User;
 use App\Notifications\StorefrontSalePending;
+use App\Rules\Turnstile;
+use App\Support\Geo;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
@@ -30,7 +33,7 @@ class StorefrontController extends Controller
     {
         $branches = Branch::where('state', 'active')
             ->orderBy('name')
-            ->get(['id', 'name', 'address', 'opening_time', 'closing_time']);
+            ->get(['id', 'name', 'address', 'opening_time', 'closing_time', 'lat', 'lng']);
 
         return response()->json([
             'data' => $branches->map(fn (Branch $branch) => [
@@ -39,7 +42,11 @@ class StorefrontController extends Controller
                 'address' => $branch->address,
                 'opening_time' => $branch->opening_time,
                 'closing_time' => $branch->closing_time,
+                'lat' => $branch->lat,
+                'lng' => $branch->lng,
             ])->values(),
+            // Tarifa vigente: el carrito estima el total con los mismos valores que cobra el servidor.
+            'meta' => ['delivery' => config('storefront.delivery')],
         ]);
     }
 
@@ -188,10 +195,21 @@ class StorefrontController extends Controller
             'voucher' => ['nullable', 'in:ticket,invoice'],
             'document' => ['nullable', 'string', 'max:255'],
             'delivery_type' => ['nullable', 'in:store,delivery'],
-            // Con delivery la distancia es obligatoria y acotada: antes 0 km era delivery gratis (S-M11).
-            'delivery_distance' => ['nullable', 'required_if:delivery_type,delivery', 'numeric', 'min:'.$delivery['min_km'], 'max:'.$delivery['max_km']],
+            // Ubicación del cliente: con ella (y la de la sucursal) el servidor calcula la distancia.
+            'customer_lat' => ['nullable', 'required_with:customer_lng', 'numeric', 'between:-90,90'],
+            'customer_lng' => ['nullable', 'required_with:customer_lat', 'numeric', 'between:-180,180'],
+            // Sin ubicación, la distancia indicada es obligatoria y acotada: antes 0 km era delivery gratis (S-M11).
+            'delivery_distance' => [
+                'nullable',
+                Rule::requiredIf(fn () => $request->input('delivery_type') === 'delivery' && ! $request->filled('customer_lat')),
+                'numeric',
+                'min:'.$delivery['min_km'],
+                'max:'.$delivery['max_km'],
+            ],
             'operation_number' => ['nullable', 'string', 'max:50'],
             'payment_capture' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            // CAPTCHA (S-H12): frena scripts que cambian de IP para esquivar el límite.
+            'captcha_token' => [Rule::requiredIf(Turnstile::enabled()), new Turnstile],
             'customer' => ['nullable', 'array'],
             'customer.dni' => ['required_with:customer', 'regex:/^\d{8}$/'],
             'customer.name' => ['required_with:customer', 'string', 'max:100'],
@@ -200,7 +218,7 @@ class StorefrontController extends Controller
             'customer.phone' => ['nullable', 'regex:/^\d{9}$/'],
             'customer.address' => ['nullable', 'required_if:delivery_type,delivery', 'string', 'max:255'],
         ], [
-            'delivery_distance.required_if' => 'Indica la distancia aproximada para el delivery.',
+            'delivery_distance.required' => 'Comparte tu ubicación o indica la distancia aproximada para el delivery.',
             'delivery_distance.min' => 'La distancia mínima para delivery es de :min km.',
             'delivery_distance.max' => 'Solo hacemos delivery hasta :max km.',
             'customer.address.required_if' => 'Indica la dirección de entrega.',
@@ -312,7 +330,9 @@ class StorefrontController extends Controller
         }
 
         $deliveryType = $validated['delivery_type'] ?? 'store';
-        $deliveryDistance = $deliveryType === 'delivery' ? (float) $validated['delivery_distance'] : null;
+        $deliveryDistance = $deliveryType === 'delivery'
+            ? $this->deliveryDistanceKm(Branch::findOrFail($branchIds->first()), $validated)
+            : null;
         $deliveryFee = $deliveryDistance === null
             ? 0.0
             : round(config('storefront.delivery.base_fee') + $deliveryDistance * config('storefront.delivery.fee_per_km'), 2);
@@ -341,6 +361,8 @@ class StorefrontController extends Controller
             'contact_phone' => $contact['phone'] ?? null,
             'contact_email' => $contact['email'] ?? null,
             'customer_address' => $contact['address'] ?? null,
+            'customer_lat' => $deliveryType === 'delivery' ? ($validated['customer_lat'] ?? null) : null,
+            'customer_lng' => $deliveryType === 'delivery' ? ($validated['customer_lng'] ?? null) : null,
         ]);
 
         foreach ($lines as $line) {
@@ -356,6 +378,36 @@ class StorefrontController extends Controller
         }
 
         return $sale->load('saleDetails.product:id,name');
+    }
+
+    /**
+     * Distancia de delivery en km. Con ubicación de la sucursal y del cliente la calcula el servidor
+     * (la del navegador se ignora); si falta alguna, se usa la indicada, ya acotada por la validación.
+     */
+    private function deliveryDistanceKm(Branch $branch, array $validated): float
+    {
+        $limits = config('storefront.delivery');
+        $hasCustomerLocation = isset($validated['customer_lat'], $validated['customer_lng']);
+
+        if ($hasCustomerLocation && $branch->lat !== null && $branch->lng !== null) {
+            $km = Geo::deliveryKm($branch->lat, $branch->lng, (float) $validated['customer_lat'], (float) $validated['customer_lng']);
+
+            if ($km > $limits['max_km']) {
+                throw ValidationException::withMessages([
+                    'delivery_distance' => ["Tu ubicación está a unos {$km} km y esta tienda reparte hasta {$limits['max_km']} km. Puedes elegir recojo en tienda."],
+                ]);
+            }
+
+            return max($km, (float) $limits['min_km']);
+        }
+
+        if (! isset($validated['delivery_distance'])) {
+            throw ValidationException::withMessages([
+                'delivery_distance' => ['Esta tienda aún no registra su ubicación: indica la distancia aproximada.'],
+            ]);
+        }
+
+        return (float) $validated['delivery_distance'];
     }
 
     /**

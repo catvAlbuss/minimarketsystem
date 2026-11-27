@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import type { CartEntry, Product } from '@/composables/useStorefront';
+import type {
+    CartEntry,
+    DeliveryConfig,
+    Product,
+} from '@/composables/useStorefront';
+import TurnstileWidget from './TurnstileWidget.vue';
 
 const props = defineProps<{
     cartItems: CartEntry[];
@@ -23,6 +28,17 @@ const props = defineProps<{
     operationNumber: string;
     paymentCapture: File | null;
     open: boolean;
+    captchaToken: string | null;
+    captchaResetKey: number;
+    turnstileSiteKey: string | null;
+    canLocate: boolean;
+    customerLocated: boolean;
+    locatingCustomer: boolean;
+    locationError: string;
+    estimatedDistance: number | null;
+    outOfDeliveryZone: boolean;
+    deliveryFee: number;
+    deliveryConfig: DeliveryConfig;
 }>();
 
 const emit = defineEmits<{
@@ -43,6 +59,8 @@ const emit = defineEmits<{
     'update:deliveryDistance': [v: number | ''];
     'update:operationNumber': [v: string];
     'update:paymentCapture': [v: File | null];
+    locate: [];
+    'update:captchaToken': [v: string | null];
     close: [];
 }>();
 
@@ -69,8 +87,9 @@ const hasPaymentInfo = computed(
 const hasDeliveryInfo = computed(
     () =>
         props.deliveryType === 'store' ||
-        (typeof props.deliveryDistance === 'number' &&
-            props.deliveryDistance > 0),
+        (props.estimatedDistance !== null &&
+            props.estimatedDistance > 0 &&
+            !props.outOfDeliveryZone),
 );
 
 const canGoStep2 = computed(() => !isEmpty.value);
@@ -78,7 +97,11 @@ const canGoStep3 = computed(
     () => canGoStep2.value && hasCustomerInfo.value && hasPaymentInfo.value,
 );
 const canCheckout = computed(
-    () => canGoStep3.value && hasDeliveryInfo.value && !props.checkoutLoading,
+    () =>
+        canGoStep3.value &&
+        hasDeliveryInfo.value &&
+        (!props.turnstileSiteKey || !!props.captchaToken) &&
+        !props.checkoutLoading,
 );
 
 const toStep = (next: 1 | 2 | 3) => {
@@ -518,37 +541,100 @@ watch(
 
                         <div
                             v-if="deliveryType === 'delivery'"
-                            class="rounded-xl border border-slate-200 bg-slate-50 p-3"
+                            class="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3"
                         >
-                            <label
-                                class="mb-1 block text-xs font-semibold text-slate-800"
-                                >Distancia en km</label
+                            <button
+                                v-if="canLocate"
+                                type="button"
+                                class="w-full rounded-lg border border-blue-600 bg-white px-3 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-50 disabled:opacity-60"
+                                :disabled="locatingCustomer"
+                                @click="emit('locate')"
                             >
-                            <input
-                                :value="deliveryDistance"
-                                type="number"
-                                step="0.1"
-                                min="0"
-                                placeholder="Ejemplo: 1.5"
-                                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
-                                @input="
-                                    emit(
-                                        'update:deliveryDistance',
-                                        ($event.target as HTMLInputElement)
-                                            .value
-                                            ? Number(
-                                                  (
-                                                      $event.target as HTMLInputElement
-                                                  ).value,
-                                              )
-                                            : '',
-                                    )
-                                "
-                            />
-                            <p class="mt-1 text-xs font-medium text-slate-700">
-                                Costo: S/ 0.50 por km.
+                                {{
+                                    locatingCustomer
+                                        ? 'Obteniendo tu ubicación…'
+                                        : customerLocated
+                                          ? 'Actualizar mi ubicación'
+                                          : 'Usar mi ubicación'
+                                }}
+                            </button>
+
+                            <template v-if="!customerLocated">
+                                <label
+                                    for="delivery-distance"
+                                    class="block text-xs font-semibold text-slate-800"
+                                    >{{
+                                        canLocate
+                                            ? 'O indica la distancia en km'
+                                            : 'Distancia aproximada en km'
+                                    }}</label
+                                >
+                                <input
+                                    id="delivery-distance"
+                                    :value="deliveryDistance"
+                                    type="number"
+                                    step="0.1"
+                                    :min="deliveryConfig.min_km"
+                                    :max="deliveryConfig.max_km"
+                                    placeholder="Ejemplo: 1.5"
+                                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
+                                    @input="
+                                        emit(
+                                            'update:deliveryDistance',
+                                            ($event.target as HTMLInputElement)
+                                                .value
+                                                ? Number(
+                                                      (
+                                                          $event.target as HTMLInputElement
+                                                      ).value,
+                                                  )
+                                                : '',
+                                        )
+                                    "
+                                />
+                            </template>
+
+                            <p
+                                v-if="locationError"
+                                role="alert"
+                                class="text-xs font-medium text-amber-700"
+                            >
+                                {{ locationError }}
+                            </p>
+                            <p
+                                v-if="outOfDeliveryZone"
+                                role="alert"
+                                class="text-xs font-semibold text-red-700"
+                            >
+                                Estás a unos {{ estimatedDistance }} km: esta
+                                tienda reparte hasta
+                                {{ deliveryConfig.max_km }} km. Puedes elegir
+                                recojo en tienda.
+                            </p>
+                            <p
+                                v-else-if="estimatedDistance !== null"
+                                class="text-xs font-medium text-slate-700 tabular-nums"
+                            >
+                                Distancia estimada: {{ estimatedDistance }} km ·
+                                Delivery: S/ {{ deliveryFee.toFixed(2) }}
+                            </p>
+                            <p
+                                v-else
+                                class="text-xs font-medium text-slate-700"
+                            >
+                                Delivery: S/
+                                {{ deliveryConfig.fee_per_km.toFixed(2) }} por
+                                km (entre {{ deliveryConfig.min_km }} y
+                                {{ deliveryConfig.max_km }} km).
                             </p>
                         </div>
+
+                        <TurnstileWidget
+                            v-if="turnstileSiteKey"
+                            :key="captchaResetKey"
+                            :site-key="turnstileSiteKey"
+                            @token="emit('update:captchaToken', $event)"
+                        />
 
                         <div class="rounded-xl bg-slate-900 px-4 py-3">
                             <p class="text-xs font-semibold text-slate-200">

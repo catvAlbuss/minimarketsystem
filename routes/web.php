@@ -18,6 +18,8 @@ use Laravel\Fortify\Features;
 Route::get('/', function () {
     return Inertia::render('Welcome', [
         'canRegister' => Features::enabled(Features::registration()),
+        // Clave pública del CAPTCHA del checkout; null = desactivado.
+        'turnstileSiteKey' => config('services.turnstile.site_key'),
     ]);
 })->name('home');
 

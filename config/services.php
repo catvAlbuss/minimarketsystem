@@ -35,6 +35,12 @@ return [
         ],
     ],
 
+    // CAPTCHA del checkout público (Cloudflare Turnstile). Sin secret_key queda desactivado.
+    'turnstile' => [
+        'site_key' => env('TURNSTILE_SITE_KEY'),
+        'secret_key' => env('TURNSTILE_SECRET_KEY'),
+    ],
+
     'apis_peru' => [
         'token' => env('APIS_PERU_TOKEN'),
     ],

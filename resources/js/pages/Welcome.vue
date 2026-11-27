@@ -9,7 +9,7 @@ import { useStorefront } from '@/composables/useStorefront';
 import { dashboard, login } from '@/routes';
 
 // ── Props ──────────────────────────────────────────────────────────────────
-defineProps<{ canRegister?: boolean }>();
+defineProps<{ canRegister?: boolean; turnstileSiteKey?: string | null }>();
 
 // ── Storefront state ───────────────────────────────────────────────────────
 const {
@@ -51,6 +51,17 @@ const {
     decreaseFromCart,
     removeFromCart,
     checkout,
+    captchaToken,
+    captchaResetKey,
+    canLocate,
+    customerLocated,
+    locatingCustomer,
+    locationError,
+    locateCustomer,
+    estimatedDistance,
+    outOfDeliveryZone,
+    deliveryFee,
+    deliveryConfig,
 } = useStorefront();
 
 // ── Cart modal ─────────────────────────────────────────────────────────────
@@ -468,6 +479,18 @@ const handlePageChange = (page: number) => {
             @add="addToCart"
             @decrease="decreaseFromCart"
             @remove="removeFromCart"
+            v-model:captcha-token="captchaToken"
+            :captcha-reset-key="captchaResetKey"
+            :turnstile-site-key="turnstileSiteKey ?? null"
+            :can-locate="canLocate"
+            :customer-located="customerLocated"
+            :locating-customer="locatingCustomer"
+            :location-error="locationError"
+            :estimated-distance="estimatedDistance"
+            :out-of-delivery-zone="outOfDeliveryZone"
+            :delivery-fee="deliveryFee"
+            :delivery-config="deliveryConfig"
+            @locate="locateCustomer"
             @checkout="checkout"
             @close="cartOpen = false"
         />

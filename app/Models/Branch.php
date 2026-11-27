@@ -18,7 +18,14 @@ class Branch extends Model
         'opening_time',
         'closing_time',
         'state',
+        'lat',
+        'lng',
     ];
+
+    protected function casts(): array
+    {
+        return ['lat' => 'float', 'lng' => 'float'];
+    }
 
     public function user(): BelongsTo
     {

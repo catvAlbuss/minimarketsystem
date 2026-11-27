@@ -7,6 +7,34 @@ export type Branch = {
     address: string;
     opening_time: string;
     closing_time: string;
+    lat: number | null;
+    lng: number | null;
+};
+
+/** Tarifa de delivery vigente (config/storefront.php), enviada por /api/storefront/branches. */
+export type DeliveryConfig = {
+    base_fee: number;
+    fee_per_km: number;
+    min_km: number;
+    max_km: number;
+    road_factor: number;
+};
+
+/** Haversine en km: misma fórmula que App\Support\Geo en el servidor (solo para estimar en pantalla). */
+const straightLineKm = (
+    lat1: number,
+    lng1: number,
+    lat2: number,
+    lng2: number,
+): number => {
+    const rad = (deg: number) => (deg * Math.PI) / 180;
+    const a =
+        Math.sin(rad(lat2 - lat1) / 2) ** 2 +
+        Math.cos(rad(lat1)) *
+            Math.cos(rad(lat2)) *
+            Math.sin(rad(lng2 - lng1) / 2) ** 2;
+
+    return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 };
 
 export type Category = {
@@ -112,6 +140,20 @@ export function useStorefront() {
 
     const deliveryType = ref<'store' | 'delivery'>('store');
     const deliveryDistance = ref<number | ''>('');
+    const deliveryConfig = ref<DeliveryConfig>({
+        base_fee: 0,
+        fee_per_km: 0.5,
+        min_km: 1,
+        max_km: 15,
+        road_factor: 1.3,
+    });
+    const customerLat = ref<number | null>(null);
+    const customerLng = ref<number | null>(null);
+    const locatingCustomer = ref(false);
+    // CAPTCHA: cada token sirve una vez; tras cada intento se reinicia el widget.
+    const captchaToken = ref<string | null>(null);
+    const captchaResetKey = ref(0);
+    const locationError = ref('');
     const operationNumber = ref('');
     const paymentCapture = ref<File | null>(null);
 
@@ -127,19 +169,97 @@ export function useStorefront() {
     });
 
     const cartItems = computed(() => Object.values(cart.value));
-    const cartTotal = computed(() => {
-        let sum = cartItems.value.reduce(
-            (s, row) => s + row.quantity * Number(row.product.final_price),
-            0,
-        );
+
+    const selectedBranch = computed(
+        () =>
+            branches.value.find((b) => b.id === selectedBranchId.value) ?? null,
+    );
+    /** La tienda registra su ubicación: el servidor calculará la distancia con la del cliente. */
+    const canLocate = computed(
+        () =>
+            selectedBranch.value?.lat != null &&
+            selectedBranch.value?.lng != null,
+    );
+    const customerLocated = computed(
+        () => customerLat.value !== null && customerLng.value !== null,
+    );
+
+    /** Distancia estimada en km: por ubicación si la hay, si no la indicada por el cliente. */
+    const estimatedDistance = computed<number | null>(() => {
+        const branch = selectedBranch.value;
         if (
-            deliveryType.value === 'delivery' &&
-            typeof deliveryDistance.value === 'number'
+            customerLocated.value &&
+            branch?.lat != null &&
+            branch?.lng != null
         ) {
-            sum += deliveryDistance.value * 0.5;
+            const km =
+                straightLineKm(
+                    branch.lat,
+                    branch.lng,
+                    customerLat.value!,
+                    customerLng.value!,
+                ) * deliveryConfig.value.road_factor;
+
+            return Math.max(
+                Math.round(km * 100) / 100,
+                deliveryConfig.value.min_km,
+            );
         }
-        return sum;
+
+        return typeof deliveryDistance.value === 'number'
+            ? deliveryDistance.value
+            : null;
     });
+    const outOfDeliveryZone = computed(
+        () =>
+            estimatedDistance.value !== null &&
+            estimatedDistance.value > deliveryConfig.value.max_km,
+    );
+    const deliveryFee = computed(() => {
+        if (
+            deliveryType.value !== 'delivery' ||
+            estimatedDistance.value === null
+        )
+            return 0;
+
+        return (
+            deliveryConfig.value.base_fee +
+            estimatedDistance.value * deliveryConfig.value.fee_per_km
+        );
+    });
+
+    const cartTotal = computed(
+        () =>
+            cartItems.value.reduce(
+                (s, row) => s + row.quantity * Number(row.product.final_price),
+                0,
+            ) + deliveryFee.value,
+    );
+
+    const locateCustomer = () => {
+        locationError.value = '';
+        if (!('geolocation' in navigator)) {
+            locationError.value =
+                'Tu navegador no permite compartir la ubicación. Indica la distancia.';
+            return;
+        }
+        locatingCustomer.value = true;
+        navigator.geolocation.getCurrentPosition(
+            (position) => {
+                customerLat.value = Number(position.coords.latitude.toFixed(7));
+                customerLng.value = Number(
+                    position.coords.longitude.toFixed(7),
+                );
+                locatingCustomer.value = false;
+            },
+            () => {
+                locationError.value =
+                    'No pudimos obtener tu ubicación. Indica la distancia aproximada.';
+                locatingCustomer.value = false;
+            },
+            { enableHighAccuracy: true, timeout: 10000 },
+        );
+    };
     const cartCount = computed(() =>
         cartItems.value.reduce((sum, row) => sum + row.quantity, 0),
     );
@@ -159,6 +279,8 @@ export function useStorefront() {
             });
             const payload = await res.json();
             branches.value = payload.data ?? [];
+            if (payload.meta?.delivery)
+                deliveryConfig.value = payload.meta.delivery;
         } finally {
             loadingBranches.value = false;
         }
@@ -304,11 +426,17 @@ export function useStorefront() {
                 ),
             );
             formData.append('payment_method', paymentMethod.value);
+            if (captchaToken.value)
+                formData.append('captcha_token', captchaToken.value);
             formData.append('voucher', voucher.value);
             if (document.value) formData.append('document', document.value);
 
             formData.append('delivery_type', deliveryType.value);
-            if (
+            if (deliveryType.value === 'delivery' && customerLocated.value) {
+                // El servidor calcula la distancia con esta ubicación y la de la tienda.
+                formData.append('customer_lat', String(customerLat.value));
+                formData.append('customer_lng', String(customerLng.value));
+            } else if (
                 deliveryType.value === 'delivery' &&
                 deliveryDistance.value !== ''
             ) {
@@ -373,6 +501,8 @@ export function useStorefront() {
             checkoutError.value = 'Error de red al registrar la compra.';
         } finally {
             checkoutLoading.value = false;
+            captchaToken.value = null;
+            captchaResetKey.value++;
         }
     };
 
@@ -471,5 +601,16 @@ export function useStorefront() {
         decreaseFromCart,
         removeFromCart,
         checkout,
+        captchaToken,
+        captchaResetKey,
+        canLocate,
+        customerLocated,
+        locatingCustomer,
+        locationError,
+        locateCustomer,
+        estimatedDistance,
+        outOfDeliveryZone,
+        deliveryFee,
+        deliveryConfig,
     };
 }

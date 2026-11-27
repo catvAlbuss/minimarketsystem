@@ -42,6 +42,9 @@ class BranchController extends Controller
             'opening_time' => ['required'],
             'closing_time' => ['required'],
             'state' => ['required', 'in:active,inactive'],
+            // Ubicación para calcular la distancia de delivery (ambas o ninguna).
+            'lat' => ['nullable', 'required_with:lng', 'numeric', 'between:-90,90'],
+            'lng' => ['nullable', 'required_with:lat', 'numeric', 'between:-180,180'],
         ]);
 
         Branch::create($validated);
@@ -63,6 +66,9 @@ class BranchController extends Controller
             'opening_time' => 'required',
             'closing_time' => 'required',
             'state' => 'required|in:active,inactive',
+            // Ubicación para calcular la distancia de delivery (ambas o ninguna).
+            'lat' => ['nullable', 'required_with:lng', 'numeric', 'between:-90,90'],
+            'lng' => ['nullable', 'required_with:lat', 'numeric', 'between:-180,180'],
         ]);
 
         $branch->update($validated);

@@ -6,6 +6,7 @@ use App\Models\Sale;
 use App\Notifications\StorefrontSalePending;
 use Database\Seeders\SystemSeeder;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 
@@ -240,4 +241,103 @@ test('el pedido usa precios de la base de datos', function () {
         ->assertJsonPath('data.total', 16); // 2 × (10 − 20 %)
 
     expect(Sale::latest('id')->first()->branch_id)->toBe($this->branch->id);
+});
+
+// ── Distancia calculada por el servidor (S-M11) ──────────────────────────────
+
+test('S-M11: con ubicación de sucursal y cliente, el servidor calcula la distancia e ignora la del navegador', function () {
+    config(['storefront.delivery' => ['base_fee' => 0, 'fee_per_km' => 1.0, 'min_km' => 1, 'max_km' => 10, 'road_factor' => 1.3]]);
+    $this->branch->update(['lat' => -12.0464, 'lng' => -77.0428]); // Plaza Mayor de Lima
+
+    $this->postJson('/api/storefront/checkout', checkout([
+        'delivery_type' => 'delivery',
+        'delivery_distance' => 1, // el navegador dice 1 km
+        'customer_lat' => -12.0194, // ~3 km al norte en línea recta
+        'customer_lng' => -77.0428,
+        'customer' => contact(['address' => 'Jr. Prueba 123']),
+    ]))->assertCreated();
+
+    $sale = Sale::latest('id')->first();
+    expect((float) $sale->delivery_distance)->toEqualWithDelta(3.9, 0.05) // 3 km × 1.3
+        ->and((float) $sale->delivery_fee)->toEqualWithDelta(3.9, 0.05)
+        ->and((float) $sale->customer_lat)->toBe(-12.0194);
+});
+
+test('S-M11: un cliente fuera de la zona de reparto recibe un error claro', function () {
+    config(['storefront.delivery.max_km' => 5]);
+    $this->branch->update(['lat' => -12.0464, 'lng' => -77.0428]);
+
+    $this->postJson('/api/storefront/checkout', checkout([
+        'delivery_type' => 'delivery',
+        'customer_lat' => -12.1500, // ~11.5 km al sur
+        'customer_lng' => -77.0428,
+        'customer' => contact(['address' => 'Lejos 1']),
+    ]))->assertUnprocessable()->assertJsonValidationErrors('delivery_distance');
+
+    expect(Sale::count())->toBe(0);
+});
+
+test('S-M11: si la sucursal no tiene ubicación, hace falta indicar la distancia', function () {
+    $this->postJson('/api/storefront/checkout', checkout([
+        'delivery_type' => 'delivery',
+        'customer_lat' => -12.0194,
+        'customer_lng' => -77.0428,
+        'customer' => contact(['address' => 'Jr. Prueba 123']),
+    ]))->assertJsonValidationErrors('delivery_distance');
+});
+
+test('el catálogo público expone la ubicación de la sucursal y la tarifa vigente', function () {
+    $this->branch->update(['lat' => -12.0464, 'lng' => -77.0428]);
+
+    $this->getJson('/api/storefront/branches')
+        ->assertOk()
+        ->assertJsonPath('meta.delivery.fee_per_km', config('storefront.delivery.fee_per_km'))
+        ->assertJsonFragment(['id' => $this->branch->id, 'lat' => -12.0464, 'lng' => -77.0428]);
+});
+
+test('la ubicación de una sucursal se registra con latitud y longitud juntas', function () {
+    $root = staffUser('root');
+    $datos = ['id_users' => $root->id, 'name' => 'Centro', 'address' => 'Jr. Lima 1', 'opening_time' => '08:00',
+        'closing_time' => '22:00', 'state' => 'active'];
+
+    $this->actingAs($root)->put(route('branches.update', $this->branch), [...$datos, 'lat' => -12.0464])
+        ->assertSessionHasErrors('lng');
+    $this->actingAs($root)->put(route('branches.update', $this->branch), [...$datos, 'lat' => -12.0464, 'lng' => -77.0428])
+        ->assertSessionHasNoErrors();
+
+    expect($this->branch->fresh()->only(['lat', 'lng']))->toBe(['lat' => -12.0464, 'lng' => -77.0428]);
+});
+
+// ── CAPTCHA (Turnstile) ──────────────────────────────────────────────────────
+
+test('CAPTCHA: sin clave configurada está desactivado', function () {
+    config(['services.turnstile.secret_key' => null]);
+    Http::fake();
+
+    $this->postJson('/api/storefront/checkout', checkout())->assertCreated();
+
+    Http::assertNothingSent();
+});
+
+test('CAPTCHA: con clave, el pedido exige un token válido de Cloudflare', function () {
+    config(['services.turnstile.secret_key' => 'secreto']);
+    Http::fake([
+        'challenges.cloudflare.com/*' => fn ($request) => Http::response([
+            'success' => $request['response'] === 'token-bueno',
+        ]),
+    ]);
+
+    $this->postJson('/api/storefront/checkout', checkout())->assertJsonValidationErrors('captcha_token');
+    $this->postJson('/api/storefront/checkout', checkout(['captcha_token' => 'token-falso']))->assertJsonValidationErrors('captcha_token');
+    $this->postJson('/api/storefront/checkout', checkout(['captcha_token' => 'token-bueno']))->assertCreated();
+
+    Http::assertSent(fn ($request) => $request['secret'] === 'secreto');
+    expect(Sale::count())->toBe(1);
+});
+
+test('CAPTCHA: si Cloudflare no responde, el pedido no se bloquea', function () {
+    config(['services.turnstile.secret_key' => 'secreto']);
+    Http::fake(['challenges.cloudflare.com/*' => Http::failedConnection()]);
+
+    $this->postJson('/api/storefront/checkout', checkout(['captcha_token' => 'cualquiera']))->assertCreated();
 });

@@ -21,13 +21,15 @@ return [
         'per_hour' => (int) env('STOREFRONT_CHECKOUT_PER_HOUR', 20),
     ],
 
-    // Delivery. La distancia la indica hoy el cliente; el servidor la acota (S-M11). El cálculo real
-    // con coordenadas de la sucursal y del cliente llega con las zonas de delivery (Fase 5).
+    // Delivery (S-M11). Si la sucursal tiene ubicación y el cliente comparte la suya, el servidor calcula
+    // la distancia y la del navegador se ignora. Si no, se acepta la distancia indicada, dentro de límites.
     'delivery' => [
         'base_fee' => (float) env('STOREFRONT_DELIVERY_BASE_FEE', 0),
         'fee_per_km' => (float) env('STOREFRONT_DELIVERY_FEE_PER_KM', 0.50),
         'min_km' => (float) env('STOREFRONT_DELIVERY_MIN_KM', 1),
         'max_km' => (float) env('STOREFRONT_DELIVERY_MAX_KM', 15),
+        // Recorrido por calles ≈ línea recta × factor (zona urbana). Solo con ubicación de sucursal y cliente.
+        'road_factor' => (float) env('STOREFRONT_DELIVERY_ROAD_FACTOR', 1.3),
     ],
 
     // Capturas de pago (Yape/Plin): disco privado, servidas solo al personal autorizado (S-L1).
