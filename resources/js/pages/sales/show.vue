@@ -24,6 +24,12 @@ type Sale = {
     payment_capture: string | null;
     operation_number: string | null;
     status: string;
+    // Contacto del pedido online (se guarda en el pedido, no en la ficha del cliente).
+    contact_name: string | null;
+    contact_document: string | null;
+    contact_phone: string | null;
+    contact_email: string | null;
+    customer_address: string | null;
     customer: {
         name: string;
         last_name: string;
@@ -520,6 +526,79 @@ const confirmSale = (saleId: number) => {
                             </div>
                         </div>
 
+                        <!-- Contacto y entrega del pedido online -->
+                        <section
+                            v-if="
+                                selectedSale.contact_name ||
+                                selectedSale.customer_address
+                            "
+                            class="mb-6 rounded-xl border border-gray-100 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900/50"
+                        >
+                            <h4
+                                class="mb-3 font-bold text-gray-800 dark:text-gray-200"
+                            >
+                                Contacto y entrega
+                            </h4>
+                            <dl
+                                class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2"
+                            >
+                                <div v-if="selectedSale.contact_name">
+                                    <dt
+                                        class="text-xs font-semibold text-gray-500 uppercase"
+                                    >
+                                        Recibe
+                                    </dt>
+                                    <dd class="text-gray-900 dark:text-white">
+                                        {{ selectedSale.contact_name }}
+                                        <span
+                                            v-if="selectedSale.contact_document"
+                                            class="text-gray-500 tabular-nums"
+                                        >
+                                            · DNI
+                                            {{ selectedSale.contact_document }}
+                                        </span>
+                                    </dd>
+                                </div>
+                                <div v-if="selectedSale.contact_phone">
+                                    <dt
+                                        class="text-xs font-semibold text-gray-500 uppercase"
+                                    >
+                                        Teléfono
+                                    </dt>
+                                    <dd class="tabular-nums">
+                                        <a
+                                            :href="`tel:${selectedSale.contact_phone}`"
+                                            class="text-blue-700 hover:underline dark:text-sky-300"
+                                            >{{ selectedSale.contact_phone }}</a
+                                        >
+                                    </dd>
+                                </div>
+                                <div v-if="selectedSale.contact_email">
+                                    <dt
+                                        class="text-xs font-semibold text-gray-500 uppercase"
+                                    >
+                                        Email
+                                    </dt>
+                                    <dd class="text-gray-900 dark:text-white">
+                                        {{ selectedSale.contact_email }}
+                                    </dd>
+                                </div>
+                                <div
+                                    v-if="selectedSale.customer_address"
+                                    class="sm:col-span-2"
+                                >
+                                    <dt
+                                        class="text-xs font-semibold text-gray-500 uppercase"
+                                    >
+                                        Dirección de entrega
+                                    </dt>
+                                    <dd class="text-gray-900 dark:text-white">
+                                        {{ selectedSale.customer_address }}
+                                    </dd>
+                                </div>
+                            </dl>
+                        </section>
+
                         <!-- Captured Payment Data if Yape/Plin and pending/completed from storefront -->
                         <div
                             v-if="
@@ -561,16 +640,19 @@ const confirmSale = (saleId: number) => {
                                     </p>
                                     <a
                                         :href="
-                                            '/storage/' +
-                                            selectedSale.payment_capture
+                                            SaleController.paymentCapture.url(
+                                                selectedSale.id,
+                                            )
                                         "
                                         target="_blank"
+                                        rel="noopener"
                                         class="block"
                                     >
                                         <img
                                             :src="
-                                                '/storage/' +
-                                                selectedSale.payment_capture
+                                                SaleController.paymentCapture.url(
+                                                    selectedSale.id,
+                                                )
                                             "
                                             alt="Captura de pago"
                                             class="max-h-32 cursor-zoom-in rounded-lg border border-gray-200 shadow-sm transition-opacity hover:opacity-90"

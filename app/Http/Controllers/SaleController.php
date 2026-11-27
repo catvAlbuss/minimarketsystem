@@ -13,8 +13,10 @@ use App\Models\User;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SaleController extends Controller
 {
@@ -156,6 +158,26 @@ class SaleController extends Controller
         }
 
         return to_route('sales.index');
+    }
+
+    /**
+     * Captura de pago (Yape/Plin) de un pedido online: solo personal de la sucursal (S-L1).
+     * Antes estaba en el disco público y cualquiera con la URL veía datos bancarios del cliente.
+     */
+    public function paymentCapture(Sale $sale): StreamedResponse
+    {
+        $this->authorize('view', $sale);
+        abort_if($sale->payment_capture === null, 404);
+
+        // Capturas antiguas quedaron en el disco público; las nuevas van al privado.
+        $disk = collect([config('storefront.payment_capture_disk'), 'public'])
+            ->first(fn (string $name) => Storage::disk($name)->exists($sale->payment_capture));
+        abort_if($disk === null, 404);
+
+        return Storage::disk($disk)->response($sale->payment_capture, null, [
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function print(Sale $sale)

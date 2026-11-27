@@ -47,6 +47,12 @@ const getStatusBadge = (
     if (status === 'shipped') {
         return { variant: 'default', label: 'En camino', icon: Truck };
     }
+    if (status === 'rejected') {
+        return { variant: 'destructive', label: 'Rechazado', icon: Clock };
+    }
+    if (status === 'expired') {
+        return { variant: 'outline', label: 'Expirado', icon: Clock };
+    }
     return { variant: 'secondary', label: status, icon: Clock };
 };
 

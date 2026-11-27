@@ -49,6 +49,8 @@ const getStatusLabel = (status: string) => {
         in_transit: 'En tránsito',
         out_for_delivery: 'En ruta de entrega',
         delivered: 'Entregado',
+        rejected: 'Rechazado',
+        expired: 'Expirado',
     };
     return labels[status] || status;
 };

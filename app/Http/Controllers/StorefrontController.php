@@ -12,12 +12,14 @@ use App\Models\SaleDetail;
 use App\Models\User;
 use App\Notifications\StorefrontSalePending;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+use Throwable;
 
 class StorefrontController extends Controller
 {
@@ -171,204 +173,226 @@ class StorefrontController extends Controller
 
     public function checkout(Request $request)
     {
-        $payload = $request->all();
+        $this->decodeJsonFields($request, ['items', 'customer']);
 
-        if (isset($payload['items']) && is_string($payload['items'])) {
-            $decodedItems = json_decode($payload['items'], true);
-            if (json_last_error() === JSON_ERROR_NONE && is_array($decodedItems)) {
-                $payload['items'] = $decodedItems;
-            }
-        }
+        $limits = config('storefront');
+        $delivery = $limits['delivery'];
 
-        if (isset($payload['customer']) && is_string($payload['customer'])) {
-            $decodedCustomer = json_decode($payload['customer'], true);
-            if (json_last_error() === JSON_ERROR_NONE && is_array($decodedCustomer)) {
-                $payload['customer'] = $decodedCustomer;
-            }
-        }
-
-        $request->merge($payload);
-
+        // customer.id ya no se acepta: un anónimo cargaba pedidos en el historial de otro cliente (S-M1).
         $validated = $request->validate([
-            'items' => ['required', 'array', 'min:1'],
-            'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
-            'items.*.quantity' => ['required', 'integer', 'min:1'],
+            'items' => ['required', 'array', 'min:1', 'max:'.$limits['max_lines_per_order']],
+            'items.*.product_id' => ['required', 'integer'],
+            'items.*.quantity' => ['required', 'integer', 'min:1', 'max:'.$limits['max_quantity_per_product']],
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'payment_method' => ['nullable', 'in:cash,card,yape,plin'],
             'voucher' => ['nullable', 'in:ticket,invoice'],
             'document' => ['nullable', 'string', 'max:255'],
             'delivery_type' => ['nullable', 'in:store,delivery'],
-            'delivery_distance' => ['nullable', 'numeric', 'min:0'],
-            'operation_number' => ['nullable', 'string', 'max:255'],
-            'payment_capture' => ['nullable', 'image', 'max:5120'],
+            // Con delivery la distancia es obligatoria y acotada: antes 0 km era delivery gratis (S-M11).
+            'delivery_distance' => ['nullable', 'required_if:delivery_type,delivery', 'numeric', 'min:'.$delivery['min_km'], 'max:'.$delivery['max_km']],
+            'operation_number' => ['nullable', 'string', 'max:50'],
+            'payment_capture' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'customer' => ['nullable', 'array'],
-            'customer.id' => ['nullable', 'integer', 'exists:customers,id'],
-            'customer.dni' => ['nullable', 'regex:/^\d{8}$/'],
-            'customer.name' => ['nullable', 'string', 'max:255'],
-            'customer.last_name' => ['nullable', 'string', 'max:255'],
+            'customer.dni' => ['required_with:customer', 'regex:/^\d{8}$/'],
+            'customer.name' => ['required_with:customer', 'string', 'max:100'],
+            'customer.last_name' => ['required_with:customer', 'string', 'max:100'],
             'customer.email' => ['nullable', 'email', 'max:255'],
-            'customer.phone' => ['nullable', 'string', 'max:9'],
-            'customer.address' => ['nullable', 'string', 'max:255'],
-            'customer.birthday' => ['nullable', 'date'],
+            'customer.phone' => ['nullable', 'regex:/^\d{9}$/'],
+            'customer.address' => ['nullable', 'required_if:delivery_type,delivery', 'string', 'max:255'],
+        ], [
+            'delivery_distance.required_if' => 'Indica la distancia aproximada para el delivery.',
+            'delivery_distance.min' => 'La distancia mínima para delivery es de :min km.',
+            'delivery_distance.max' => 'Solo hacemos delivery hasta :max km.',
+            'customer.address.required_if' => 'Indica la dirección de entrega.',
         ]);
 
-        if (isset($validated['customer']) && ! isset($validated['customer']['id'])) {
-            Validator::make($validated['customer'], [
-                'dni' => ['required', 'regex:/^\d{8}$/'],
-                'name' => ['required', 'string', 'max:255'],
-                'last_name' => ['required', 'string', 'max:255'],
-                'email' => ['nullable', 'email', 'max:255'],
-                'phone' => ['nullable', 'string', 'max:9'],
-                'address' => ['nullable', 'string', 'max:255'],
-                'birthday' => ['nullable', 'date'],
-            ])->validate();
-        }
+        // Mismo producto en varias líneas: se suma. Antes cada línea pasaba el control de stock por
+        // separado y el total podía dejar el stock en negativo.
+        $quantities = collect($validated['items'])
+            ->groupBy('product_id')
+            ->map(fn ($lines) => (int) $lines->sum('quantity'));
 
-        $paymentCapturePath = null;
-        if ($request->hasFile('payment_capture')) {
-            $paymentCapturePath = $request->file('payment_capture')->store('payments', 'public');
-        }
-
-        $checkout = DB::transaction(function () use ($validated, $paymentCapturePath) {
-            $customer = $this->resolveCustomer($validated['customer'] ?? null);
-            $systemUser = $this->systemCashier();
-
-            $itemCollection = collect($validated['items']);
-            $productIds = $itemCollection->pluck('product_id')->unique()->values();
-            $products = Products::query()
-                ->with('category')
-                ->whereIn('id', $productIds)
-                ->lockForUpdate()
-                ->get()
-                ->keyBy('id');
-
-            $saleRows = [];
-            $total = 0.0;
-
-            foreach ($itemCollection as $line) {
-                /** @var Products|null $product */
-                $product = $products->get($line['product_id']);
-                if (! $product) {
-                    throw ValidationException::withMessages([
-                        'items' => ['One or more products no longer exist.'],
-                    ]);
-                }
-
-                if ($product->state !== 'active') {
-                    throw ValidationException::withMessages([
-                        'items' => ["Product {$product->id} is inactive."],
-                    ]);
-                }
-
-                if ((int) $product->stock < (int) $line['quantity']) {
-                    throw new ConflictHttpException("Insufficient stock for product {$product->id}.");
-                }
-
-                if (isset($validated['branch_id']) && (int) $product->category->id_branches !== (int) $validated['branch_id']) {
-                    throw ValidationException::withMessages([
-                        'items' => ["Product {$product->id} does not belong to branch {$validated['branch_id']}."],
-                    ]);
-                }
-
-                $finalUnitPrice = $this->discountedUnitPrice((float) $product->unit_price, (int) $product->promotion_discount);
-                $subTotal = round($finalUnitPrice * (int) $line['quantity'], 2);
-                $discountValue = round((float) $product->unit_price - $finalUnitPrice, 2);
-
-                $saleRows[] = [
-                    'product' => $product,
-                    'quantity' => (int) $line['quantity'],
-                    'unit_price' => $finalUnitPrice,
-                    'discount' => $discountValue,
-                    'sub_total' => $subTotal,
-                ];
-
-                $total += $subTotal;
-            }
-
-            // Un pedido online es de una sola sucursal (la del catálogo elegido).
-            $saleBranchIds = collect($saleRows)->map(fn (array $row) => (int) $row['product']->category->id_branches)->unique();
-            if ($saleBranchIds->count() !== 1) {
-                throw ValidationException::withMessages([
-                    'items' => ['Todos los productos del pedido deben ser de la misma tienda.'],
-                ]);
-            }
-
-            $deliveryType = $validated['delivery_type'] ?? 'store';
-            $deliveryDistance = $validated['delivery_distance'] ?? null;
-            $deliveryFee = 0.00;
-
-            if ($deliveryType === 'delivery' && $deliveryDistance !== null) {
-                $deliveryFee = round((float) $deliveryDistance * 0.50, 2);
-            }
-            $total += $deliveryFee;
-
-            $sale = Sale::create([
-                'branch_id' => $saleBranchIds->first(),
-                'id_customers' => $customer->id,
-                'id_users' => $systemUser->id,
-                'voucher_number' => $this->generateVoucherNumber(),
-                'igv' => 0.18,
-                'total' => round($total, 2),
-                'payment_method' => $validated['payment_method'] ?? 'cash',
-                'voucher' => $validated['voucher'] ?? 'ticket',
-                'document' => $validated['document'] ?? null,
-                'delivery_type' => $deliveryType,
-                'delivery_distance' => $deliveryDistance,
-                'delivery_fee' => $deliveryFee,
-                'payment_capture' => $paymentCapturePath,
-                'operation_number' => $validated['operation_number'] ?? null,
-                'status' => 'pending_activation',
+        if ($quantities->contains(fn (int $quantity) => $quantity > $limits['max_quantity_per_product'])) {
+            throw ValidationException::withMessages([
+                'items' => ["Máximo {$limits['max_quantity_per_product']} unidades por producto en un pedido online."],
             ]);
+        }
 
-            foreach ($saleRows as $row) {
-                SaleDetail::create([
-                    'id_sales' => $sale->id,
-                    'id_products' => $row['product']->id,
-                    'quantity' => $row['quantity'],
-                    'discount' => $row['discount'],
-                    'sub_total' => $row['sub_total'],
-                ]);
-
-                $row['product']->decrement('stock', $row['quantity']);
-            }
-
-            return [
-                'sale' => $sale->fresh(),
-                'items' => collect($saleRows)->map(fn (array $row) => [
-                    'product_id' => $row['product']->id,
-                    'name' => $row['product']->name,
-                    'quantity' => $row['quantity'],
-                    'unit_price' => $row['unit_price'],
-                    'discount' => $row['discount'],
-                    'sub_total' => $row['sub_total'],
-                ])->values(),
-            ];
-        });
+        // Captura en disco privado (S-L1). Si el pedido falla, se borra: no quedan archivos huérfanos.
+        $captureDisk = $limits['payment_capture_disk'];
+        $paymentCapturePath = $request->file('payment_capture')?->store('payments', $captureDisk);
 
         try {
-            $admins = User::role(['Administrador General', 'Administrador', 'Cajero', 'Super Administrador', 'Super Usuario'])->get();
-            if ($admins->isNotEmpty()) {
-                Notification::send($admins, new StorefrontSalePending($checkout['sale']));
-            } else {
-                // Fallback to all users if roles are not yet seeded or matching
-                Notification::send(User::all(), new StorefrontSalePending($checkout['sale']));
+            $sale = DB::transaction(fn () => $this->placeOrder($validated, $quantities, $paymentCapturePath));
+        } catch (Throwable $exception) {
+            if ($paymentCapturePath !== null) {
+                Storage::disk($captureDisk)->delete($paymentCapturePath);
             }
-        } catch (\Exception $e) {
-            // Fallback if Spatie Roles are not used
-            Notification::send(User::all(), new StorefrontSalePending($checkout['sale']));
+
+            throw $exception;
         }
 
+        $this->notifyBranchStaff($sale);
+
         return response()->json([
-            'message' => 'Checkout completed successfully.',
+            'message' => 'Pedido registrado. La tienda lo confirmará en breve.',
             'data' => [
-                'sale_id' => $checkout['sale']->id,
-                'voucher_number' => $checkout['sale']->voucher_number,
-                'total' => (float) $checkout['sale']->total,
-                'payment_method' => $checkout['sale']->payment_method,
-                'voucher' => $checkout['sale']->voucher,
-                'items' => $checkout['items'],
+                'sale_id' => $sale->id,
+                'voucher_number' => $sale->voucher_number,
+                'total' => (float) $sale->total,
+                'delivery_fee' => (float) $sale->delivery_fee,
+                'payment_method' => $sale->payment_method,
+                'voucher' => $sale->voucher,
+                'items' => $sale->saleDetails->map(fn (SaleDetail $detail) => [
+                    'product_id' => $detail->id_products,
+                    'name' => $detail->product?->name,
+                    'quantity' => (int) $detail->quantity,
+                    'discount' => (float) $detail->discount,
+                    'sub_total' => (float) $detail->sub_total,
+                ])->values(),
             ],
         ], 201);
+    }
+
+    /**
+     * Crea el pedido dentro de la transacción: precios desde la base de datos, stock bloqueado por fila.
+     *
+     * @param  Collection<int|string, int>  $quantities  product_id => cantidad total
+     */
+    private function placeOrder(array $validated, Collection $quantities, ?string $paymentCapturePath): Sale
+    {
+        $products = Products::query()
+            ->with('category')
+            ->whereIn('id', $quantities->keys())
+            ->orderBy('id') // orden fijo de bloqueo: evita deadlocks entre pedidos simultáneos
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+
+        $lines = [];
+        $total = 0.0;
+
+        foreach ($quantities as $productId => $quantity) {
+            /** @var Products|null $product */
+            $product = $products->get($productId);
+
+            if ($product === null || $product->state !== 'active') {
+                throw ValidationException::withMessages([
+                    'items' => ['Uno de los productos ya no está disponible. Actualiza tu carrito.'],
+                ]);
+            }
+
+            if ((int) $product->stock < $quantity) {
+                throw new ConflictHttpException("No hay stock suficiente de «{$product->name}».");
+            }
+
+            if (isset($validated['branch_id']) && (int) $product->category->id_branches !== (int) $validated['branch_id']) {
+                throw ValidationException::withMessages([
+                    'items' => ["«{$product->name}» no pertenece a la tienda elegida."],
+                ]);
+            }
+
+            $unitPrice = $this->discountedUnitPrice((float) $product->unit_price, (int) $product->promotion_discount);
+            $subTotal = round($unitPrice * $quantity, 2);
+            $lines[] = [
+                'product' => $product,
+                'quantity' => $quantity,
+                'discount' => round((float) $product->unit_price - $unitPrice, 2),
+                'sub_total' => $subTotal,
+            ];
+            $total += $subTotal;
+        }
+
+        // Un pedido online es de una sola sucursal (la del catálogo elegido).
+        $branchIds = collect($lines)->map(fn (array $line) => (int) $line['product']->category->id_branches)->unique();
+        if ($branchIds->count() !== 1) {
+            throw ValidationException::withMessages([
+                'items' => ['Todos los productos del pedido deben ser de la misma tienda.'],
+            ]);
+        }
+
+        $deliveryType = $validated['delivery_type'] ?? 'store';
+        $deliveryDistance = $deliveryType === 'delivery' ? (float) $validated['delivery_distance'] : null;
+        $deliveryFee = $deliveryDistance === null
+            ? 0.0
+            : round(config('storefront.delivery.base_fee') + $deliveryDistance * config('storefront.delivery.fee_per_km'), 2);
+
+        $contact = $validated['customer'] ?? null;
+
+        $sale = Sale::create([
+            'branch_id' => $branchIds->first(),
+            'id_customers' => $this->resolveCustomer($contact)->id,
+            'id_users' => $this->systemCashier()->id,
+            'voucher_number' => $this->generateVoucherNumber(),
+            'igv' => 0.18,
+            'total' => round($total + $deliveryFee, 2),
+            'payment_method' => $validated['payment_method'] ?? 'cash',
+            'voucher' => $validated['voucher'] ?? 'ticket',
+            'document' => $validated['document'] ?? null,
+            'delivery_type' => $deliveryType,
+            'delivery_distance' => $deliveryDistance,
+            'delivery_fee' => $deliveryFee,
+            'payment_capture' => $paymentCapturePath,
+            'operation_number' => $validated['operation_number'] ?? null,
+            'status' => 'pending_activation',
+            // Quién recibe y dónde: se guarda en el pedido, no en la ficha del cliente (C5).
+            'contact_name' => $contact ? trim($contact['name'].' '.$contact['last_name']) : null,
+            'contact_document' => $contact['dni'] ?? null,
+            'contact_phone' => $contact['phone'] ?? null,
+            'contact_email' => $contact['email'] ?? null,
+            'customer_address' => $contact['address'] ?? null,
+        ]);
+
+        foreach ($lines as $line) {
+            SaleDetail::create([
+                'id_sales' => $sale->id,
+                'id_products' => $line['product']->id,
+                'quantity' => $line['quantity'],
+                'discount' => $line['discount'],
+                'sub_total' => $line['sub_total'],
+            ]);
+
+            $line['product']->decrement('stock', $line['quantity']);
+        }
+
+        return $sale->load('saleDetails.product:id,name');
+    }
+
+    /**
+     * Avisa del pedido solo al personal activo que puede confirmarlo en esa sucursal.
+     * Antes, con nombres de rol inexistentes, se notificaba a todos los usuarios, clientes incluidos (C6).
+     * Un fallo al notificar no anula un pedido ya registrado.
+     */
+    private function notifyBranchStaff(Sale $sale): void
+    {
+        try {
+            $recipients = User::permission('confirm sales')
+                ->where('state', 'active')
+                ->with('roles')
+                ->get()
+                ->filter(fn (User $user) => $user->canAccessBranch($sale->branch_id));
+
+            Notification::send($recipients, new StorefrontSalePending($sale));
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+    }
+
+    /**
+     * El storefront envía multipart/form-data (por la captura de pago) con items y customer como JSON.
+     *
+     * @param  list<string>  $fields
+     */
+    private function decodeJsonFields(Request $request, array $fields): void
+    {
+        foreach ($fields as $field) {
+            $value = $request->input($field);
+
+            if (is_string($value)) {
+                $decoded = json_decode($value, true);
+                $request->merge([$field => is_array($decoded) ? $decoded : null]);
+            }
+        }
     }
 
     private function productPayload(Products $product): array
@@ -415,50 +439,42 @@ class StorefrontController extends Controller
         return $user;
     }
 
-    private function resolveCustomer(?array $customerData): Customer
+    /**
+     * Ficha de cliente para un pedido anónimo. La API pública NUNCA modifica una ficha existente (C5).
+     *
+     * - Sin datos: cliente invitado.
+     * - DNI nuevo: se crea la ficha.
+     * - DNI existente sin cuenta: se usa la ficha tal cual.
+     * - DNI de una cuenta registrada: el pedido va al cliente invitado, para no cargar pedidos anónimos
+     *   en el historial de esa persona. Sus datos de contacto quedan en el pedido.
+     */
+    private function resolveCustomer(?array $contact): Customer
     {
-        if ($customerData && isset($customerData['id'])) {
-            return Customer::query()->findOrFail((int) $customerData['id']);
+        $guest = Customer::query()->where('email', 'guest@minimarket.local')->first()
+            ?? throw ValidationException::withMessages(['system' => ['Falta el cliente invitado. Ejecuta los seeders.']]);
+
+        if ($contact === null) {
+            return $guest;
         }
 
-        if ($customerData) {
-            $dni = (string) ($customerData['dni'] ?? '');
-            $email = (string) ($customerData['email'] ?? '');
-
-            if ($dni === '') {
-                throw ValidationException::withMessages([
-                    'customer.dni' => ['DNI is required.'],
-                ]);
-            }
-
-            if ($email === '') {
-                $email = "{$dni}@cliente.local";
-            }
-
-            return Customer::query()->updateOrCreate(
-                ['dni' => $dni],
-                [
-                    'name' => $customerData['name'],
-                    'last_name' => $customerData['last_name'],
-                    'birthday' => $customerData['birthday'] ?? '2000-01-01',
-                    'email' => $email,
-                    'phone' => $customerData['phone'] ?? '900000001',
-                    'address' => $customerData['address'] ?? 'Sin direccion',
-                    'score' => 0,
-                    'state' => 'active',
-                ]
-            );
+        $email = $contact['email'] ?? null;
+        if ($email === null || Customer::query()->where('email', $email)->exists()) {
+            $email = "{$contact['dni']}@cliente.local";
         }
 
-        $guest = Customer::query()->where('email', 'guest@minimarket.local')->first();
+        // createOrFirst: dos pedidos simultáneos con el mismo DNI nuevo no chocan con la restricción única.
+        $customer = Customer::query()->createOrFirst(['dni' => $contact['dni']], [
+            'name' => $contact['name'],
+            'last_name' => $contact['last_name'],
+            'birthday' => '2000-01-01',
+            'email' => $email,
+            'phone' => $contact['phone'] ?? '000000000',
+            'address' => $contact['address'] ?? 'Sin dirección',
+            'score' => 0,
+            'state' => 'active',
+        ]);
 
-        if (! $guest) {
-            throw ValidationException::withMessages([
-                'system' => ['Guest customer was not found. Run seeders.'],
-            ]);
-        }
-
-        return $guest;
+        return $customer->user_id === null ? $customer : $guest;
     }
 
     private function generateVoucherNumber(): string

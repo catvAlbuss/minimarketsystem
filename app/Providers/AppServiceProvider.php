@@ -30,6 +30,12 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(120)->by($request->ip());
         });
 
+        // Pedidos online: cada pedido reserva stock, así que el ritmo permitido es bajo (S-H12).
+        RateLimiter::for('storefront-checkout', fn (Request $request) => [
+            Limit::perMinute(config('storefront.rate_limit.per_minute'))->by('checkout:min:'.$request->ip()),
+            Limit::perHour(config('storefront.rate_limit.per_hour'))->by('checkout:hour:'.$request->ip()),
+        ]);
+
         $this->configureDefaults();
     }
 

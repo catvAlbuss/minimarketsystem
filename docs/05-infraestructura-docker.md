@@ -105,6 +105,8 @@ Internet ──▶ hyper-edge (Caddy, 80/443) ──┬──▶ minimarket-prod
 - Custodia segura del `APP_KEY`: sin ella no se pueden descifrar los certificados ni las credenciales SOL.
 - Copia fuera del VPS (restic hacia S3, B2 o similar); restauración probada cada mes en staging.
 
+**Scheduler obligatorio**: el servicio `tareas` (`schedule:work`) debe correr siempre: hace expirar los pedidos online sin confirmar y devuelve su stock (`storefront:expire-pending`).
+
 **Observabilidad**: logs JSON a stdout con `tenant_id`, Sentry para errores, Laravel Pulse para métricas y una alerta si la cola `sunat` se acumula.
 
 ## 6. Correo

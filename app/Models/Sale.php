@@ -32,6 +32,12 @@ class Sale extends Model
         'approved_at',
         'shipped_at',
         'delivered_at',
+        'expired_at',
+        // Contacto del pedido online (no se copia a la ficha del cliente).
+        'contact_name',
+        'contact_document',
+        'contact_phone',
+        'contact_email',
     ];
 
     protected function casts(): array
@@ -41,6 +47,7 @@ class Sale extends Model
             'approved_at' => 'datetime',
             'shipped_at' => 'datetime',
             'delivered_at' => 'datetime',
+            'expired_at' => 'datetime',
         ];
     }
 

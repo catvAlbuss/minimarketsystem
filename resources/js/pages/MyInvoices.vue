@@ -50,6 +50,8 @@ const getStatusVariant = (status: string): BadgeVariant => {
         processing: 'outline',
         pending: 'secondary',
         pending_activation: 'secondary',
+        rejected: 'destructive',
+        expired: 'outline',
     };
     return variants[status] || 'secondary';
 };

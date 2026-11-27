@@ -65,6 +65,13 @@ const getStatusBadge = (
     if (status === 'delivered') {
         return { variant: 'default', label: 'Entregado' };
     }
+    if (status === 'rejected') {
+        return { variant: 'destructive', label: 'Rechazado' };
+    }
+    if (status === 'expired') {
+        // El pedido no se confirmó a tiempo y su stock volvió a la tienda.
+        return { variant: 'outline', label: 'Expirado' };
+    }
     return { variant: 'secondary', label: status };
 };
 </script>

@@ -42,6 +42,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
 
         // ==================== SALES & VENTAS (Cajero, Asistente, Admin, etc.) ====================
         Route::middleware(['permission:view sales'])->group(function (): void {
+            Route::get('sales/{sale}/payment-capture', [SaleController::class, 'paymentCapture'])->name('sales.payment-capture');
             Route::resource('sales', SaleController::class)->only(['index', 'show']);
         });
 
