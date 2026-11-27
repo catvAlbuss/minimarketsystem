@@ -126,21 +126,28 @@
 
     <table class="totals">
         @php
-            $subtotal = collect($sale->saleDetails)->sum('sub_total');
-            $igvAmount = $sale->igv > 0 ? $subtotal * $sale->igv : 0;
-            $grandTotal = $subtotal + $igvAmount;
+            // El total registrado es lo cobrado (IGV incluido). Antes el ticket recalculaba el total
+            // sumando el IGV encima de los subtotales y podía no coincidir con lo cobrado.
+            $total = (float) $sale->total;
+            $breakdown = \App\Support\Pricing::breakdown($total);
         @endphp
         <tr>
-            <td colspan="3" class="text-right">Subtotal:</td>
-            <td class="text-right" width="80">S/ {{ number_format($subtotal, 2) }}</td>
+            <td colspan="3" class="text-right">Op. gravada:</td>
+            <td class="text-right" width="80">S/ {{ number_format($breakdown['base'], 2) }}</td>
         </tr>
         <tr>
-            <td colspan="3" class="text-right">IGV ({{ $sale->igv * 100 }}%):</td>
-            <td class="text-right">S/ {{ number_format($igvAmount, 2) }}</td>
+            <td colspan="3" class="text-right">IGV (18%):</td>
+            <td class="text-right">S/ {{ number_format($breakdown['igv'], 2) }}</td>
         </tr>
+        @if ((float) $sale->delivery_fee > 0)
+            <tr>
+                <td colspan="3" class="text-right">Incluye delivery:</td>
+                <td class="text-right">S/ {{ number_format($sale->delivery_fee, 2) }}</td>
+            </tr>
+        @endif
         <tr class="total-row">
             <td colspan="3" class="text-right">TOTAL:</td>
-            <td class="text-right">S/ {{ number_format($grandTotal, 2) }}</td>
+            <td class="text-right">S/ {{ number_format($total, 2) }}</td>
         </tr>
     </table>
 

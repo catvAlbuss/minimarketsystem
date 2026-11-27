@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Support\Pricing;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -24,6 +26,12 @@ class Products extends Model
         'promotion_discount',
         'state',
     ];
+
+    /** Precio final al público: IGV incluido y promoción aplicada (App\Support\Pricing). */
+    protected function finalPrice(): Attribute
+    {
+        return Attribute::get(fn () => Pricing::finalUnitPrice($this));
+    }
 
     public function category(): BelongsTo
     {

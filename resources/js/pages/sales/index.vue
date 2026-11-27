@@ -17,6 +17,9 @@ type Product = {
     name: string;
     description: string;
     unit_price: number;
+    // Precio al público: IGV incluido y promoción aplicada (lo calcula el servidor).
+    final_price: number;
+    promotion_discount: number;
     stock: number;
     category?: { id: number; name: string; id_branches: number };
 };
@@ -105,7 +108,6 @@ type CartItem = Product & {
     cart_total: number;
 };
 const cart = ref<CartItem[]>([]);
-const applyIgv = ref(true);
 
 // --- MODAL & CHECKOUT ---
 const showCheckoutModal = ref(false);
@@ -132,11 +134,15 @@ const paymentForm = useForm({
 });
 
 // --- COMPUTEDS ---
-const subtotal = computed(() =>
+// Precios con IGV incluido (norma peruana): el IGV se desglosa, no se suma encima.
+const IGV_RATE = 0.18;
+const grandTotal = computed(() =>
     cart.value.reduce((sum, item) => sum + item.cart_total, 0),
 );
-const igvAmount = computed(() => (applyIgv.value ? subtotal.value * 0.18 : 0));
-const grandTotal = computed(() => subtotal.value + igvAmount.value);
+const taxableBase = computed(
+    () => Math.round((grandTotal.value / (1 + IGV_RATE)) * 100) / 100,
+);
+const igvAmount = computed(() => grandTotal.value - taxableBase.value);
 
 // --- METHODS ---
 const addToCart = (product: Product) => {
@@ -146,12 +152,13 @@ const addToCart = (product: Product) => {
         if (existing.cart_quantity >= product.stock)
             return alert('Stock máximo alcanzado');
         existing.cart_quantity++;
-        existing.cart_total = existing.cart_quantity * existing.unit_price;
+        existing.cart_total =
+            existing.cart_quantity * Number(existing.final_price);
     } else {
         cart.value.push({
             ...product,
             cart_quantity: 1,
-            cart_total: Number(product.unit_price), // Ensure metric logic is clean
+            cart_total: Number(product.final_price),
         });
     }
 };
@@ -168,7 +175,7 @@ const updateQuantity = (index: number, newQty: any) => {
     if (qty > item.stock) qty = item.stock;
 
     item.cart_quantity = qty;
-    item.cart_total = qty * item.unit_price;
+    item.cart_total = qty * Number(item.final_price);
 };
 
 const openCheckout = () => {
@@ -289,16 +296,13 @@ const submitSale = async () => {
 
     const payload = {
         id_customers: finalCustomerId.toString(),
-        igv: applyIgv.value ? 0.18 : 0,
-        total: grandTotal.value,
+        igv: IGV_RATE,
         payment_method: paymentForm.payment_method,
         voucher: paymentForm.voucher,
         document: paymentForm.document,
         items: cart.value.map((item) => ({
             id: item.id,
             quantity: item.cart_quantity,
-            price_unit: item.unit_price,
-            total: item.cart_total,
         })),
     };
 
@@ -471,6 +475,13 @@ const submitSale = async () => {
                                     <p
                                         class="text-lg font-black text-blue-600 dark:text-blue-400"
                                     >
+                                        S/
+                                        {{ Number(p.final_price).toFixed(2) }}
+                                    </p>
+                                    <p
+                                        v-if="p.promotion_discount > 0"
+                                        class="text-xs text-gray-500 line-through"
+                                    >
                                         S/ {{ Number(p.unit_price).toFixed(2) }}
                                     </p>
                                 </div>
@@ -549,7 +560,12 @@ const submitSale = async () => {
                                     {{ item.name }}
                                 </h4>
                                 <p class="mt-0.5 text-xs text-gray-500">
-                                    S/ {{ Number(item.unit_price).toFixed(2) }}
+                                    S/ {{ Number(item.final_price).toFixed(2) }}
+                                    <span
+                                        v-if="item.promotion_discount > 0"
+                                        class="ml-1 font-semibold text-emerald-600"
+                                        >-{{ item.promotion_discount }}%</span
+                                    >
                                 </p>
                             </div>
                             <button
@@ -626,27 +642,19 @@ const submitSale = async () => {
                 >
                     <div class="mb-2 flex items-center justify-between">
                         <span class="text-sm text-gray-600 dark:text-gray-400"
-                            >Subtotal</span
+                            >Op. gravada</span
                         >
                         <span
-                            class="font-semibold text-gray-900 dark:text-white"
-                            >S/ {{ subtotal.toFixed(2) }}</span
+                            class="font-semibold text-gray-900 tabular-nums dark:text-white"
+                            >S/ {{ taxableBase.toFixed(2) }}</span
                         >
                     </div>
                     <div class="mb-3 flex items-center justify-between">
-                        <label class="flex cursor-pointer items-center">
-                            <input
-                                type="checkbox"
-                                v-model="applyIgv"
-                                class="rounded border-gray-300 text-blue-600 shadow-sm focus:ring-blue-500"
-                            />
-                            <span
-                                class="ml-2 text-sm text-gray-600 dark:text-gray-400"
-                                >Aplicar IGV (18%)</span
-                            >
-                        </label>
+                        <span class="text-sm text-gray-600 dark:text-gray-400"
+                            >IGV (18%) incluido</span
+                        >
                         <span
-                            class="font-semibold text-gray-900 dark:text-white"
+                            class="font-semibold text-gray-900 tabular-nums dark:text-white"
                             >S/ {{ igvAmount.toFixed(2) }}</span
                         >
                     </div>

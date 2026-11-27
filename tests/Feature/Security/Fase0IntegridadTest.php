@@ -37,16 +37,44 @@ function posSale(array $items, array $overrides = []): array
 
 // ── POS: precios y stock del servidor (S-H1) ─────────────────────────────────
 
-test('S-H1: el POS calcula precios y totales en el servidor', function () {
+test('S-H1: el POS calcula precios y totales en el servidor (IGV incluido, no se suma encima)', function () {
     $this->actingAs($this->cajero)->postJson(route('sales.store'), posSale([
         ['id' => $this->product->id, 'quantity' => 2, 'price_unit' => 0.01, 'total' => 0.02],
-    ], ['igv' => 0.18]))->assertOk()->assertJsonPath('total', 23.6); // 2 × 10 × 1.18
+    ], ['igv' => 0.18]))->assertOk()->assertJsonPath('total', 20); // 2 × 10, el IGV ya está en el precio
 
     $sale = Sale::latest('id')->first();
-    expect((float) $sale->total)->toBe(23.6)
+    expect((float) $sale->total)->toBe(20.0)
+        ->and((float) $sale->igv)->toBe(0.18)
         ->and((float) $sale->saleDetails->first()->sub_total)->toBe(20.0)
         ->and($sale->id_users)->toBe($this->cajero->id)
         ->and($this->product->fresh()->stock)->toBe(3);
+});
+
+test('precio único: la caja cobra lo mismo que la tienda online, con la misma promoción', function () {
+    $this->product->update(['promotion_discount' => 20]); // 10 → 8
+
+    $this->actingAs($this->cajero)->postJson(route('sales.store'), posSale([['id' => $this->product->id, 'quantity' => 1]]))
+        ->assertJsonPath('total', 8);
+    $this->postJson('/api/storefront/checkout', ['items' => [['product_id' => $this->product->id, 'quantity' => 1]]])
+        ->assertJsonPath('data.total', 8);
+
+    $posDetail = Sale::where('status', 'completed')->latest('id')->first()->saleDetails->first();
+    expect((float) $posDetail->discount)->toBe(2.0);
+
+    $this->actingAs($this->cajero)->get(route('sales.index'))
+        ->assertInertia(fn ($page) => $page->where('products.0.final_price', 8));
+});
+
+test('el ticket muestra el total cobrado con el IGV desglosado', function () {
+    $this->actingAs($this->cajero)->postJson(route('sales.store'), posSale([['id' => $this->product->id, 'quantity' => 2]]))->assertOk();
+    $sale = Sale::latest('id')->first()->load(['customer', 'user', 'saleDetails.product']);
+
+    $html = view('pdf.sale_ticket', compact('sale'))->render();
+
+    expect($html)->toContain('S/ 20.00')   // total cobrado
+        ->toContain('S/ 16.95')            // op. gravada = 20 / 1.18
+        ->toContain('S/ 3.05')             // IGV incluido
+        ->not->toContain('S/ 23.60');      // antes se sumaba el 18 % encima
 });
 
 test('S-H1: el POS no deja el stock en negativo, tampoco repitiendo el producto en varias líneas', function () {

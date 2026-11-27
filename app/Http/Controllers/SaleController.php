@@ -10,6 +10,7 @@ use App\Models\Products;
 use App\Models\Sale;
 use App\Models\SaleDetail;
 use App\Models\User;
+use App\Support\Pricing;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -45,7 +46,9 @@ class SaleController extends Controller
             ->when($categoryId, fn ($q) => $q->where('id_categories', $categoryId))
             ->when($state, fn ($q) => $q->where('state', $state))
             ->orderBy('name')
-            ->get();
+            ->get()
+            // Precio final (IGV incluido, con promoción): el mismo que cobra el servidor.
+            ->each->append('final_price');
 
         $categoriesQuery = Category::query();
         if ($actualBranchId) {
@@ -78,14 +81,14 @@ class SaleController extends Controller
      * las filas de producto en el mismo orden y validan el stock dentro de la transacción.
      *
      * Precios, totales y tarifa de delivery se calculan aquí; lo que envía el navegador (price_unit,
-     * total, delivery_fee) se ignora (S-H1). Regla de precio actual del POS: precio unitario sin la
-     * promoción online, más IGV si el cajero lo aplica (ver docs/12-fase-0-seguridad.md, bloque 5).
+     * total, delivery_fee) se ignora (S-H1). Precio = App\Support\Pricing: IGV incluido y la misma
+     * promoción que la tienda online.
      */
     public function store(Request $request)
     {
         $validateData = $request->validate([
             'id_customers' => 'required|exists:customers,id',
-            'igv' => 'required|numeric|in:0,0.18',
+            'igv' => 'nullable', // obsoleto: el IGV está incluido en el precio (se ignora)
             'payment_method' => 'required|in:cash,card,yape,plin',
             'voucher' => 'required|in:ticket,invoice',
             'document' => 'nullable|string|max:20',
@@ -141,8 +144,14 @@ class SaleController extends Controller
                     throw new ConflictHttpException("Stock insuficiente de «{$product->name}»: quedan {$product->stock}.");
                 }
 
-                $lineTotal = round((float) $product->unit_price * $quantity, 2);
-                $lines[] = ['product' => $product, 'quantity' => $quantity, 'sub_total' => $lineTotal];
+                $unitPrice = Pricing::finalUnitPrice($product);
+                $lineTotal = round($unitPrice * $quantity, 2);
+                $lines[] = [
+                    'product' => $product,
+                    'quantity' => $quantity,
+                    'discount' => round((float) $product->unit_price - $unitPrice, 2),
+                    'sub_total' => $lineTotal,
+                ];
                 $subtotal += $lineTotal;
             }
 
@@ -152,15 +161,13 @@ class SaleController extends Controller
                 ? 0.0
                 : round(config('storefront.delivery.base_fee') + $deliveryDistance * config('storefront.delivery.fee_per_km'), 2);
 
-            $igvRate = (float) $validateData['igv'];
-
             $sale = Sale::create([
                 'branch_id' => $branchId,
                 'id_customers' => $validateData['id_customers'],
                 'id_users' => $request->user()->id,
                 'voucher_number' => 'VNT-'.Str::upper(Str::ulid()),
-                'igv' => $igvRate,
-                'total' => round($subtotal * (1 + $igvRate) + $deliveryFee, 2),
+                'igv' => Pricing::IGV_RATE,
+                'total' => round($subtotal + $deliveryFee, 2),
                 'payment_method' => $validateData['payment_method'],
                 'voucher' => $validateData['voucher'],
                 'document' => $validateData['document'] ?? null,
@@ -179,7 +186,7 @@ class SaleController extends Controller
                     'id_sales' => $sale->id,
                     'id_products' => $line['product']->id,
                     'quantity' => $line['quantity'],
-                    'discount' => 0,
+                    'discount' => $line['discount'],
                     'sub_total' => $line['sub_total'],
                 ]);
 

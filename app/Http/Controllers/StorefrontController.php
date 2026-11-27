@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Notifications\StorefrontSalePending;
 use App\Rules\Turnstile;
 use App\Support\Geo;
+use App\Support\Pricing;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -310,7 +311,7 @@ class StorefrontController extends Controller
                 ]);
             }
 
-            $unitPrice = $this->discountedUnitPrice((float) $product->unit_price, (int) $product->promotion_discount);
+            $unitPrice = Pricing::finalUnitPrice($product);
             $subTotal = round($unitPrice * $quantity, 2);
             $lines[] = [
                 'product' => $product,
@@ -344,7 +345,7 @@ class StorefrontController extends Controller
             'id_customers' => $this->resolveCustomer($contact)->id,
             'id_users' => $this->systemCashier()->id,
             'voucher_number' => $this->generateVoucherNumber(),
-            'igv' => 0.18,
+            'igv' => Pricing::IGV_RATE,
             'total' => round($total + $deliveryFee, 2),
             'payment_method' => $validated['payment_method'] ?? 'cash',
             'voucher' => $validated['voucher'] ?? 'ticket',
@@ -449,7 +450,7 @@ class StorefrontController extends Controller
 
     private function productPayload(Products $product): array
     {
-        $finalPrice = $this->discountedUnitPrice((float) $product->unit_price, (int) $product->promotion_discount);
+        $finalPrice = Pricing::finalUnitPrice($product);
 
         return [
             'id' => $product->id,
@@ -470,13 +471,6 @@ class StorefrontController extends Controller
                 'name' => $product->category?->branch?->name,
             ],
         ];
-    }
-
-    private function discountedUnitPrice(float $unitPrice, int $discount): float
-    {
-        $discount = min(max($discount, 0), 100);
-
-        return round($unitPrice * (1 - ($discount / 100)), 2);
     }
 
     private function systemCashier(): User
