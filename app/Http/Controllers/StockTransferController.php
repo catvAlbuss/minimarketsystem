@@ -76,9 +76,9 @@ class StockTransferController extends Controller
         return back()->with('success', "Transferencia {$transfer->code} enviada: la mercadería ya salió de tu stock.");
     }
 
+    /** Sin exigir el plan: si el minimarket bajó de plan, lo que estaba en tránsito igual se recibe o anula. */
     public function receive(Request $request, StockTransfer $transfer, SettleStockTransfer $settle): RedirectResponse
     {
-        $this->ensurePlanAllowsTransfers();
         $this->authorize('receive', $transfer);
 
         $settle->receive($transfer, $request->user());
@@ -88,7 +88,6 @@ class StockTransferController extends Controller
 
     public function cancel(Request $request, StockTransfer $transfer, SettleStockTransfer $settle): RedirectResponse
     {
-        $this->ensurePlanAllowsTransfers();
         $this->authorize('cancel', $transfer);
 
         $settle->cancel($transfer, $request->user());

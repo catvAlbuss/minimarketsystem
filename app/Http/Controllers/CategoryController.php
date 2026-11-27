@@ -17,12 +17,13 @@ class CategoryController extends Controller
     {
         return Inertia::render('categories/index', [
             'categories' => Category::query()->withCount('products')->orderBy('name')->get(['id', 'name', 'description']),
-            'canManage' => $this->isGlobalUser(),
+            'canManage' => $this->managesSharedCatalog(),
         ]);
     }
 
     public function store(Request $request)
     {
+        abort_unless($this->managesSharedCatalog(), 403, 'Solo la administración general agrega categorías al catálogo compartido.');
         $validatedData = $request->validate([
             'name' => ['required', 'string', 'max:255', Rule::unique('categories', 'name')],
             'description' => ['required', 'string', 'max:500'],
@@ -37,7 +38,7 @@ class CategoryController extends Controller
     {
         $category = Category::query()->findOrFail($categoryid);
         // Renombrar una categoría cambia el catálogo de todas las sucursales.
-        abort_unless($this->isGlobalUser(), 403, 'Solo la administración general edita las categorías del catálogo.');
+        abort_unless($this->managesSharedCatalog(), 403, 'Solo la administración general edita las categorías del catálogo.');
 
         $category->update($request->validate([
             'name' => ['required', 'string', 'max:255', Rule::unique('categories', 'name')->ignore($category->id)],
@@ -50,7 +51,7 @@ class CategoryController extends Controller
     public function destroy(string $categoryid)
     {
         $category = Category::query()->findOrFail($categoryid);
-        abort_unless($this->isGlobalUser(), 403, 'Solo la administración general elimina categorías del catálogo.');
+        abort_unless($this->managesSharedCatalog(), 403, 'Solo la administración general elimina categorías del catálogo.');
 
         // Los productos se borran en cascada con su categoría, y con ellos los detalles de las ventas
         // que los incluyen: se perdería historial de ventas. Primero hay que mover o desactivar los productos.

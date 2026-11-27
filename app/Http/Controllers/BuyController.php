@@ -13,6 +13,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
 class BuyController extends Controller
@@ -133,7 +134,7 @@ class BuyController extends Controller
         $data = $request->validate([
             'id_provider' => 'required|exists:providers,id',
             'items' => 'required|array|min:1',
-            'items.*.id_products' => 'required|exists:products,id',
+            'items.*.id_products' => ['required', Rule::exists('products', 'id')->whereNull('deleted_at')],
             'items.*.quantity' => 'required|integer|min:1',
             'payment_method' => 'nullable|in:cash,card,yape,plin',
             'branch_id' => 'nullable|integer',

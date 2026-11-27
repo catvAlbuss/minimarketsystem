@@ -69,18 +69,28 @@ trait HasBranchScope
         }
 
         if (filled($requested)) {
-            $branchId = Branch::query()->whereKey((int) $requested)->value('id');
+            // Solo sucursales activas: una sucursal cerrada no vende, no compra ni envía mercadería.
+            $branchId = Branch::query()->where('state', 'active')->whereKey((int) $requested)->value('id');
             if ($branchId !== null) {
                 return (int) $branchId;
             }
         }
 
-        $branchIds = Branch::query()->orderBy('id')->limit(2)->pluck('id');
+        $branchIds = Branch::query()->where('state', 'active')->orderBy('id')->limit(2)->pluck('id');
         if ($branchIds->count() === 1 && blank($requested)) {
             return (int) $branchIds->first();
         }
 
         throw ValidationException::withMessages([$field => 'Elige la sucursal.']);
+    }
+
+    /**
+     * ¿Puede cambiar el catálogo compartido (categorías)? Un usuario global, o cualquiera con el permiso
+     * si el minimarket tiene una sola sucursal (su catálogo no afecta a nadie más).
+     */
+    protected function managesSharedCatalog(): bool
+    {
+        return $this->isGlobalUser() || Branch::query()->count() === 1;
     }
 
     /**

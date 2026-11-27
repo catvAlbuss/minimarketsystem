@@ -6,24 +6,28 @@ use App\Models\Products;
 use App\Models\User;
 
 /**
- * Catálogo compartido entre sucursales (ADR-010). El personal de una sucursal edita los productos que
- * su sucursal maneja; solo borra (del catálogo de todas) los que nadie más maneja. Un usuario global, todos.
+ * Catálogo compartido entre sucursales (ADR-010).
+ *
+ * - adjustStock: el personal ajusta el stock de su sucursal en los productos que ella maneja.
+ * - update/delete (la ficha: precio, descuento, estado, nombre…): un usuario global, o el personal de la
+ *   única sucursal que maneja el producto. Si otra sucursal también lo vende, cambiarle el precio o
+ *   desactivarlo la afectaría (revisión de seguridad de Multisede, hallazgo alto).
  */
 class ProductsPolicy
 {
-    public function update(User $user, Products $product): bool
+    public function adjustStock(User $user, Products $product): bool
     {
         return $user->isGlobalRole() || $this->carriedByUserBranch($user, $product);
     }
 
+    public function update(User $user, Products $product): bool
+    {
+        return $user->isGlobalRole() || $this->carriedOnlyByUserBranch($user, $product);
+    }
+
     public function delete(User $user, Products $product): bool
     {
-        if ($user->isGlobalRole()) {
-            return true;
-        }
-
-        return $this->carriedByUserBranch($user, $product)
-            && ! $product->inventoryStocks()->where('branch_id', '!=', $user->scopedBranchId())->exists();
+        return $user->isGlobalRole() || $this->carriedOnlyByUserBranch($user, $product);
     }
 
     private function carriedByUserBranch(User $user, Products $product): bool
@@ -31,5 +35,11 @@ class ProductsPolicy
         $branchId = $user->scopedBranchId();
 
         return $branchId !== null && $product->inventoryStocks()->where('branch_id', $branchId)->exists();
+    }
+
+    private function carriedOnlyByUserBranch(User $user, Products $product): bool
+    {
+        return $this->carriedByUserBranch($user, $product)
+            && ! $product->inventoryStocks()->where('branch_id', '!=', $user->scopedBranchId())->exists();
     }
 }

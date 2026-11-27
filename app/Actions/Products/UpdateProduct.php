@@ -8,6 +8,7 @@ use App\Models\StockMovement;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Throwable;
 
 /**
@@ -73,6 +74,13 @@ final class UpdateProduct
             // hizo (antes se sobrescribía sin rastro). Se calcula contra el saldo actual, bajo bloqueo.
             // El stock de la ficha es el de la sucursal en la que se opera (ADR-010).
             $current = $this->ledger->lockBalances($branchId, [$product->id])[$product->id];
+            $expected = isset($data['expected_stock']) ? (int) $data['expected_stock'] : null;
+            if ($expected !== null && (int) $data['stock'] === $expected) {
+                return; // el stock no se tocó en la ficha: no hay ajuste
+            }
+            if ($expected !== null && $expected !== $current) {
+                throw new ConflictHttpException("El stock cambió mientras editabas (ahora hay {$current}). Vuelve a abrir la ficha y ajusta de nuevo.");
+            }
             $delta = (int) $data['stock'] - $current;
             if ($delta !== 0) {
                 $this->ledger->move($product->id, $branchId, $delta, StockMovement::ADJUSTMENT, null, 'Ajuste desde la ficha del producto');

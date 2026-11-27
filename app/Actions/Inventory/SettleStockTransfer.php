@@ -21,6 +21,9 @@ final class SettleStockTransfer
     public function receive(StockTransfer $transfer, User $user): StockTransfer
     {
         return $this->settle($transfer, function (StockTransfer $locked) use ($user): void {
+            if ($locked->toBranch()->value('state') !== 'active') {
+                throw new ConflictHttpException('La sucursal de destino está desactivada: anula la transferencia para devolver la mercadería al origen.');
+            }
             $this->ledger->moveMany($locked->to_branch_id, $locked->quantities(), StockMovement::TRANSFER_IN, $locked, 'Transferencia '.$locked->code);
             $locked->forceFill(['status' => StockTransfer::RECEIVED, 'received_by' => $user->id, 'received_at' => now()])->save();
         });

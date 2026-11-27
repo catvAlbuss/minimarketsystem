@@ -197,3 +197,82 @@ test('tienda online: con sucursal muestra su stock; sin sucursal pide elegirla s
 
     expect(stockOf($this->arroz, $this->sur))->toBe(9)->and(stockOf($this->arroz, $this->norte))->toBe(40);
 });
+
+// ── Revisión de seguridad de Multisede ───────────────────────────────────────
+
+function fichaArroz(object $test, array $cambios = []): array
+{
+    $p = $test->arroz->fresh();
+
+    return [
+        'id_categories' => $p->id_categories, 'code' => $p->code, 'name' => $p->name, 'description' => $p->description,
+        'unit_price' => $p->unit_price, 'higher_price' => $p->higher_price, 'expiration_date' => substr((string) $p->expiration_date, 0, 10),
+        'promotion_discount' => $p->promotion_discount, 'state' => $p->state, 'stock' => $p->stockIn($test->norte->id), ...$cambios,
+    ];
+}
+
+test('ALTO: el admin de una sucursal no cambia el precio de un producto que otra sucursal también vende', function () {
+    $this->actingAs($this->adminNorte)->put(route('products.update', $this->arroz), fichaArroz($this, ['unit_price' => 0.01]))
+        ->assertForbidden();
+    $this->actingAs($this->adminNorte)->put(route('products.update', $this->arroz), fichaArroz($this, ['state' => 'inactive']))
+        ->assertForbidden();
+
+    // Sí ajusta el stock de su sucursal con la misma ficha.
+    $this->actingAs($this->adminNorte)->put(route('products.update', $this->arroz), fichaArroz($this, ['stock' => 38]))
+        ->assertSessionHasNoErrors();
+
+    expect((float) $this->arroz->fresh()->unit_price)->toBe(10.0)
+        ->and($this->arroz->fresh()->state)->toBe('active')
+        ->and(stockOf($this->arroz, $this->norte))->toBe(38)
+        ->and(stockOf($this->arroz, $this->sur))->toBe(10);
+
+    // Un producto que solo maneja su sucursal sí lo edita completo.
+    $propio = makeProduct($this->norte, ['name' => 'Solo Norte']);
+    $this->actingAs($this->adminNorte)->put(route('products.update', $propio), [
+        ...fichaArroz($this), 'id_categories' => $propio->id_categories, 'code' => $propio->code, 'name' => 'Solo Norte',
+        'unit_price' => 12, 'stock' => 50,
+    ])->assertSessionHasNoErrors();
+    expect((float) $propio->fresh()->unit_price)->toBe(12.0);
+});
+
+test('MEDIO: guardar la ficha no sobrescribe el stock con un valor viejo', function () {
+    $root = staffUser('root');
+    $visto = 40;
+    $this->actingAs(staffUser('cashier', ['branch_id' => $this->norte->id]))->postJson(route('sales.store'), [
+        'id_customers' => Customer::first()->id, 'payment_method' => 'cash', 'voucher' => 'ticket',
+        'items' => [['id' => $this->arroz->id, 'quantity' => 3]],
+    ])->assertOk();
+
+    // Solo editó la descripción: el stock que vio (40) no se aplica encima del actual (37).
+    $this->actingAs($root)->put(route('products.update', $this->arroz), fichaArroz($this, [
+        'description' => 'Nueva', 'stock' => $visto, 'expected_stock' => $visto, 'branch_id' => $this->norte->id,
+    ]))->assertSessionHasNoErrors();
+    expect(stockOf($this->arroz, $this->norte))->toBe(37);
+
+    // Cambió el stock sobre un saldo que ya no existe: se avisa, no se pisa.
+    $this->actingAs($root)->put(route('products.update', $this->arroz), fichaArroz($this, [
+        'stock' => 45, 'expected_stock' => $visto, 'branch_id' => $this->norte->id,
+    ]))->assertStatus(409);
+    expect(stockOf($this->arroz, $this->norte))->toBe(37);
+});
+
+test('bajar de plan no congela la mercadería en tránsito; una sucursal inactiva no recibe', function () {
+    enviar($this, $this->adminNorte, [['product_id' => $this->arroz->id, 'quantity' => 5]]);
+    $plan = Plan::create(['code' => 'una-sede-2', 'name' => 'Una sede', 'billing_cycle' => 'monthly', 'price_cents' => 0, 'is_public' => false,
+        'limits' => ['branches' => null, 'users' => null], 'features' => ['transfers' => false]]);
+    $subscription = $this->tenant->subscription;
+    $subscription->applyPlan($plan);
+    $subscription->save();
+
+    $this->sur->update(['state' => 'inactive']);
+    $this->actingAs($this->adminSur)->post(route('inventory.transfers.receive', StockTransfer::sole()))->assertStatus(409);
+    $this->actingAs($this->adminNorte)->post(route('inventory.transfers.cancel', StockTransfer::sole()))->assertSessionHasNoErrors();
+
+    expect(stockOf($this->arroz, $this->norte))->toBe(40);
+});
+
+test('con varias sucursales, el personal de una no agrega categorías al catálogo compartido', function () {
+    $this->adminNorte->givePermissionTo('create categories');
+    $this->actingAs($this->adminNorte)->post(route('categories.store'), ['name' => 'Nueva', 'description' => 'x'])->assertForbidden();
+    $this->actingAs(staffUser('root'))->post(route('categories.store'), ['name' => 'Nueva', 'description' => 'x'])->assertSessionHasNoErrors();
+});

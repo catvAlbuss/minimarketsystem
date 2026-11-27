@@ -4,6 +4,7 @@ namespace App\Http\Requests\Sales;
 
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 /**
  * Venta en caja (POS). Solo se validan los datos que decide el cajero: precios, totales y tarifa de
@@ -24,7 +25,7 @@ final class StorePosSaleRequest extends FormRequest
         return [
             'id_customers' => 'required|exists:customers,id',
             // Solo lo usa un usuario global (para el personal de sucursal manda su sucursal).
-            'branch_id' => 'nullable|integer|exists:branches,id',
+            'branch_id' => ['nullable', 'integer', Rule::exists('branches', 'id')->where('state', 'active')],
             'igv' => 'nullable', // obsoleto: el IGV está incluido en el precio (se ignora)
             'payment_method' => 'required|in:cash,card,yape,plin',
             'voucher' => 'required|in:ticket,invoice',

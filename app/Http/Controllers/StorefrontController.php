@@ -14,6 +14,7 @@ use App\Support\Pricing;
 use App\Tenancy\TenantCache;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class StorefrontController extends Controller
 {
@@ -46,7 +47,7 @@ class StorefrontController extends Controller
     public function categories(Request $request)
     {
         $validated = $request->validate([
-            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
+            'branch_id' => ['nullable', 'integer', Rule::exists('branches', 'id')->where('state', 'active')],
         ]);
 
         return response()->json($this->cached('catalog', 'categories:'.md5((string) json_encode($validated)), 60, function () use ($validated): array {
@@ -69,7 +70,7 @@ class StorefrontController extends Controller
     public function products(Request $request)
     {
         $validated = $request->validate([
-            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
+            'branch_id' => ['nullable', 'integer', Rule::exists('branches', 'id')->where('state', 'active')],
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'search' => ['nullable', 'string', 'max:255'],
             'only_offers' => ['nullable', 'boolean'],
@@ -114,7 +115,7 @@ class StorefrontController extends Controller
     public function promotions(Request $request)
     {
         $validated = $request->validate([
-            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
+            'branch_id' => ['nullable', 'integer', Rule::exists('branches', 'id')->where('state', 'active')],
         ]);
 
         return response()->json($this->cached('catalog', 'promotions:'.md5((string) json_encode($validated)), 60, function () use ($validated): array {

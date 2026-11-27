@@ -21,9 +21,53 @@ final class UpdateProductRequest extends FormRequest
 
     public function authorize(): bool
     {
-        Gate::authorize('update', $this->product());
+        // El personal de una sucursal que maneja el producto puede ajustar su stock; cambiar la ficha del
+        // catálogo se comprueba aparte (passedValidation), porque afecta a todas las sucursales.
+        Gate::authorize('adjustStock', $this->product());
 
         return true;
+    }
+
+    /** Ficha del catálogo (precio, descuento, estado…): solo si la política lo permite (ADR-010). */
+    protected function passedValidation(): void
+    {
+        if ($this->changesCatalog()) {
+            Gate::authorize('update', $this->product());
+        }
+    }
+
+    /** ¿Cambia algún dato compartido del catálogo, o solo el stock de la sucursal? */
+    public function changesCatalog(): bool
+    {
+        $product = $this->product();
+        if ($this->hasFile('image')) {
+            return true;
+        }
+
+        $current = [
+            'id_categories' => (string) $product->id_categories,
+            'code' => (string) $product->code,
+            'name' => (string) $product->name,
+            'description' => (string) $product->description,
+            'unit_price' => (float) $product->unit_price,
+            'higher_price' => (float) $product->higher_price,
+            'expiration_date' => substr((string) $product->expiration_date, 0, 10),
+            'promotion_discount' => (int) $product->promotion_discount,
+            'state' => (string) $product->state,
+        ];
+        $sent = [
+            'id_categories' => (string) $this->input('id_categories'),
+            'code' => (string) ($this->input('code') ?? $product->code),
+            'name' => (string) $this->input('name'),
+            'description' => (string) $this->input('description'),
+            'unit_price' => (float) $this->input('unit_price'),
+            'higher_price' => (float) $this->input('higher_price'),
+            'expiration_date' => substr((string) $this->input('expiration_date'), 0, 10),
+            'promotion_discount' => (int) $this->input('promotion_discount'),
+            'state' => (string) $this->input('state'),
+        ];
+
+        return $current !== $sent;
     }
 
     /**

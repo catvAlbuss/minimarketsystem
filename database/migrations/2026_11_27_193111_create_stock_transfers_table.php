@@ -3,6 +3,7 @@
 use App\Tenancy\RowLevelSecurity;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -47,6 +48,7 @@ return new class extends Migration
 
             $table->unique(['stock_transfer_id', 'product_id']);
         });
+        DB::statement('ALTER TABLE stock_transfer_items ADD CONSTRAINT stock_transfer_items_quantity_positive CHECK (quantity > 0)');
         RowLevelSecurity::enable('stock_transfer_items');
     }
 

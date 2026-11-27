@@ -88,6 +88,8 @@ const form = useForm({
     state: 'active',
     image: null as File | null,
     branch_id: props.stock_branch_id,
+    // Saldo visto al abrir la ficha: el servidor no sobrescribe uno que cambió mientras tanto.
+    expected_stock: null as number | null,
 });
 
 // Image preview URL (local blob for new uploads, or existing URL)
@@ -130,6 +132,7 @@ const startEdit = (products: Products): void => {
     form.unit_price = products.unit_price;
     form.higher_price = products.higher_price ?? 0;
     form.stock = products.stock;
+    form.expected_stock = products.stock;
     form.expiration_date = products.expiration_date;
     form.promotion_discount = products.promotion_discount;
     form.state = products.state;
