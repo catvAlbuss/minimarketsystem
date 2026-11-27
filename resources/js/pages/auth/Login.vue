@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Form, Head, usePage } from '@inertiajs/vue3';
-import { CircleCheck } from 'lucide-vue-next';
+import { CircleCheck, Store } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
 import InputError from '@/components/InputError.vue';
 import TextLink from '@/components/TextLink.vue';
@@ -31,6 +31,7 @@ const storeName = computed(() => tenant.value?.name ?? 'Hyper MiniMarket');
 const logoUrl = computed(() => tenant.value?.branding?.logo_url ?? null);
 const tagline = computed(() => tenant.value?.branding?.tagline ?? null);
 const logoFailed = ref(false);
+const host = typeof window === 'undefined' ? '' : window.location.host;
 
 const inputClass = 'h-11 bg-card px-3 text-base md:text-base dark:bg-card';
 </script>
@@ -81,6 +82,21 @@ const inputClass = 'h-11 bg-card px-3 text-base md:text-base dark:bg-card';
                 </h1>
                 <p class="mt-1 text-sm text-muted-foreground">
                     Usa el correo y la contraseña que te dieron.
+                </p>
+                <!-- Cada minimarket tiene su dirección y su personal: decir dónde se está entrando evita
+                     intentar con la cuenta de otra tienda. -->
+                <p
+                    class="mt-3 flex items-start gap-2 rounded-md bg-muted px-3 py-2 text-sm text-foreground"
+                >
+                    <Store class="mt-0.5 size-4 shrink-0 text-brand" />
+                    <span>
+                        Estás entrando a
+                        <strong>{{ storeName }}</strong>
+                        <span
+                            class="block text-xs break-all text-muted-foreground"
+                            >{{ host }}</span
+                        >
+                    </span>
                 </p>
 
                 <p
