@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Controllers\Platform\AuthController;
+use App\Http\Controllers\Platform\SecurityController;
 use App\Http\Controllers\Platform\TenantController;
+use App\Http\Middleware\EnsurePlatformTwoFactor;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -13,10 +15,15 @@ Route::domain(config('tenancy.platform_host'))->name('platform.')->group(functio
     Route::middleware('guest:platform')->group(function (): void {
         Route::get('login', [AuthController::class, 'create'])->name('login');
         Route::post('login', [AuthController::class, 'store'])->middleware('throttle:5,1')->name('login.store');
+        Route::get('two-factor', [AuthController::class, 'twoFactor'])->name('two-factor');
+        Route::post('two-factor', [AuthController::class, 'verifyTwoFactor'])->middleware('throttle:5,1')->name('two-factor.verify');
     });
 
-    Route::middleware('auth:platform')->group(function (): void {
+    Route::middleware(['auth:platform', EnsurePlatformTwoFactor::class])->group(function (): void {
         Route::post('logout', [AuthController::class, 'destroy'])->name('logout');
+        Route::get('security', [SecurityController::class, 'show'])->name('security');
+        Route::post('security/two-factor', [SecurityController::class, 'enable'])->middleware('throttle:5,1')->name('security.enable');
+        Route::post('tenants/{tenant}/impersonate', [TenantController::class, 'impersonate'])->name('tenants.impersonate');
         Route::get('/', [TenantController::class, 'index'])->name('dashboard');
         Route::post('tenants', [TenantController::class, 'store'])->name('tenants.store');
         Route::get('tenants/{tenant}', [TenantController::class, 'show'])->name('tenants.show');

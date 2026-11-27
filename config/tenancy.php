@@ -14,6 +14,12 @@ return [
     // Panel de la plataforma Hyper: solo rutas platform.*, sin minimarket ni RLS de tenant.
     'platform_host' => env('PLATFORM_HOST', 'admin.'.env('APP_BASE_DOMAIN', 'hyper.localhost')),
 
+    // 2FA obligatorio para administradores de plataforma (por defecto, solo en producción).
+    'platform_require_2fa' => (bool) env('PLATFORM_REQUIRE_2FA', env('APP_ENV') === 'production'),
+
+    // Registro self-service de minimarkets (Fase 3.2): solo rutas signup.*.
+    'signup_host' => env('SIGNUP_HOST', 'negocios.'.env('APP_BASE_DOMAIN', 'hyper.localhost')),
+
     // Plan y días de prueba de un minimarket nuevo.
     'trial_plan' => env('TENANCY_TRIAL_PLAN', 'negocio-mensual'),
     'trial_days' => (int) env('TENANCY_TRIAL_DAYS', 14),

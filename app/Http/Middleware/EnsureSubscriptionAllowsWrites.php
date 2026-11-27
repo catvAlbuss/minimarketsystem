@@ -25,6 +25,7 @@ class EnsureSubscriptionAllowsWrites
         if ($request->isMethodSafe()
             || in_array($request->route()?->getName(), self::ALWAYS_ALLOWED, true)
             || str_starts_with((string) $request->route()?->getName(), 'platform.')
+            || str_starts_with((string) $request->route()?->getName(), 'signup.')
             || $this->entitlements->allowsWrites()) {
             return $next($request);
         }

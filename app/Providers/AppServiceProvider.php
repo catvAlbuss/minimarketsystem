@@ -43,6 +43,11 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(120)->by($request->ip());
         });
 
+        // Registro de minimarkets: pocas altas por IP (cada una crea una tienda, su dueño y su prueba).
+        RateLimiter::for('signup', fn (Request $request) => [
+            Limit::perHour(3)->by('signup:'.$request->ip()),
+        ]);
+
         // Pedidos online: cada pedido reserva stock, así que el ritmo permitido es bajo (S-H12).
         RateLimiter::for('storefront-checkout', fn (Request $request) => [
             Limit::perMinute(config('storefront.rate_limit.per_minute'))->by('checkout:min:'.$request->ip()),

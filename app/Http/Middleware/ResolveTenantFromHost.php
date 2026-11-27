@@ -23,10 +23,21 @@ class ResolveTenantFromHost
 
     public function handle(Request $request, Closure $next): Response
     {
-        $isPlatformRoute = str_starts_with((string) $request->route()?->getName(), 'platform.');
+        $routeName = (string) $request->route()?->getName();
+        $isPlatformRoute = str_starts_with($routeName, 'platform.');
+        $isSignupRoute = str_starts_with($routeName, 'signup.');
+        $host = strtolower($request->getHost());
+
+        // Registro de minimarkets: sin tienda ni sesión de usuario; solo sus propias rutas.
+        if ($host === strtolower(config('tenancy.signup_host'))) {
+            abort_unless($isSignupRoute, 404);
+
+            return $next($request);
+        }
+        abort_if($isSignupRoute, 404);
 
         // Panel de la plataforma: sin minimarket, y solo sus propias rutas (no las de una tienda).
-        if (strtolower($request->getHost()) === strtolower(config('tenancy.platform_host'))) {
+        if ($host === strtolower(config('tenancy.platform_host'))) {
             abort_unless($isPlatformRoute, 404);
             Auth::shouldUse('platform'); // $request->user() es el administrador de plataforma
 

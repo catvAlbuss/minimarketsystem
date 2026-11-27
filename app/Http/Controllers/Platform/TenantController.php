@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Platform;
 use App\Actions\Tenancy\CreateTenant;
 use App\Billing\SubscriptionService;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\ImpersonationController;
 use App\Models\Branch;
 use App\Models\Plan;
+use App\Models\PlatformAuditLog;
 use App\Models\Products;
 use App\Models\Sale;
 use App\Models\Tenant;
@@ -15,11 +17,14 @@ use App\Tenancy\TenantContext;
 use Database\Seeders\SystemUserSeeder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Response;
 use InvalidArgumentException;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 /**
  * Panel de plataforma: minimarkets, sus suscripciones, pagos y dominios.
@@ -82,6 +87,7 @@ class TenantController extends Controller
     public function show(Tenant $tenant): Response
     {
         $tenant->load(['domains', 'subscription.plan', 'subscription.payments.recorder:id,name']);
+        $audit = PlatformAuditLog::query()->with('admin:id,name')->where('tenant_id', $tenant->id)->latest('id')->limit(20)->get();
 
         return Inertia::render('platform/TenantShow', [
             'tenant' => [
@@ -90,6 +96,7 @@ class TenantController extends Controller
                 'subscription' => $tenant->subscription,
                 'metrics' => $this->metrics($tenant),
             ],
+            'audit' => $audit->map(fn (PlatformAuditLog $log) => ['action' => $log->action, 'admin' => $log->admin?->name, 'ip' => $log->ip, 'created_at' => $log->created_at])->values(),
             'plans' => Plan::query()->where('is_active', true)->orderBy('price_cents')->get(['id', 'code', 'name', 'price_cents', 'limits']),
         ]);
     }
@@ -138,6 +145,32 @@ class TenantController extends Controller
         );
 
         return back()->with('success', 'Pago registrado. Suscripción vigente hasta el '.$payment->period_end->format('d/m/Y').'.');
+    }
+
+    /**
+     * "Entrar como" el dueño de la tienda para dar soporte: token de un solo uso, 60 s de vigencia,
+     * sesión en solo lectura del lado de la tienda. Queda auditado.
+     */
+    public function impersonate(Request $request, Tenant $tenant): HttpResponse
+    {
+        $owner = $this->context->run($tenant, fn () => User::role('root')->where('state', 'active')->orderBy('id')->first());
+
+        if ($owner === null) {
+            return back()->with('error', 'La tienda no tiene un dueño activo para entrar como él.');
+        }
+
+        $token = Str::random(64);
+        Cache::put(ImpersonationController::cacheKey($token), [
+            'tenant_id' => $tenant->id, 'user_id' => $owner->id,
+            'admin_id' => $request->user('platform')->id, 'admin_name' => $request->user('platform')->name,
+        ], now()->addSeconds(60));
+
+        PlatformAuditLog::record($request->user('platform'), 'impersonate.start', $tenant, $owner->id);
+
+        $domain = $tenant->domains()->where('is_primary', true)->value('domain');
+        $port = in_array($request->getPort(), [80, 443], true) ? '' : ':'.$request->getPort();
+
+        return Inertia::location($request->getScheme()."://{$domain}{$port}/impersonate/{$token}");
     }
 
     /** @return array{users: int, branches: int, products: int, sales_30d: int, revenue_30d: float} */

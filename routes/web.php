@@ -6,6 +6,7 @@ use App\Http\Controllers\BuyDetailController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\ImpersonationController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\ProductsController;
 use App\Http\Controllers\PromotionController;
@@ -23,6 +24,10 @@ Route::get('/', function () {
         'turnstileSiteKey' => config('services.turnstile.site_key'),
     ]);
 })->name('home');
+
+// "Entrar como" (soporte de la plataforma): token de un solo uso emitido por el panel.
+Route::get('impersonate/{token}', [ImpersonationController::class, 'consume'])->middleware('throttle:10,1')->name('impersonation.consume');
+Route::post('impersonate/stop', [ImpersonationController::class, 'stop'])->middleware('auth')->name('impersonation.stop');
 
 Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
@@ -119,3 +124,4 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
 
 require __DIR__.'/settings.php';
 require __DIR__.'/platform.php';
+require __DIR__.'/signup.php';

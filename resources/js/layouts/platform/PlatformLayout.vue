@@ -31,7 +31,11 @@ const logout = () => router.post('/logout');
                     <span class="font-normal text-slate-500">· Plataforma</span>
                 </Link>
                 <div v-if="admin" class="flex items-center gap-3 text-sm">
-                    <span class="text-slate-500">{{ admin.name }}</span>
+                    <Link
+                        href="/security"
+                        class="text-slate-500 hover:underline"
+                        >{{ admin.name }} · Seguridad</Link
+                    >
                     <button
                         type="button"
                         class="rounded-md border border-slate-300 px-3 py-1 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"

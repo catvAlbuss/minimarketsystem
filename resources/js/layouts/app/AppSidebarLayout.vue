@@ -3,6 +3,7 @@ import { Link, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, ref } from 'vue';
 
 import AppSidebar from '@/components/AppSidebar.vue';
+import ImpersonationBanner from '@/components/ImpersonationBanner.vue';
 import SubscriptionBanner from '@/components/SubscriptionBanner.vue';
 import {
     Breadcrumb,
@@ -182,6 +183,7 @@ onMounted(() => {
                 </header>
 
                 <!-- Page Content -->
+                <ImpersonationBanner />
                 <SubscriptionBanner />
                 <main class="flex-1 p-4 sm:p-6">
                     <slot />

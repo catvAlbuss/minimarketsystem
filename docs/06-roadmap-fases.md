@@ -50,6 +50,8 @@
 - [x] Invariante probada: el stock de cada producto es la suma de sus movimientos.
 - **ADR-008 (decisión):** el producto sigue perteneciendo a una sucursal (vía categoría), así que el stock ya es por sucursal. El catálogo compartido entre sedes (`inventory_stocks` por sucursal) y las transferencias se implementan junto con el plan Multisede (Fase 3), sobre este mismo kardex.
 
+**2.3 Capas ✅ (2026-11-27)**: Actions + FormRequests en ventas (POS y online), productos y compras; controladores delgados.
+
 **Pendiente de la Fase 2**
 - [ ] Refactor a Actions + FormRequests + Policies: ventas, productos, compras.
 - [ ] Inventario por sucursal + kardex.
@@ -64,9 +66,10 @@
 - [x] Planes de docs/09 (precios hipótesis), suscripción con copia del plan, pagos manuales que extienden el periodo, cambio de plan que no permite bajar por debajo del uso actual.
 - [x] Límites en el servidor: sucursales, usuarios del personal, tienda online y delivery (`App\Billing\Entitlements`).
 - [x] Ciclo de vida: vence → gracia (sigue vendiendo, con aviso) → solo lectura (consulta sí, vender no) → el pago la reactiva. `subscriptions:enforce` cada hora. Sin suscripción = solo lectura (falla cerrado).
-- [ ] **3.2** Registro self-service en `negocios.{dominio}` (wizard: negocio → marca → primer producto).
-- [ ] **3.3** Cobro automático con Culqi (cliente portado de MultiFarma), webhooks verificados contra la API.
-- [ ] Impersonación auditada ("entrar como") y 2FA para administradores de plataforma.
+- [x] **3.2** Registro self-service en `negocios.{dominio}` ✅ (2026-11-27): plan, negocio y cuenta del dueño; subdominio verificado en vivo; CAPTCHA y límite por IP; prueba gratuita; correo de bienvenida; redirección al login de su tienda. El paso "marca" llega con la Fase 5.
+- [ ] **3.3** Cobro automático con Culqi — **externo**: pendiente de las claves de la cuenta de Culqi.
+- [x] 2FA (TOTP) para administradores de plataforma, con códigos no reutilizables y obligatorio en producción ✅.
+- [x] "Entrar como" el dueño para soporte ✅: token de un solo uso (60 s), sesión de soporte en solo lectura con aviso, auditoría inmutable (`platform_audit_logs`).
 - [ ] Catálogo compartido entre sedes y transferencias (plan Multisede, ADR-008).
 
 ## Fase 4 — POS con código de barras + facturación electrónica

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\EnsureBranchAssigned;
+use App\Http\Middleware\EnsureImpersonationReadOnly;
 use App\Http\Middleware\EnsureSubscriptionAllowsWrites;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\HandleAppearance;
@@ -40,6 +41,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // El minimarket se resuelve por el host antes que la sesión y la autenticación (RLS activo).
         $middleware->web(prepend: [ResolveTenantFromHost::class, EnsureSubscriptionAllowsWrites::class]);
+        $middleware->web(append: [EnsureImpersonationReadOnly::class]);
         $middleware->api(prepend: [ResolveTenantFromHost::class, EnsureSubscriptionAllowsWrites::class]);
 
         $middleware->web(append: [

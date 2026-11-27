@@ -41,7 +41,19 @@ const props = defineProps<{
         };
     };
     plans: { id: number; name: string; price_cents: number }[];
+    audit: {
+        action: string;
+        admin: string | null;
+        ip: string | null;
+        created_at: string;
+    }[];
 }>();
+
+const actionLabels: Record<string, string> = {
+    'impersonate.start': 'Entró como el dueño (soporte)',
+};
+const impersonate = () =>
+    router.post(`/tenants/${props.tenant.id}/impersonate`);
 
 const base = `/tenants/${props.tenant.id}`;
 const planForm = useForm({ plan_id: props.tenant.subscription?.plan_id ?? '' });
@@ -255,6 +267,31 @@ const card =
                     </button>
                 </form>
                 <InputError :message="domainForm.errors.domain" />
+            </section>
+
+            <section :class="card" aria-labelledby="sup">
+                <h2 id="sup" class="font-semibold">Soporte</h2>
+                <p class="text-sm text-slate-500">
+                    Abre la tienda como su dueño, en solo lectura. Queda
+                    registrado.
+                </p>
+                <button
+                    type="button"
+                    class="rounded-lg border border-violet-400 px-4 py-2 text-sm font-semibold text-violet-800 hover:bg-violet-50 dark:text-violet-200 dark:hover:bg-violet-950"
+                    @click="impersonate"
+                >
+                    Entrar como el dueño
+                </button>
+                <ul
+                    v-if="audit.length"
+                    class="divide-y divide-slate-100 text-xs dark:divide-slate-800"
+                >
+                    <li v-for="(a, i) in audit" :key="i" class="py-1.5">
+                        {{ formatDate(a.created_at) }} ·
+                        {{ actionLabels[a.action] ?? a.action }} · {{ a.admin }}
+                        <span class="text-slate-400">{{ a.ip }}</span>
+                    </li>
+                </ul>
             </section>
 
             <section :class="card" aria-labelledby="st">

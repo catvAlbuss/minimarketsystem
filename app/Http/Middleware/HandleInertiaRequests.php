@@ -45,6 +45,8 @@ class HandleInertiaRequests extends Middleware
             // Minimarket de este dominio (la marca completa llega con la Fase 5).
             'tenant' => ($tenant = app(TenantContext::class)->get()) ? $tenant->only(['slug', 'name']) : null,
             'platformUser' => $request->user('platform')?->only(['id', 'name', 'email']),
+            // Sesión de soporte de la plataforma ("entrar como"): la tienda ve el aviso.
+            'impersonatedBy' => $request->hasSession() ? $request->session()->get('impersonated_by.name') : null,
             // Estado de la suscripción de la tienda (aviso de prueba, gracia o solo lectura) para el personal.
             'subscription' => $tenant && $request->user()
                 ? $tenant->subscription?->only(['status', 'current_period_end', 'grace_ends_at'])

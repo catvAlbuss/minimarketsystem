@@ -39,7 +39,7 @@ abstract class TestCase extends BaseTestCase
 
         // Suscripción vigente sin límites: los tests de planes crean la suya.
         $plan = Plan::query()->firstOrCreate(['code' => 'test-ilimitado'], [
-            'name' => 'Pruebas', 'billing_cycle' => 'monthly', 'price_cents' => 0,
+            'name' => 'Pruebas', 'billing_cycle' => 'monthly', 'price_cents' => 0, 'is_public' => false,
             'limits' => ['branches' => null, 'users' => null],
             'features' => ['storefront' => true, 'delivery' => true, 'custom_domain' => true, 'marketplace' => true, 'reports' => true],
         ]);
