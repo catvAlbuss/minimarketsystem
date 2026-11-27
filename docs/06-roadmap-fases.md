@@ -58,9 +58,16 @@
 
 ## Fase 3 — Plataforma, planes y suscripciones
 
-- [ ] `admin.hyper.pe`: minimarkets, dominios, planes, suscripciones, métricas e impersonación auditada.
-- [ ] Registro self-service en `negocios.hyper.pe` con wizard: negocio → marca → primer producto escaneado.
-- [ ] Planes, add-ons, límites y `SubscriptionEntitlements` ([09](09-planes-y-monetizacion.md)); Culqi portado de MultiFarma; ciclo de gracia y suspensión.
+**3.1 Panel de plataforma y suscripciones ✅ (2026-11-27)**
+- [x] `admin.{dominio}` con usuarios propios (`platform_users`, guard `platform`): un usuario de una tienda no entra al panel y viceversa; las rutas de cada ámbito no existen en el otro. `php artisan platform:create-admin`.
+- [x] Minimarkets: alta con dueño y prueba gratuita, suspensión, dominios propios, métricas por tienda (consultadas dentro del contexto de cada tienda, sin la conexión BYPASSRLS).
+- [x] Planes de docs/09 (precios hipótesis), suscripción con copia del plan, pagos manuales que extienden el periodo, cambio de plan que no permite bajar por debajo del uso actual.
+- [x] Límites en el servidor: sucursales, usuarios del personal, tienda online y delivery (`App\Billing\Entitlements`).
+- [x] Ciclo de vida: vence → gracia (sigue vendiendo, con aviso) → solo lectura (consulta sí, vender no) → el pago la reactiva. `subscriptions:enforce` cada hora. Sin suscripción = solo lectura (falla cerrado).
+- [ ] **3.2** Registro self-service en `negocios.{dominio}` (wizard: negocio → marca → primer producto).
+- [ ] **3.3** Cobro automático con Culqi (cliente portado de MultiFarma), webhooks verificados contra la API.
+- [ ] Impersonación auditada ("entrar como") y 2FA para administradores de plataforma.
+- [ ] Catálogo compartido entre sedes y transferencias (plan Multisede, ADR-008).
 
 ## Fase 4 — POS con código de barras + facturación electrónica
 

@@ -2,6 +2,8 @@
 
 namespace Tests;
 
+use App\Models\Plan;
+use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Tenancy\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -34,6 +36,16 @@ abstract class TestCase extends BaseTestCase
         foreach ([$slug.'.'.config('tenancy.base_domain'), ...$domains] as $index => $domain) {
             $tenant->domains()->create(['domain' => $domain, 'is_primary' => $index === 0]);
         }
+
+        // Suscripción vigente sin límites: los tests de planes crean la suya.
+        $plan = Plan::query()->firstOrCreate(['code' => 'test-ilimitado'], [
+            'name' => 'Pruebas', 'billing_cycle' => 'monthly', 'price_cents' => 0,
+            'limits' => ['branches' => null, 'users' => null],
+            'features' => ['storefront' => true, 'delivery' => true, 'custom_domain' => true, 'marketplace' => true, 'reports' => true],
+        ]);
+        $subscription = new Subscription(['tenant_id' => $tenant->id, 'status' => Subscription::ACTIVE, 'current_period_end' => now()->addYear()]);
+        $subscription->applyPlan($plan);
+        $subscription->save();
 
         return $tenant;
     }

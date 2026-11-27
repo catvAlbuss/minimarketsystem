@@ -11,6 +11,16 @@ return [
     // Dominio base de la plataforma: los minimarkets viven en {slug}.{base_domain}.
     'base_domain' => env('APP_BASE_DOMAIN', 'hyper.localhost'),
 
+    // Panel de la plataforma Hyper: solo rutas platform.*, sin minimarket ni RLS de tenant.
+    'platform_host' => env('PLATFORM_HOST', 'admin.'.env('APP_BASE_DOMAIN', 'hyper.localhost')),
+
+    // Plan y días de prueba de un minimarket nuevo.
+    'trial_plan' => env('TENANCY_TRIAL_PLAN', 'negocio-mensual'),
+    'trial_days' => (int) env('TENANCY_TRIAL_DAYS', 14),
+
+    // Días de gracia tras vencer el periodo sin pago; después la tienda queda en solo lectura.
+    'grace_days' => (int) env('TENANCY_GRACE_DAYS', 7),
+
     // Subdominios que nunca son un minimarket (plataforma, marketplace, servicios).
     'reserved_slugs' => [
         'www', 'admin', 'api', 'app', 'panel', 'negocios', 'mail', 'soporte', 'status',

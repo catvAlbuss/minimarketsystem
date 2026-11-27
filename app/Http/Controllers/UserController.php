@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Billing\Entitlements;
 use App\Concerns\HasBranchScope;
 use App\Models\Branch;
 use App\Models\User;
+use Database\Seeders\SystemUserSeeder;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
@@ -56,6 +58,12 @@ class UserController extends Controller
         $branchId = $this->isGlobalUser()
             ? ($validate['branch_id'] ?? null)
             : $this->currentBranchId();
+
+        // Límite de personal del plan (no cuenta al usuario técnico de la tienda online ni a clientes).
+        $staffCount = User::query()->where('email', '!=', SystemUserSeeder::EMAIL)->where('role', '!=', 'cliente')->count();
+        if (! app(Entitlements::class)->allows('users', $staffCount)) {
+            return back()->withErrors(['email' => 'Tu plan no permite más usuarios del personal. Cambia de plan para agregar otro.']);
+        }
 
         $user = User::create([
             'branch_id' => $branchId,

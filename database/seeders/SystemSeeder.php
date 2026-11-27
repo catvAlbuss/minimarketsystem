@@ -20,7 +20,7 @@ class SystemSeeder extends Seeder
     {
         $tenantId = getPermissionsTeamId();
         setPermissionsTeamId(null);
-        $this->call([PermissionsTableSeeder::class, RolesTableSeeder::class]);
+        $this->call([PermissionsTableSeeder::class, RolesTableSeeder::class, PlansSeeder::class]);
         setPermissionsTeamId($tenantId);
 
         app(TenantContext::class)->getOrFail();

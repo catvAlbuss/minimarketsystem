@@ -10,3 +10,6 @@ Artisan::command('inspire', function () {
 
 // Pedidos online sin confirmar: liberan su stock (config/storefront.php → pending_order_ttl_minutes).
 Schedule::command('storefront:expire-pending')->everyFiveMinutes()->withoutOverlapping();
+
+// Suscripciones: vencidas → gracia → solo lectura (docs/09 §5).
+Schedule::command('subscriptions:enforce')->hourly()->withoutOverlapping();

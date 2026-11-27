@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Billing\Entitlements;
 use App\Concerns\HasBranchScope;
 use App\Models\Branch;
 use App\Models\User;
@@ -46,6 +47,11 @@ class BranchController extends Controller
             'lat' => ['nullable', 'required_with:lng', 'numeric', 'between:-90,90'],
             'lng' => ['nullable', 'required_with:lat', 'numeric', 'between:-180,180'],
         ]);
+
+        // Límite de sucursales del plan (Individual y Negocio: 1; Multisede: 5).
+        if (! app(Entitlements::class)->allows('branches', Branch::count())) {
+            return back()->withErrors(['name' => 'Tu plan no permite más sucursales. Cambia a un plan Multisede para agregar otra.']);
+        }
 
         Branch::create($validated);
 

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Billing\Entitlements;
 use App\Inventory\StockLedger;
 use App\Models\Branch;
 use App\Models\Category;
@@ -184,6 +185,13 @@ class StorefrontController extends Controller
     public function checkout(Request $request)
     {
         $this->decodeJsonFields($request, ['items', 'customer']);
+
+        // Funciones del plan: tienda online y delivery.
+        $entitlements = app(Entitlements::class);
+        abort_unless($entitlements->hasFeature('storefront'), 404, 'Esta tienda aún no vende online.');
+        if ($request->input('delivery_type') === 'delivery' && ! $entitlements->hasFeature('delivery')) {
+            throw ValidationException::withMessages(['delivery_type' => ['Esta tienda no ofrece delivery. Elige recojo en tienda.']]);
+        }
 
         $limits = config('storefront');
         $delivery = $limits['delivery'];

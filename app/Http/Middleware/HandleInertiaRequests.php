@@ -36,13 +36,20 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
-        $user = $request->user();
+        // Personal de la tienda (guard web). En el panel de plataforma, auth.user es null.
+        $user = $request->user('web');
 
         return [
             ...parent::share($request),
             'name' => config('app.name'),
             // Minimarket de este dominio (la marca completa llega con la Fase 5).
             'tenant' => ($tenant = app(TenantContext::class)->get()) ? $tenant->only(['slug', 'name']) : null,
+            'platformUser' => $request->user('platform')?->only(['id', 'name', 'email']),
+            // Estado de la suscripción de la tienda (aviso de prueba, gracia o solo lectura) para el personal.
+            'subscription' => $tenant && $request->user()
+                ? $tenant->subscription?->only(['status', 'current_period_end', 'grace_ends_at'])
+                : null,
+            'flash' => ['success' => $request->session()->get('success'), 'error' => $request->session()->get('error')],
             'auth' => [
                 // Lista blanca: este bloque viaja en CADA página (HTML incluido). Antes se enviaba
                 // $user->toArray() con DNI, dirección y datos de planilla (S-L2).

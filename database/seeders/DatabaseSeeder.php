@@ -16,7 +16,7 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         setPermissionsTeamId(null);
-        $this->call([PermissionsTableSeeder::class, RolesTableSeeder::class]);
+        $this->call([PermissionsTableSeeder::class, RolesTableSeeder::class, PlansSeeder::class]);
 
         if (! app()->environment(['local', 'testing'])) {
             return;

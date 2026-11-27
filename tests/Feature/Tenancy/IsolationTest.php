@@ -9,6 +9,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Tenancy\MissingTenantContext;
 use App\Tenancy\TenantContext;
+use Database\Seeders\PlansSeeder;
 use Database\Seeders\SystemSeeder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Auth;
@@ -134,7 +135,9 @@ test('API pública: un pedido hecho en el host de B queda en B', function () {
 
 test('un host que no es de ningún minimarket responde 404; uno suspendido, 403', function () {
     $this->get('http://no-existe.hyper.localhost/')->assertNotFound();
-    $this->get('http://admin.hyper.localhost/')->assertNotFound(); // reservado para la plataforma
+    // admin.* es el panel de plataforma: no es una tienda y las rutas de una tienda no existen ahí.
+    $this->get('http://admin.hyper.localhost/')->assertRedirect('http://admin.hyper.localhost/login');
+    $this->get('http://admin.hyper.localhost/dashboard')->assertNotFound();
 
     $this->tenantB->update(['status' => Tenant::STATUS_SUSPENDED]);
     $this->get(HOST_B.'/')->assertForbidden();
@@ -194,6 +197,7 @@ test('la expiración de pedidos recorre cada minimarket', function () {
 });
 
 test('tenants:create da de alta un minimarket con sus datos de sistema; los subdominios reservados no se aceptan', function () {
+    $this->seed(PlansSeeder::class);
     $this->artisan('tenants:create', ['slug' => 'Bodega Rosita', 'name' => 'Bodega Rosita', '--domain' => ['bodegarosita.pe']])
         ->assertSuccessful();
 

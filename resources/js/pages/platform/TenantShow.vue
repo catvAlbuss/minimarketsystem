@@ -1,0 +1,285 @@
+<script setup lang="ts">
+import { router, useForm } from '@inertiajs/vue3';
+import InputError from '@/components/InputError.vue';
+import PlatformLayout from '@/layouts/platform/PlatformLayout.vue';
+import { formatInteger, formatMoney } from '@/lib/format';
+import { formatDate, subscriptionLabels } from './subscription';
+
+type Payment = {
+    id: number;
+    amount_cents: number;
+    method: string;
+    reference: string | null;
+    paid_at: string;
+    period_end: string;
+    recorder: { name: string } | null;
+};
+
+const props = defineProps<{
+    tenant: {
+        id: number;
+        slug: string;
+        name: string;
+        status: string;
+        domains: { id: number; domain: string; is_primary: boolean }[];
+        subscription: {
+            status: string;
+            plan_id: number;
+            price_cents: number;
+            limits: { branches: number | null; users: number | null };
+            current_period_end: string;
+            grace_ends_at: string | null;
+            plan: { name: string };
+            payments: Payment[];
+        } | null;
+        metrics: {
+            users: number;
+            branches: number;
+            products: number;
+            sales_30d: number;
+            revenue_30d: number;
+        };
+    };
+    plans: { id: number; name: string; price_cents: number }[];
+}>();
+
+const base = `/tenants/${props.tenant.id}`;
+const planForm = useForm({ plan_id: props.tenant.subscription?.plan_id ?? '' });
+const paymentForm = useForm({
+    amount: props.tenant.subscription
+        ? props.tenant.subscription.price_cents / 100
+        : '',
+    method: 'yape',
+    reference: '',
+});
+const domainForm = useForm({ domain: '' });
+
+const toggleStatus = () =>
+    router.post(
+        `${base}/status`,
+        { status: props.tenant.status === 'active' ? 'suspended' : 'active' },
+        { preserveScroll: true },
+    );
+
+const input =
+    'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950';
+const card =
+    'space-y-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900';
+</script>
+
+<template>
+    <PlatformLayout :title="tenant.name">
+        <section class="grid gap-4 sm:grid-cols-4">
+            <div
+                v-for="(value, label) in {
+                    Sucursales: tenant.metrics.branches,
+                    Usuarios: tenant.metrics.users,
+                    Productos: tenant.metrics.products,
+                    'Ventas 30 días': tenant.metrics.sales_30d,
+                }"
+                :key="label"
+                :class="card"
+            >
+                <p class="text-xs text-slate-500 uppercase">{{ label }}</p>
+                <p class="text-2xl font-bold tabular-nums">
+                    {{ formatInteger(value) }}
+                </p>
+            </div>
+        </section>
+
+        <div class="grid gap-4 lg:grid-cols-2">
+            <section :class="card" aria-labelledby="sub">
+                <h2 id="sub" class="font-semibold">Suscripción</h2>
+                <template v-if="tenant.subscription">
+                    <p class="text-sm">
+                        <span
+                            class="rounded px-2 py-0.5 text-xs font-semibold"
+                            :class="
+                                subscriptionLabels[tenant.subscription.status]
+                                    ?.tone
+                            "
+                            >{{
+                                subscriptionLabels[tenant.subscription.status]
+                                    ?.label
+                            }}</span
+                        >
+                        {{ tenant.subscription.plan.name }} ·
+                        {{ formatMoney(tenant.subscription.price_cents / 100) }}
+                    </p>
+                    <p class="text-sm text-slate-500">
+                        Vigente hasta
+                        {{ formatDate(tenant.subscription.current_period_end) }}
+                        <span v-if="tenant.subscription.grace_ends_at">
+                            · gracia hasta
+                            {{
+                                formatDate(tenant.subscription.grace_ends_at)
+                            }}</span
+                        >
+                    </p>
+                    <form
+                        class="flex gap-2"
+                        @submit.prevent="
+                            planForm.put(`${base}/plan`, {
+                                preserveScroll: true,
+                            })
+                        "
+                    >
+                        <select
+                            v-model="planForm.plan_id"
+                            aria-label="Plan"
+                            :class="input"
+                        >
+                            <option
+                                v-for="p in plans"
+                                :key="p.id"
+                                :value="p.id"
+                            >
+                                {{ p.name }} ·
+                                {{ formatMoney(p.price_cents / 100) }}
+                            </option>
+                        </select>
+                        <button
+                            type="submit"
+                            class="rounded-lg border border-slate-300 px-3 py-2 text-sm whitespace-nowrap dark:border-slate-700"
+                        >
+                            Cambiar plan
+                        </button>
+                    </form>
+                    <InputError :message="planForm.errors.plan_id" />
+                </template>
+                <p v-else class="text-sm text-red-700">
+                    Sin suscripción: la tienda está en solo lectura.
+                </p>
+            </section>
+
+            <section :class="card" aria-labelledby="pay">
+                <h2 id="pay" class="font-semibold">Registrar pago</h2>
+                <form
+                    class="grid gap-2 sm:grid-cols-3"
+                    @submit.prevent="
+                        paymentForm.post(`${base}/payments`, {
+                            preserveScroll: true,
+                            onSuccess: () => paymentForm.reset('reference'),
+                        })
+                    "
+                >
+                    <input
+                        v-model="paymentForm.amount"
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        aria-label="Monto (S/)"
+                        :class="input"
+                    />
+                    <select
+                        v-model="paymentForm.method"
+                        aria-label="Medio de pago"
+                        :class="input"
+                    >
+                        <option value="yape">Yape</option>
+                        <option value="plin">Plin</option>
+                        <option value="transfer">Transferencia</option>
+                        <option value="card">Tarjeta</option>
+                        <option value="cash">Efectivo</option>
+                    </select>
+                    <input
+                        v-model="paymentForm.reference"
+                        placeholder="N.° de operación"
+                        aria-label="Número de operación"
+                        :class="input"
+                    />
+                    <button
+                        type="submit"
+                        :disabled="
+                            paymentForm.processing || !tenant.subscription
+                        "
+                        class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60 sm:col-span-3"
+                    >
+                        Registrar pago y extender
+                    </button>
+                </form>
+                <InputError :message="paymentForm.errors.amount" />
+                <ul
+                    v-if="tenant.subscription?.payments.length"
+                    class="divide-y divide-slate-100 text-sm dark:divide-slate-800"
+                >
+                    <li
+                        v-for="p in tenant.subscription.payments"
+                        :key="p.id"
+                        class="flex justify-between py-2"
+                    >
+                        <span
+                            >{{ formatDate(p.paid_at) }} · {{ p.method }}
+                            <span class="text-slate-500">{{
+                                p.reference
+                            }}</span></span
+                        >
+                        <span class="tabular-nums"
+                            >{{ formatMoney(p.amount_cents / 100) }} →
+                            {{ formatDate(p.period_end) }}</span
+                        >
+                    </li>
+                </ul>
+            </section>
+
+            <section :class="card" aria-labelledby="dom">
+                <h2 id="dom" class="font-semibold">Dominios</h2>
+                <ul class="text-sm">
+                    <li v-for="d in tenant.domains" :key="d.id">
+                        {{ d.domain }}
+                        <span v-if="d.is_primary" class="text-xs text-slate-500"
+                            >(principal)</span
+                        >
+                    </li>
+                </ul>
+                <form
+                    class="flex gap-2"
+                    @submit.prevent="
+                        domainForm.post(`${base}/domains`, {
+                            preserveScroll: true,
+                            onSuccess: () => domainForm.reset(),
+                        })
+                    "
+                >
+                    <input
+                        v-model="domainForm.domain"
+                        placeholder="bodegarosita.pe"
+                        aria-label="Dominio propio"
+                        :class="input"
+                    />
+                    <button
+                        type="submit"
+                        class="rounded-lg border border-slate-300 px-3 py-2 text-sm whitespace-nowrap dark:border-slate-700"
+                    >
+                        Agregar
+                    </button>
+                </form>
+                <InputError :message="domainForm.errors.domain" />
+            </section>
+
+            <section :class="card" aria-labelledby="st">
+                <h2 id="st" class="font-semibold">Estado de la tienda</h2>
+                <p class="text-sm text-slate-500">
+                    Suspender la tienda bloquea su dominio por completo
+                    (distinto de la solo lectura por falta de pago).
+                </p>
+                <button
+                    type="button"
+                    class="rounded-lg px-4 py-2 text-sm font-semibold"
+                    :class="
+                        tenant.status === 'active'
+                            ? 'bg-red-600 text-white hover:bg-red-700'
+                            : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                    "
+                    @click="toggleStatus"
+                >
+                    {{
+                        tenant.status === 'active'
+                            ? 'Suspender tienda'
+                            : 'Reactivar tienda'
+                    }}
+                </button>
+            </section>
+        </div>
+    </PlatformLayout>
+</template>
