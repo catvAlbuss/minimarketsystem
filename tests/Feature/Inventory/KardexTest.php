@@ -8,6 +8,8 @@ use App\Models\Provider;
 use App\Models\Sale;
 use App\Models\StockMovement;
 use Database\Seeders\SystemSeeder;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
@@ -154,4 +156,40 @@ test('pantalla de kardex: por sucursal y solo con permiso de inventario', functi
         ->assertInertia(fn (Assert $page) => $page->component('inventory/Kardex')
             ->has('movements.data', 1)
             ->where('movements.data.0.product.name', $this->product->name));
+});
+
+test('al cambiar la imagen de un producto, la anterior se borra solo después de guardar', function () {
+    Storage::fake('public');
+    $datos = [
+        'id_categories' => $this->product->id_categories, 'name' => $this->product->name, 'description' => 'x',
+        'unit_price' => 10, 'higher_price' => 9, 'stock' => 50, 'expiration_date' => now()->addYear()->toDateString(),
+        'promotion_discount' => 0, 'state' => 'active',
+    ];
+
+    $this->actingAs($this->admin)->put(route('products.update', $this->product), [...$datos, 'image' => UploadedFile::fake()->image('a.jpg')]);
+    $primera = $this->product->fresh()->getRawOriginal('image');
+    $this->actingAs($this->admin)->put(route('products.update', $this->product), [...$datos, 'image' => UploadedFile::fake()->image('b.jpg')]);
+    $segunda = $this->product->fresh()->getRawOriginal('image');
+
+    Storage::disk('public')->assertMissing($primera);
+    Storage::disk('public')->assertExists($segunda);
+    expect(Storage::disk('public')->allFiles())->toHaveCount(1);
+});
+
+test('editar una compra guarda su comprobante y su fecha (antes se validaban pero no se guardaban)', function () {
+    $provider = Provider::create([
+        'id_products' => $this->product->id, 'ruc' => '20123456789', 'company_name' => 'Distribuidora', 'contact_person' => 'Ana',
+        'phone' => 999999999, 'email' => 'd@example.com', 'address' => 'Lima', 'category' => 'wholesaler',
+        'description_products' => 'Abarrotes', 'status' => 'active',
+    ]);
+    $buy = Buy::create(['branch_id' => $this->branch->id, 'id_provider' => $provider->id, 'id_users' => $this->admin->id,
+        'voucher_number' => 'F001-1', 'total' => 10, 'payment_method' => 'cash', 'payment_status' => 'pending']);
+
+    $this->actingAs($this->admin)->put(route('buys.update', $buy), [
+        'id_provider' => $provider->id, 'total' => 10, 'payment_method' => 'cash', 'payment_status' => 'pending',
+        'voucher_number' => 'F001-999', 'date_time' => '2026-11-20 10:00:00',
+    ])->assertSessionHasNoErrors();
+
+    expect($buy->fresh()->voucher_number)->toBe('F001-999')
+        ->and($buy->fresh()->date_time)->toStartWith('2026-11-20');
 });

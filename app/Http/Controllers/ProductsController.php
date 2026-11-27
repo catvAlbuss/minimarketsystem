@@ -2,16 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Products\CreateProduct;
+use App\Actions\Products\UpdateProduct;
 use App\Concerns\HasBranchScope;
-use App\Inventory\StockLedger;
+use App\Http\Requests\Products\StoreProductRequest;
+use App\Http\Requests\Products\UpdateProductRequest;
 use App\Models\Category;
 use App\Models\Products;
-use App\Models\StockMovement;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Exists;
 use Inertia\Inertia;
 
 class ProductsController extends Controller
@@ -57,95 +55,17 @@ class ProductsController extends Controller
         ]);
     }
 
-    public function store(Request $request)
+    public function store(StoreProductRequest $request, CreateProduct $createProduct)
     {
-        $validatedData = $request->validate([
-            'id_categories' => ['required', $this->categoryInScopeRule()],
-            'code' => ['required', 'string', 'max:100', 'unique:products,code'],
-            'name' => ['required', 'string', 'max:255'],
-            'description' => ['required', 'string'],
-            'image' => ['nullable', 'image', 'max:2048'],
-            'unit_price' => ['required', 'numeric', 'min:0'],
-            'higher_price' => ['required', 'numeric', 'min:0'],
-            'stock' => ['required', 'integer', 'min:0'],
-            'expiration_date' => ['required', 'date'],
-            'promotion_discount' => ['required', 'integer', 'min:0', 'max:100'],
-            'state' => ['required', 'in:active,inactive'],
-        ]);
-
-        $imagePath = null;
-        if ($request->hasFile('image')) {
-            $imagePath = $request->file('image')->store('products', 'public');
-        }
-
-        // El stock inicial entra por el kardex (movimiento "Saldo inicial"), no como un número suelto.
-        DB::transaction(function () use ($validatedData, $imagePath): void {
-            $product = Products::create([
-                ...$validatedData,
-                'stock' => 0,
-                'image' => $imagePath,
-            ]);
-
-            if ((int) $validatedData['stock'] > 0) {
-                app(StockLedger::class)->move($product, (int) $validatedData['stock'], StockMovement::INITIAL, null, 'Alta del producto');
-            }
-        });
+        $createProduct->handle($request->validated(), $request->hasFile('image') ? $request->file('image') : null);
 
         return to_route('products.index');
     }
 
-    public function update(Request $request, string $productsid)
+    /** UpdateProductRequest resuelve el producto (404) y aplica ProductsPolicy@update (403) antes de validar. */
+    public function update(UpdateProductRequest $request, UpdateProduct $updateProduct)
     {
-        $products = Products::query()->findOrFail($productsid);
-
-        $this->authorize('update', $products);
-
-        $validatedData = $request->validate([
-            // La categoría nueva también debe ser de la sucursal del usuario (S-M2).
-            'id_categories' => ['required', $this->categoryInScopeRule()],
-            'code' => ['nullable', 'string', 'max:100', Rule::unique('products', 'code')->ignore($products->id)],
-            'name' => ['required', 'string', 'max:255'],
-            'description' => ['required', 'string'],
-            'image' => ['nullable', 'image', 'max:2048'],
-            'unit_price' => ['required', 'numeric', 'min:0'],
-            'higher_price' => ['required', 'numeric', 'min:0'],
-            'stock' => ['required', 'integer', 'min:0'],
-            'expiration_date' => ['required', 'date'],
-            'promotion_discount' => ['required', 'integer', 'min:0', 'max:100'],
-            'state' => ['required', 'in:active,inactive'],
-        ]);
-
-        $imagePath = $products->getRawOriginal('image'); // keep existing stored path
-        if ($request->hasFile('image')) {
-            $oldPath = $products->imagePathForDeletion();
-            if ($oldPath) {
-                Storage::disk('public')->delete($oldPath);
-            }
-            $imagePath = $request->file('image')->store('products', 'public');
-        }
-
-        DB::transaction(function () use ($products, $validatedData, $imagePath): void {
-            $products->update([
-                'id_categories' => $validatedData['id_categories'],
-                'code' => $validatedData['code'] ?? $products->code,
-                'name' => $validatedData['name'],
-                'description' => $validatedData['description'],
-                'image' => $imagePath,
-                'unit_price' => $validatedData['unit_price'],
-                'higher_price' => $validatedData['higher_price'],
-                'expiration_date' => $validatedData['expiration_date'],
-                'promotion_discount' => $validatedData['promotion_discount'],
-                'state' => $validatedData['state'],
-            ]);
-
-            // Cambiar el stock desde la ficha es un ajuste de inventario: queda en el kardex con quién lo
-            // hizo (antes se sobrescribía sin rastro). Se calcula contra el saldo actual, bajo bloqueo.
-            $current = (int) Products::query()->whereKey($products->id)->lockForUpdate()->value('stock');
-            $delta = (int) $validatedData['stock'] - $current;
-            if ($delta !== 0) {
-                app(StockLedger::class)->move($products, $delta, StockMovement::ADJUSTMENT, null, 'Ajuste desde la ficha del producto');
-            }
-        });
+        $updateProduct->handle($request->product(), $request->validated(), $request->hasFile('image') ? $request->file('image') : null);
 
         return to_route('products.index');
     }
@@ -160,12 +80,5 @@ class ProductsController extends Controller
         $products->delete();
 
         return to_route('products.index');
-    }
-
-    /** Categoría existente y, para usuarios no globales, de su propia sucursal. */
-    private function categoryInScopeRule(): Exists
-    {
-        return Rule::exists('categories', 'id')
-            ->when(! $this->isGlobalUser(), fn (Exists $rule) => $rule->where('id_branches', $this->currentBranchId()));
     }
 }
