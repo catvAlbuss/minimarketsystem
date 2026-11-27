@@ -9,7 +9,9 @@
 - [x] Instalar Pest y hacer pasar la suite existente (58 tests, PostgreSQL). — [ ] PHPStan (Larastan).
 - [ ] Corregir los bugs críticos C1–C6 y altos A1–A3 de la [auditoría](00-auditoria-estado-actual.md), cada uno con su test.
 - [ ] POS: precios y totales calculados en el servidor; stock con `lockForUpdate` y validación de stock suficiente.
-- [ ] `php artisan boost:install` (Claude Code, guidelines, MCP) y `CLAUDE.md` con las convenciones.
+- [x] Laravel 13 + Inertia 3 + spatie/permission 7 + Pest 5 (2026-11-27).
+- [x] Laravel Boost instalado (guidelines, skills, MCP vía `./mini mcp`) y `CLAUDE.md` con las reglas del proyecto.
+- [ ] Verificación en navegador real del cliente Inertia 3 (falta `libnspr4` en WSL para Playwright: `sudo npx playwright install-deps chromium`).
 - [x] Subagentes en `.claude/agents` y skills de diseño en `.claude/skills` (ver [07](07-herramientas-ia-skills-agentes.md)).
 - [ ] `.gitattributes` con LF y quitar `nota.txt`.
 

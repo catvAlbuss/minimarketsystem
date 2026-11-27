@@ -1,0 +1,17 @@
+@AGENTS.md
+
+# Hyper MiniMarket — reglas del proyecto
+
+- Idioma: español en código de dominio visible al usuario, mensajes, commits y documentación.
+- Planes y decisiones viven en `docs/` (índice en `docs/README.md`). Antes de diseñar algo, lee el documento del área; al terminar, actualízalo y marca el avance en `docs/06-roadmap-fases.md`.
+- Todo corre en Docker con `./mini` (ver `./mini ayuda`). El PHP del host no se usa: el proyecto exige PHP 8.4.
+  - Migraciones, seeders y tests: `./mini migrate`, `./mini seed`, `./mini test` (se conectan como `mini_owner`).
+  - La app, la cola y el scheduler corren como `mini_app` (sin permisos de DDL; quedará sujeto a RLS en la Fase 2).
+- Seguridad (docs/12-fase-0-seguridad.md):
+  - Precios, totales, stock y sucursal se deciden en el servidor, nunca desde el request.
+  - Cada acción sobre un registro pasa por una Policy que comprueba la sucursal del usuario; el alcance falla cerrado.
+  - Nunca registres requests completos ni secretos en logs; nunca envíes a Inertia modelos completos de `User`.
+  - Seeders: `SystemSeeder` es seguro en producción; `DemoSeeder` (contraseña `password`) solo en local/testing.
+- Cada corrección lleva un test de Pest que falla antes y pasa después.
+- Subagentes del proyecto en `.claude/agents/` (arquitecto-software, dba-postgresql, secops, sre-monitoreo, clean-code, ux-ui-designer, soporte-l1-l2).
+- Referentes de diseño del storefront: `docs/13-direccion-de-diseno.md` (patrones, nunca marcas ajenas).
