@@ -162,7 +162,7 @@ class SaleController extends Controller
     {
         $this->authorize('manage', $sale);
 
-        $sale->load(['customer', 'user', 'saleDetails.product']);
+        $sale->load(['customer', 'user:id,name,lastname', 'saleDetails.product']);
 
         $pdf = Pdf::loadView('pdf.sale_ticket', compact('sale'));
 
@@ -183,7 +183,7 @@ class SaleController extends Controller
         $dateTo = $request->date('date_to');
         $status = $request->query('status');
 
-        $salesQuery = Sale::with(['customer', 'user', 'saleDetails.product.category.branch']);
+        $salesQuery = Sale::with(['customer', 'user:id,name,lastname', 'saleDetails.product.category.branch']);
 
         // Personal no global: solo ventas de su sucursal. (Los clientes usan /my-orders.)
         if (! $isGlobal) {
@@ -418,7 +418,7 @@ class SaleController extends Controller
 
         $deliveries = Sale::where('id_customers', $customer->id)
             ->where('delivery_type', 'delivery')
-            ->with(['saleDetails.product', 'user'])
+            ->with(['saleDetails.product', 'user:id,name'])
             ->orderByRaw("
                 CASE 
                     WHEN status = 'shipped' THEN 1
@@ -458,7 +458,7 @@ class SaleController extends Controller
         }
 
         $orders = Sale::where('id_customers', $customer->id)
-            ->with(['saleDetails.product', 'user'])
+            ->with(['saleDetails.product', 'user:id,name'])
             ->latest()
             ->paginate(10);
 

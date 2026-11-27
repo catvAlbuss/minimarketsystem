@@ -20,7 +20,7 @@ class BranchController extends Controller
     {
         abort_if(! $this->isGlobalUser(), 403, 'Solo los administradores globales pueden gestionar sucursales.');
 
-        $branches = Branch::with('user')->get();
+        $branches = Branch::with('user:id,name,lastname')->get();
 
         return Inertia::render('branches/index', [
             'branches' => $branches,

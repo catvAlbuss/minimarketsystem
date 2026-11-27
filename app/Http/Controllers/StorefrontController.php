@@ -169,31 +169,6 @@ class StorefrontController extends Controller
         ]);
     }
 
-    public function getCustomerByDni(Request $request)
-    {
-        $validated = $request->validate([
-            'dni' => ['required', 'string', 'regex:/^\d{8}$/'],
-        ]);
-
-        $customer = Customer::where('dni', $validated['dni'])->first();
-
-        if (! $customer) {
-            return response()->json(['message' => 'Customer not found'], 404);
-        }
-
-        return response()->json([
-            'data' => [
-                'id' => $customer->id,
-                'dni' => $customer->dni,
-                'name' => $customer->name,
-                'last_name' => $customer->last_name,
-                'email' => $customer->email,
-                'phone' => $customer->phone,
-                'address' => $customer->address,
-            ],
-        ]);
-    }
-
     public function checkout(Request $request)
     {
         $payload = $request->all();

@@ -41,11 +41,13 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'name' => config('app.name'),
             'auth' => [
+                // Lista blanca: este bloque viaja en CADA página (HTML incluido). Antes se enviaba
+                // $user->toArray() con DNI, dirección y datos de planilla (S-L2).
                 'user' => $user ? [
-                    ...$user->toArray(),
-                    'role' => $user->role,
-                    'permissions' => $user->getPermissionNames()->toArray(),
-                    'roles' => $user->getRoleNames()->toArray(),
+                    ...$user->only(['id', 'name', 'lastname', 'email', 'email_verified_at', 'branch_id', 'role']),
+                    'avatar' => null,
+                    'permissions' => $user->getPermissionNames()->values()->all(),
+                    'roles' => $user->getRoleNames()->values()->all(),
                 ] : null,
             ],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',

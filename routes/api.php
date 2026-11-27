@@ -11,6 +11,5 @@ Route::prefix('storefront')
         Route::get('/categories', [StorefrontController::class, 'categories'])->name('categories');
         Route::get('/products', [StorefrontController::class, 'products'])->name('products');
         Route::get('/promotions', [StorefrontController::class, 'promotions'])->name('promotions');
-        Route::get('/customer-by-dni', [StorefrontController::class, 'getCustomerByDni'])->name('customer-by-dni');
         Route::post('/checkout', [StorefrontController::class, 'checkout'])->name('checkout');
     });

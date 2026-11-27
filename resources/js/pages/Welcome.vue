@@ -39,8 +39,6 @@ const {
     customerEmail,
     customerAddress,
     customerPhone,
-    searchingCustomer,
-    searchCustomer,
     deliveryType,
     deliveryDistance,
     operationNumber,
@@ -463,12 +461,10 @@ const handlePageChange = (page: number) => {
             v-model:customer-email="customerEmail"
             v-model:customer-address="customerAddress"
             v-model:customer-phone="customerPhone"
-            :searching-customer="searchingCustomer"
             v-model:delivery-type="deliveryType"
             v-model:delivery-distance="deliveryDistance"
             v-model:operation-number="operationNumber"
             v-model:payment-capture="paymentCapture"
-            @search-customer="searchCustomer"
             @add="addToCart"
             @decrease="decreaseFromCart"
             @remove="removeFromCart"

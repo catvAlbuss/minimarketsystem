@@ -18,7 +18,6 @@ const props = defineProps<{
     customerEmail: string;
     customerAddress: string;
     customerPhone: string;
-    searchingCustomer: boolean;
     deliveryType: 'store' | 'delivery';
     deliveryDistance: number | '';
     operationNumber: string;
@@ -44,7 +43,6 @@ const emit = defineEmits<{
     'update:deliveryDistance': [v: number | ''];
     'update:operationNumber': [v: string];
     'update:paymentCapture': [v: File | null];
-    searchCustomer: [];
     close: [];
 }>();
 
@@ -365,13 +363,7 @@ watch(
                                                 ).value,
                                             )
                                         "
-                                        @blur="emit('searchCustomer')"
                                     />
-                                    <span
-                                        v-if="searchingCustomer"
-                                        class="text-xs font-semibold text-blue-700"
-                                        >Buscando...</span
-                                    >
                                 </div>
                                 <div
                                     class="grid grid-cols-1 gap-2 sm:grid-cols-2"

@@ -70,20 +70,24 @@ class DashboardController extends Controller
 
         // Admin+: staff performance preview
         if ($user->can('view staff performance')) {
-            $roleData['top_sellers'] = User::whereHas('sales')
+            // select() ANTES de withCount: si no, withCount agrega users.* y get([...]) ignora la lista
+            // de columnas (se filtraban DNI, dirección y datos de planilla del personal).
+            $roleData['top_sellers'] = User::select('id', 'name', 'lastname')
+                ->whereHas('sales')
                 ->when(! $isGlobal, fn ($q) => $q->where('branch_id', $branchId))
                 ->withCount('sales')
                 ->orderByDesc('sales_count')
                 ->take(5)
-                ->get(['id', 'name', 'lastname']);
+                ->get();
         }
 
         // ── Branches (global = all; scoped = only theirs) ───────────────
-        $branchesQ = Branch::withCount(['categories', 'users']);
+        $branchesQ = Branch::select('id', 'name', 'address', 'state', 'opening_time', 'closing_time')
+            ->withCount(['categories', 'users']);
         if (! $isGlobal) {
             $branchesQ->where('id', $branchId);
         }
-        $branches = $branchesQ->get(['id', 'name', 'address', 'state', 'opening_time', 'closing_time']);
+        $branches = $branchesQ->get();
 
         // ── Role label ──────────────────────────────────────────────────
         $roleLabel = $user->getRoleNames()->first()

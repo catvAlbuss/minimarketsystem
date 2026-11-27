@@ -109,7 +109,6 @@ export function useStorefront() {
     const customerEmail = ref('');
     const customerAddress = ref('');
     const customerPhone = ref('');
-    const searchingCustomer = ref(false);
 
     const deliveryType = ref<'store' | 'delivery'>('store');
     const deliveryDistance = ref<number | ''>('');
@@ -254,34 +253,6 @@ export function useStorefront() {
             fetchOffers(),
             fetchPromotions(),
         ]);
-    };
-
-    const searchCustomer = async () => {
-        if (!customerDni.value || customerDni.value.length !== 8) return;
-        searchingCustomer.value = true;
-        try {
-            const res = await fetch(
-                buildUrl('/api/storefront/customer-by-dni', {
-                    dni: customerDni.value,
-                }),
-                {
-                    headers: { Accept: 'application/json' },
-                },
-            );
-            if (res.ok) {
-                const payload = await res.json();
-                const d = payload.data;
-                customerName.value = d.name || '';
-                customerLastName.value = d.last_name || '';
-                customerEmail.value = d.email || '';
-                customerAddress.value = d.address || '';
-                customerPhone.value = d.phone || '';
-            }
-        } catch {
-            // ignore
-        } finally {
-            searchingCustomer.value = false;
-        }
     };
 
     // ── Cart ──
@@ -488,8 +459,6 @@ export function useStorefront() {
         customerEmail,
         customerAddress,
         customerPhone,
-        searchingCustomer,
-        searchCustomer,
         deliveryType,
         deliveryDistance,
         operationNumber,

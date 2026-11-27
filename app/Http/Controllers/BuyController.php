@@ -18,7 +18,7 @@ class BuyController extends Controller
 
     public function index()
     {
-        $buys = Buy::with(['provider', 'user'])
+        $buys = Buy::with(['provider', 'user:id,name,lastname'])
             ->withCount('buyDetails')
             // Antes se filtraba por la sucursal de quien registró la compra, y las de usuarios globales
             // se veían en todas las sucursales (S-M3).

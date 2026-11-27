@@ -1,12 +1,18 @@
+/**
+ * Usuario autenticado tal como lo comparte HandleInertiaRequests (lista blanca).
+ * No incluye datos personales ni de planilla: no agregues campos aquí sin agregarlos allá.
+ */
 export type User = {
     id: number;
     name: string;
+    lastname: string | null;
     email: string;
-    avatar?: string;
     email_verified_at: string | null;
-    created_at: string;
-    updated_at: string;
-    [key: string]: unknown;
+    branch_id: number | null;
+    role: string;
+    avatar?: string | null;
+    permissions: string[];
+    roles: string[];
 };
 
 export type Auth = {
