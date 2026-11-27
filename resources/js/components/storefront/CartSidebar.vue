@@ -1,17 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-
-type Product = {
-    id: number;
-    name: string;
-    final_price: number;
-    image: string | null;
-};
-
-type CartEntry = {
-    product: Product;
-    quantity: number;
-};
+import { computed, ref, watch } from 'vue';
+import type { CartEntry, Product } from '@/composables/useStorefront';
 
 const props = defineProps<{
     cartItems: CartEntry[];
@@ -23,6 +12,17 @@ const props = defineProps<{
     paymentMethod: 'cash' | 'card' | 'yape' | 'plin';
     voucher: 'ticket' | 'invoice';
     document: string;
+    customerDni: string;
+    customerName: string;
+    customerLastName: string;
+    customerEmail: string;
+    customerAddress: string;
+    customerPhone: string;
+    searchingCustomer: boolean;
+    deliveryType: 'store' | 'delivery';
+    deliveryDistance: number | '';
+    operationNumber: string;
+    paymentCapture: File | null;
     open: boolean;
 }>();
 
@@ -34,153 +34,371 @@ const emit = defineEmits<{
     'update:paymentMethod': [v: 'cash' | 'card' | 'yape' | 'plin'];
     'update:voucher': [v: 'ticket' | 'invoice'];
     'update:document': [v: string];
+    'update:customerDni': [v: string];
+    'update:customerName': [v: string];
+    'update:customerLastName': [v: string];
+    'update:customerEmail': [v: string];
+    'update:customerAddress': [v: string];
+    'update:customerPhone': [v: string];
+    'update:deliveryType': [v: 'store' | 'delivery'];
+    'update:deliveryDistance': [v: number | ''];
+    'update:operationNumber': [v: string];
+    'update:paymentCapture': [v: File | null];
+    searchCustomer: [];
     close: [];
 }>();
 
-const paymentLabels: Record<string, string> = {
-    cash: '💵 Efectivo',
-    card: '💳 Tarjeta',
-    yape: '📱 Yape',
-    plin: '📱 Plin',
+const step = ref<1 | 2 | 3>(1);
+const isEmpty = computed(() => props.cartItems.length === 0);
+const requiresPaymentDetails = computed(() => ['yape', 'plin'].includes(props.paymentMethod));
+
+const hasCustomerInfo = computed(() =>
+    props.customerDni.trim().length === 8 &&
+    props.customerName.trim().length >= 2 &&
+    props.customerLastName.trim().length >= 2 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(props.customerEmail.trim()),
+);
+
+const hasPaymentInfo = computed(() =>
+    !requiresPaymentDetails.value || (props.operationNumber.trim().length >= 4 && !!props.paymentCapture),
+);
+
+const hasDeliveryInfo = computed(() =>
+    props.deliveryType === 'store' || (typeof props.deliveryDistance === 'number' && props.deliveryDistance > 0),
+);
+
+const canGoStep2 = computed(() => !isEmpty.value);
+const canGoStep3 = computed(() => canGoStep2.value && hasCustomerInfo.value && hasPaymentInfo.value);
+const canCheckout = computed(() => canGoStep3.value && hasDeliveryInfo.value && !props.checkoutLoading);
+
+const toStep = (next: 1 | 2 | 3) => {
+    if (next === 2 && !canGoStep2.value) return;
+    if (next === 3 && !canGoStep3.value) return;
+    step.value = next;
 };
 
-const isEmpty = computed(() => props.cartItems.length === 0);
+const goNext = () => {
+    if (step.value === 1) toStep(2);
+    else if (step.value === 2) toStep(3);
+};
+
+const goBack = () => {
+    if (step.value === 3) step.value = 2;
+    else if (step.value === 2) step.value = 1;
+};
+
+watch(
+    () => props.open,
+    (isOpen) => {
+        if (isOpen) step.value = 1;
+    },
+);
 </script>
 
 <template>
     <Teleport to="body">
-        <!-- Backdrop -->
         <Transition name="fade">
-            <div v-if="open" class="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm" @click="emit('close')" />
+            <div v-if="open" class="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm" @click="emit('close')" />
         </Transition>
 
-        <!-- Drawer panel -->
         <Transition name="slide">
-            <div v-if="open" class="fixed right-0 top-0 z-50 flex h-full w-full max-w-sm flex-col bg-white shadow-2xl">
-                <!-- Header -->
-                <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-                    <div class="flex items-center gap-2">
-                        <span class="text-xl">🛒</span>
-                        <h2 class="text-base font-bold text-slate-900">Tu carrito</h2>
-                        <span class="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-600">
-                            {{ cartCount }} item(s)
-                        </span>
-                    </div>
-                    <button type="button"
-                        class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                        @click="emit('close')">
-                        ✕
-                    </button>
-                </div>
-
-                <!-- Items (scrollable) -->
-                <div class="flex-1 overflow-y-auto px-5 py-4">
-                    <!-- Empty state -->
-                    <div v-if="isEmpty" class="flex flex-col items-center gap-3 py-16 text-center text-slate-400">
-                        <span class="text-5xl">🛍️</span>
-                        <p class="text-sm font-medium">Tu carrito está vacío</p>
-                        <p class="text-xs">Agrega productos desde el catálogo</p>
+            <aside
+                v-if="open"
+                class="fixed right-0 top-0 z-50 flex h-full w-full max-w-xl flex-col border-l border-slate-200 bg-white shadow-2xl"
+            >
+                <header class="border-b border-slate-200 px-4 py-4 sm:px-5">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h2 class="text-base font-bold text-slate-900">Checkout</h2>
+                            <p class="text-xs font-medium text-slate-700">{{ cartCount }} productos en carrito</p>
+                        </div>
+                        <button
+                            type="button"
+                            class="rounded-lg p-2 text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
+                            @click="emit('close')"
+                        >
+                            Cerrar
+                        </button>
                     </div>
 
-                    <!-- Product rows -->
-                    <div v-else class="space-y-3">
-                        <article v-for="row in cartItems" :key="row.product.id"
-                            class="flex items-start gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3">
-                            <!-- Thumbnail -->
-                            <img v-if="row.product.image" :src="row.product.image" :alt="row.product.name"
-                                class="h-12 w-12 shrink-0 rounded-lg object-cover" />
-                            <div v-else
-                                class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-xl">
-                                📦
-                            </div>
+                    <nav class="mt-3 grid grid-cols-3 gap-2 text-xs font-semibold">
+                        <button
+                            type="button"
+                            class="rounded-lg px-2 py-2 transition"
+                            :class="step === 1 ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-800'"
+                            @click="toStep(1)"
+                        >
+                            1. Productos
+                        </button>
+                        <button
+                            type="button"
+                            class="rounded-lg px-2 py-2 transition"
+                            :class="step === 2 ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-800'"
+                            @click="toStep(2)"
+                        >
+                            2. Cliente
+                        </button>
+                        <button
+                            type="button"
+                            class="rounded-lg px-2 py-2 transition"
+                            :class="step === 3 ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-800'"
+                            @click="toStep(3)"
+                        >
+                            3. Entrega
+                        </button>
+                    </nav>
+                </header>
 
-                            <div class="flex-1 min-w-0">
-                                <p class="line-clamp-1 text-sm font-semibold text-slate-900">{{ row.product.name }}</p>
-                                <p class="text-xs text-slate-400">S/ {{ Number(row.product.final_price).toFixed(2) }}
-                                    c/u</p>
+                <section class="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+                    <div v-if="step === 1">
+                        <p v-if="isEmpty" class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-800">
+                            Tu carrito esta vacio.
+                        </p>
 
-                                <!-- Quantity controls -->
-                                <div class="mt-2 flex items-center justify-between">
-                                    <div class="flex items-center gap-1.5">
-                                        <button type="button"
-                                            class="flex h-7 w-7 items-center justify-center rounded-lg bg-white border border-slate-200 text-sm font-bold transition hover:bg-slate-100"
-                                            @click="emit('decrease', row.product.id)">−</button>
-                                        <span class="min-w-[1.5rem] text-center text-sm font-bold text-slate-900">{{
-                                            row.quantity }}</span>
-                                        <button type="button"
-                                            class="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-sm font-bold text-white transition hover:bg-blue-700"
-                                            @click="emit('add', row.product)">+</button>
+                        <div v-else class="space-y-3">
+                            <article
+                                v-for="row in cartItems"
+                                :key="row.product.id"
+                                class="rounded-xl border border-slate-200 bg-white p-3"
+                            >
+                                <div class="flex items-start justify-between gap-3">
+                                    <div class="min-w-0">
+                                        <p class="truncate text-sm font-semibold text-slate-900">{{ row.product.name }}</p>
+                                        <p class="text-xs font-medium text-slate-700">S/ {{ Number(row.product.final_price).toFixed(2) }} c/u</p>
                                     </div>
+                                    <button
+                                        type="button"
+                                        class="text-xs font-semibold text-rose-700 hover:text-rose-800"
+                                        @click="emit('remove', row.product.id)"
+                                    >
+                                        Eliminar
+                                    </button>
+                                </div>
+
+                                <div class="mt-3 flex items-center justify-between">
                                     <div class="flex items-center gap-2">
-                                        <span class="text-sm font-bold text-blue-700">
-                                            S/ {{ (row.quantity * Number(row.product.final_price)).toFixed(2) }}
-                                        </span>
-                                        <button type="button" class="text-xs text-rose-400 hover:text-rose-600"
-                                            @click="emit('remove', row.product.id)">✕</button>
+                                        <button
+                                            type="button"
+                                            class="h-8 w-8 rounded-lg border border-slate-300 bg-white text-base font-bold text-slate-800 hover:bg-slate-50"
+                                            @click="emit('decrease', row.product.id)"
+                                        >
+                                            -
+                                        </button>
+                                        <span class="min-w-6 text-center text-sm font-bold text-slate-900">{{ row.quantity }}</span>
+                                        <button
+                                            type="button"
+                                            class="h-8 w-8 rounded-lg border border-blue-600 bg-blue-600 text-base font-bold text-white hover:bg-blue-700"
+                                            @click="emit('add', row.product)"
+                                        >
+                                            +
+                                        </button>
                                     </div>
+                                    <p class="text-sm font-bold text-slate-900">S/ {{ (row.quantity * Number(row.product.final_price)).toFixed(2) }}</p>
+                                </div>
+                            </article>
+                        </div>
+                    </div>
+
+                    <div v-if="step === 2" class="space-y-4">
+                        <div>
+                            <p class="mb-2 text-xs font-bold uppercase tracking-wider text-slate-800">Metodo de pago</p>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button
+                                    v-for="method in (['cash', 'card', 'yape', 'plin'] as const)"
+                                    :key="method"
+                                    type="button"
+                                    class="rounded-lg border px-3 py-2 text-xs font-semibold transition"
+                                    :class="paymentMethod === method
+                                        ? 'border-blue-600 bg-blue-50 text-blue-800'
+                                        : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'"
+                                    @click="emit('update:paymentMethod', method)"
+                                >
+                                    {{ method === 'cash' ? 'Efectivo' : method === 'card' ? 'Tarjeta' : method === 'yape' ? 'Yape' : 'Plin' }}
+                                </button>
+                            </div>
+                        </div>
+
+                        <div v-if="requiresPaymentDetails" class="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                            <p class="text-xs font-semibold text-slate-800">Pago digital</p>
+                            <input
+                                :value="operationNumber"
+                                type="text"
+                                placeholder="Numero de operacion"
+                                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                @input="emit('update:operationNumber', ($event.target as HTMLInputElement).value)"
+                            />
+                            <input
+                                type="file"
+                                accept="image/*"
+                                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 file:mr-3 file:rounded-md file:border-0 file:bg-slate-200 file:px-2 file:py-1 file:text-xs file:font-semibold file:text-slate-800"
+                                @change="emit('update:paymentCapture', ($event.target as HTMLInputElement).files?.[0] || null)"
+                            />
+                        </div>
+
+                        <div>
+                            <p class="mb-2 text-xs font-bold uppercase tracking-wider text-slate-800">Datos del cliente</p>
+                            <div class="space-y-2">
+                                <div class="flex items-center gap-2">
+                                    <input
+                                        :value="customerDni"
+                                        type="text"
+                                        maxlength="8"
+                                        placeholder="DNI (8 digitos)"
+                                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                        @input="emit('update:customerDni', ($event.target as HTMLInputElement).value)"
+                                        @blur="emit('searchCustomer')"
+                                    />
+                                    <span v-if="searchingCustomer" class="text-xs font-semibold text-blue-700">Buscando...</span>
+                                </div>
+                                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                    <input
+                                        :value="customerName"
+                                        type="text"
+                                        placeholder="Nombres"
+                                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                        @input="emit('update:customerName', ($event.target as HTMLInputElement).value)"
+                                    />
+                                    <input
+                                        :value="customerLastName"
+                                        type="text"
+                                        placeholder="Apellidos"
+                                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                        @input="emit('update:customerLastName', ($event.target as HTMLInputElement).value)"
+                                    />
+                                </div>
+                                <input
+                                    :value="customerEmail"
+                                    type="email"
+                                    placeholder="Email"
+                                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                    @input="emit('update:customerEmail', ($event.target as HTMLInputElement).value)"
+                                />
+                                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                    <input
+                                        :value="customerPhone"
+                                        type="text"
+                                        maxlength="9"
+                                        placeholder="Celular"
+                                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                        @input="emit('update:customerPhone', ($event.target as HTMLInputElement).value)"
+                                    />
+                                    <input
+                                        :value="customerAddress"
+                                        type="text"
+                                        placeholder="Direccion"
+                                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                        @input="emit('update:customerAddress', ($event.target as HTMLInputElement).value)"
+                                    />
                                 </div>
                             </div>
-                        </article>
-                    </div>
-                </div>
+                        </div>
 
-                <!-- Footer: payment + total + checkout -->
-                <div class="border-t border-slate-100 px-5 py-4 space-y-3">
-                    <!-- Payment method -->
-                    <div>
-                        <p class="mb-1.5 text-xs font-semibold uppercase tracking-widest text-slate-400">Método de pago
-                        </p>
-                        <div class="grid grid-cols-2 gap-1.5">
-                            <button v-for="method in (['cash', 'card', 'yape', 'plin'] as const)" :key="method"
-                                type="button" class="rounded-lg border py-2 text-xs font-semibold transition" :class="paymentMethod === method
-                                    ? 'border-blue-500 bg-blue-50 text-blue-700'
-                                    : 'border-slate-200 text-slate-500 hover:border-blue-200 hover:bg-blue-50/60'"
-                                @click="emit('update:paymentMethod', method)">
-                                {{ paymentLabels[method] }}
-                            </button>
+                        <div>
+                            <p class="mb-2 text-xs font-bold uppercase tracking-wider text-slate-800">Comprobante</p>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button
+                                    v-for="v in (['ticket', 'invoice'] as const)"
+                                    :key="v"
+                                    type="button"
+                                    class="rounded-lg border px-3 py-2 text-xs font-semibold transition"
+                                    :class="voucher === v
+                                        ? 'border-blue-600 bg-blue-50 text-blue-800'
+                                        : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'"
+                                    @click="emit('update:voucher', v)"
+                                >
+                                    {{ v === 'ticket' ? 'Ticket' : 'Factura' }}
+                                </button>
+                            </div>
+                            <input
+                                :value="document"
+                                type="text"
+                                placeholder="RUC o DNI (opcional)"
+                                class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                @input="emit('update:document', ($event.target as HTMLInputElement).value)"
+                            />
                         </div>
                     </div>
 
-                    <!-- Voucher -->
-                    <div>
-                        <p class="mb-1.5 text-xs font-semibold uppercase tracking-widest text-slate-400">Comprobante</p>
-                        <div class="grid grid-cols-2 gap-1.5">
-                            <button v-for="v in (['ticket', 'invoice'] as const)" :key="v" type="button"
-                                class="rounded-lg border py-2 text-xs font-semibold transition" :class="voucher === v
-                                    ? 'border-blue-500 bg-blue-50 text-blue-700'
-                                    : 'border-slate-200 text-slate-500 hover:border-blue-200 hover:bg-blue-50/60'"
-                                @click="emit('update:voucher', v)">
-                                {{ v === 'ticket' ? '🧾 Ticket' : '📄 Factura' }}
-                            </button>
+                    <div v-if="step === 3" class="space-y-4">
+                        <div>
+                            <p class="mb-2 text-xs font-bold uppercase tracking-wider text-slate-800">Tipo de entrega</p>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button
+                                    v-for="type in (['store', 'delivery'] as const)"
+                                    :key="type"
+                                    type="button"
+                                    class="rounded-lg border px-3 py-2 text-xs font-semibold transition"
+                                    :class="deliveryType === type
+                                        ? 'border-blue-600 bg-blue-50 text-blue-800'
+                                        : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'"
+                                    @click="emit('update:deliveryType', type)"
+                                >
+                                    {{ type === 'store' ? 'Recojo en tienda' : 'Entrega a domicilio' }}
+                                </button>
+                            </div>
+                        </div>
+
+                        <div v-if="deliveryType === 'delivery'" class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                            <label class="mb-1 block text-xs font-semibold text-slate-800">Distancia en km</label>
+                            <input
+                                :value="deliveryDistance"
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                placeholder="Ejemplo: 1.5"
+                                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                @input="emit('update:deliveryDistance', ($event.target as HTMLInputElement).value ? Number(($event.target as HTMLInputElement).value) : '')"
+                            />
+                            <p class="mt-1 text-xs font-medium text-slate-700">Costo: S/ 0.50 por km.</p>
+                        </div>
+
+                        <div class="rounded-xl bg-slate-900 px-4 py-3">
+                            <p class="text-xs font-semibold text-slate-200">Total a pagar</p>
+                            <p class="text-2xl font-bold text-white">S/ {{ cartTotal.toFixed(2) }}</p>
                         </div>
                     </div>
+                </section>
 
-                    <!-- Document (optional) -->
-                    <input :value="document" type="text"
-                        class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100"
-                        placeholder="RUC / DNI (opcional)"
-                        @input="emit('update:document', ($event.target as HTMLInputElement).value)" />
+                <footer class="border-t border-slate-200 px-4 py-4 sm:px-5">
+                    <p v-if="checkoutError" class="mb-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+                        {{ checkoutError }}
+                    </p>
+                    <p v-if="checkoutMessage" class="mb-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-800">
+                        {{ checkoutMessage }}
+                    </p>
 
-                    <!-- Total -->
-                    <div class="flex items-center justify-between rounded-xl bg-slate-900 px-4 py-3">
-                        <p class="text-sm font-semibold text-slate-400">Total</p>
-                        <p class="text-xl font-bold text-white">S/ {{ cartTotal.toFixed(2) }}</p>
+                    <div class="flex gap-2">
+                        <button
+                            v-if="step > 1"
+                            type="button"
+                            class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+                            @click="goBack"
+                        >
+                            Atras
+                        </button>
+
+                        <button
+                            v-if="step < 3"
+                            type="button"
+                            class="ml-auto rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                            :disabled="step === 1 ? !canGoStep2 : !canGoStep3"
+                            @click="goNext"
+                        >
+                            Siguiente
+                        </button>
+
+                        <button
+                            v-else
+                            type="button"
+                            class="ml-auto rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                            :disabled="!canCheckout"
+                            @click="emit('checkout')"
+                        >
+                            {{ checkoutLoading ? 'Procesando...' : 'Confirmar compra' }}
+                        </button>
                     </div>
-
-                    <!-- Feedback messages -->
-                    <p v-if="checkoutError" class="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">⚠️ {{
-                        checkoutError }}</p>
-                    <p v-if="checkoutMessage" class="rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-700">✅ {{
-                        checkoutMessage }}</p>
-
-                    <!-- Confirm button -->
-                    <button type="button"
-                        class="w-full rounded-xl bg-blue-600 py-3 text-sm font-bold text-white transition hover:bg-blue-700 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
-                        :disabled="checkoutLoading || isEmpty" @click="emit('checkout')">
-                        {{ checkoutLoading ? 'Procesando…' : 'Confirmar compra ✓' }}
-                    </button>
-                </div>
-            </div>
+                </footer>
+            </aside>
         </Transition>
     </Teleport>
 </template>
@@ -188,7 +406,7 @@ const isEmpty = computed(() => props.cartItems.length === 0);
 <style scoped>
 .fade-enter-active,
 .fade-leave-active {
-    transition: opacity .22s ease;
+    transition: opacity 0.2s ease;
 }
 
 .fade-enter-from,
@@ -198,7 +416,7 @@ const isEmpty = computed(() => props.cartItems.length === 0);
 
 .slide-enter-active,
 .slide-leave-active {
-    transition: transform .28s cubic-bezier(.4, 0, .2, 1);
+    transition: transform 0.25s ease;
 }
 
 .slide-enter-from,

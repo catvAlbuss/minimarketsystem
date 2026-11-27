@@ -409,23 +409,17 @@ const remove = (products: Products): void => {
 
                     <!-- Botones -->
                     <div class="col-span-full flex gap-3 pt-2">
-                        <button 
-                            type="submit" 
+                        <Button
+                            type="submit"
                             :disabled="form.processing || deleteForm.processing"
-                            class="inline-flex items-center gap-2 rounded-lg bg-blue-600 dark:bg-blue-500 px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 dark:shadow-blue-500/30 transition-all hover:bg-blue-700 dark:hover:bg-blue-600 hover:scale-105 hover:shadow-blue-600/50 dark:hover:shadow-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            size="lg"
                         >
                             <span v-if="form.processing" class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
                             {{ isEditing ? 'Actualizar' : 'Crear Producto' }}
-                        </button>
-                        <button 
-                            v-if="isEditing" 
-                            type="button" 
-                            :disabled="form.processing || deleteForm.processing" 
-                            @click="resetForm"
-                            class="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-6 py-2.5 text-sm font-medium text-gray-700 dark:text-gray-300 transition-all hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50"
-                        >
+                        </Button>
+                        <Button v-if="isEditing" type="button" variant="secondary" @click="resetForm">
                             Cancelar
-                        </button>
+                        </Button>
                     </div>
                 </form>
             </section>
@@ -475,12 +469,13 @@ const remove = (products: Products): void => {
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
                                         </svg>
                                         <p class="text-gray-500 dark:text-gray-400">No hay productos registrados</p>
-                                        <button 
+                                        <Button
+                                            type="button"
                                             @click="editingId = null"
-                                            class="mt-2 inline-flex items-center gap-1 rounded-lg bg-blue-600 dark:bg-blue-500 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 dark:hover:bg-blue-600 transition-colors"
+                                            class="mt-2"
                                         >
                                             + Agregar primer producto
-                                        </button>
+                                        </Button>
                                     </div>
                                 </td>
                             </tr>
@@ -541,22 +536,12 @@ const remove = (products: Products): void => {
                                 </td>
                                 <td class="px-4 py-3">
                                     <div class="flex items-center gap-2">
-                                        <button 
-                                            type="button" 
-                                            :disabled="form.processing || deleteForm.processing"
-                                            @click="startEdit(p)"
-                                            class="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 transition-all hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50"
-                                        >
+                                        <Button type="button" size="sm" variant="secondary" @click="startEdit(p)">
                                             Editar
-                                        </button>
-                                        <button 
-                                            type="button" 
-                                            :disabled="form.processing || deleteForm.processing" 
-                                            @click="remove(p)"
-                                            class="rounded-lg bg-red-50 dark:bg-red-900/30 px-3 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 transition-all hover:bg-red-100 dark:hover:bg-red-900/50 disabled:opacity-50"
-                                        >
+                                        </Button>
+                                        <Button type="button" size="sm" variant="destructive" @click="remove(p)">
                                             Eliminar
-                                        </button>
+                                        </Button>
                                     </div>
                                 </td>
                             </tr>

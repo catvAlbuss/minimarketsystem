@@ -12,6 +12,7 @@ use App\Models\SaleDetail;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -167,8 +168,51 @@ class StorefrontController extends Controller
         ]);
     }
 
+    public function getCustomerByDni(Request $request)
+    {
+        $validated = $request->validate([
+            'dni' => ['required', 'string', 'regex:/^\d{8}$/'],
+        ]);
+
+        $customer = Customer::where('dni', $validated['dni'])->first();
+
+        if (!$customer) {
+            return response()->json(['message' => 'Customer not found'], 404);
+        }
+
+        return response()->json([
+            'data' => [
+                'id' => $customer->id,
+                'dni' => $customer->dni,
+                'name' => $customer->name,
+                'last_name' => $customer->last_name,
+                'email' => $customer->email,
+                'phone' => $customer->phone,
+                'address' => $customer->address,
+            ]
+        ]);
+    }
+
     public function checkout(Request $request)
     {
+        $payload = $request->all();
+
+        if (isset($payload['items']) && is_string($payload['items'])) {
+            $decodedItems = json_decode($payload['items'], true);
+            if (json_last_error() === JSON_ERROR_NONE && is_array($decodedItems)) {
+                $payload['items'] = $decodedItems;
+            }
+        }
+
+        if (isset($payload['customer']) && is_string($payload['customer'])) {
+            $decodedCustomer = json_decode($payload['customer'], true);
+            if (json_last_error() === JSON_ERROR_NONE && is_array($decodedCustomer)) {
+                $payload['customer'] = $decodedCustomer;
+            }
+        }
+
+        $request->merge($payload);
+
         $validated = $request->validate([
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
@@ -177,6 +221,10 @@ class StorefrontController extends Controller
             'payment_method' => ['nullable', 'in:cash,card,yape,plin'],
             'voucher' => ['nullable', 'in:ticket,invoice'],
             'document' => ['nullable', 'string', 'max:255'],
+            'delivery_type' => ['nullable', 'in:store,delivery'],
+            'delivery_distance' => ['nullable', 'numeric', 'min:0'],
+            'operation_number' => ['nullable', 'string', 'max:255'],
+            'payment_capture' => ['nullable', 'image', 'max:5120'],
             'customer' => ['nullable', 'array'],
             'customer.id' => ['nullable', 'integer', 'exists:customers,id'],
             'customer.dni' => ['nullable', 'regex:/^\d{8}$/'],
@@ -193,14 +241,19 @@ class StorefrontController extends Controller
                 'dni' => ['required', 'regex:/^\d{8}$/'],
                 'name' => ['required', 'string', 'max:255'],
                 'last_name' => ['required', 'string', 'max:255'],
-                'email' => ['required', 'email', 'max:255'],
+                'email' => ['nullable', 'email', 'max:255'],
                 'phone' => ['nullable', 'string', 'max:9'],
                 'address' => ['nullable', 'string', 'max:255'],
                 'birthday' => ['nullable', 'date'],
             ])->validate();
         }
 
-        $checkout = DB::transaction(function () use ($validated) {
+        $paymentCapturePath = null;
+        if ($request->hasFile('payment_capture')) {
+            $paymentCapturePath = $request->file('payment_capture')->store('payments', 'public');
+        }
+
+        $checkout = DB::transaction(function () use ($validated, $paymentCapturePath) {
             $customer = $this->resolveCustomer($validated['customer'] ?? null);
             $systemUser = $this->systemCashier();
 
@@ -256,6 +309,15 @@ class StorefrontController extends Controller
                 $total += $subTotal;
             }
 
+            $deliveryType = $validated['delivery_type'] ?? 'store';
+            $deliveryDistance = $validated['delivery_distance'] ?? null;
+            $deliveryFee = 0.00;
+
+            if ($deliveryType === 'delivery' && $deliveryDistance !== null) {
+                $deliveryFee = round((float)$deliveryDistance * 0.50, 2);
+            }
+            $total += $deliveryFee;
+
             $sale = Sale::create([
                 'id_customers' => $customer->id,
                 'id_users' => $systemUser->id,
@@ -265,6 +327,12 @@ class StorefrontController extends Controller
                 'payment_method' => $validated['payment_method'] ?? 'cash',
                 'voucher' => $validated['voucher'] ?? 'ticket',
                 'document' => $validated['document'] ?? null,
+                'delivery_type' => $deliveryType,
+                'delivery_distance' => $deliveryDistance,
+                'delivery_fee' => $deliveryFee,
+                'payment_capture' => $paymentCapturePath,
+                'operation_number' => $validated['operation_number'] ?? null,
+                'status' => 'pending_activation',
             ]);
 
             foreach ($saleRows as $row) {
@@ -291,6 +359,19 @@ class StorefrontController extends Controller
                 ])->values(),
             ];
         });
+
+        try {
+            $admins = User::role(['Administrador General', 'Administrador', 'Cajero', 'Super Administrador', 'Super Usuario'])->get();
+            if ($admins->isNotEmpty()) {
+                \Illuminate\Support\Facades\Notification::send($admins, new \App\Notifications\StorefrontSalePending($checkout['sale']));
+            } else {
+                // Fallback to all users if roles are not yet seeded or matching
+                \Illuminate\Support\Facades\Notification::send(User::all(), new \App\Notifications\StorefrontSalePending($checkout['sale']));
+            }
+        } catch (\Exception $e) {
+            // Fallback if Spatie Roles are not used
+            \Illuminate\Support\Facades\Notification::send(User::all(), new \App\Notifications\StorefrontSalePending($checkout['sale']));
+        }
 
         return response()->json([
             'message' => 'Checkout completed successfully.',
@@ -355,15 +436,28 @@ class StorefrontController extends Controller
         }
 
         if ($customerData) {
-            return Customer::query()->firstOrCreate(
-                ['email' => $customerData['email']],
+            $dni = (string) ($customerData['dni'] ?? '');
+            $email = (string) ($customerData['email'] ?? '');
+
+            if ($dni === '') {
+                throw ValidationException::withMessages([
+                    'customer.dni' => ['DNI is required.'],
+                ]);
+            }
+
+            if ($email === '') {
+                $email = "{$dni}@cliente.local";
+            }
+
+            return Customer::query()->updateOrCreate(
+                ['dni' => $dni],
                 [
-                    'dni' => $customerData['dni'],
                     'name' => $customerData['name'],
                     'last_name' => $customerData['last_name'],
                     'birthday' => $customerData['birthday'] ?? '2000-01-01',
+                    'email' => $email,
                     'phone' => $customerData['phone'] ?? '900000001',
-                    'address' => $customerData['address'] ?? 'Sin dirección',
+                    'address' => $customerData['address'] ?? 'Sin direccion',
                     'score' => 0,
                     'state' => 'active',
                 ]
@@ -390,3 +484,4 @@ class StorefrontController extends Controller
         return $voucherNumber;
     }
 }
+

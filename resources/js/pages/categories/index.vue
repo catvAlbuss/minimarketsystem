@@ -55,6 +55,8 @@ const form = useForm({
 const deleteForm = useForm({});
 const deleteError = computed(() => (deleteForm.errors as Record<string, string | undefined>).delete);
 
+// Theme is handled globally in `AppLayout` (useDark). Do not duplicate here.
+
 const isEditing = computed(() => editingId.value !== null);
 
 const resetForm = (): void => {
@@ -104,13 +106,17 @@ const remove = (categories: Category): void => {
     <AppLayout :breadcrumbs="breadcrumbs">
 
         <!-- Main Content -->
-        <main class="min-h-screen bg-gray-50 p-6">
+        <main class="min-h-screen bg-gray-50 dark:bg-gray-900 p-6">
 
             <!-- Header -->
             <div class="mb-6 flex items-center justify-between">
-                <div>
-                    <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Gestión de Categorías</h1>
+                <div class="flex items-center gap-3">
+                    <div>
+                        <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Gestión de Categorías</h1>
+                    </div>
                 </div>
+
+                <!-- header actions are provided by AppLayout (global theme toggle) -->
             </div>
 
             <!-- KPIs Cards -->
@@ -135,12 +141,12 @@ const remove = (categories: Category): void => {
                 <div class="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-5 shadow-sm transition-all hover:shadow-md">
                     <div class="flex items-center justify-between">
                         <div>
-                            <p class="text-sm font-medium text-gray-600">Productos Asociados</p>
+                            <p class="text-sm font-medium text-gray-600 dark:text-gray-400">Productos Asociados</p>
                             <h3 class="mt-1 text-3xl font-bold text-emerald-600">{{categories.reduce((sum, c) => sum +
                                 (c.description ? 1 : 0), 0)}}</h3>
                         </div>
-                        <div class="flex h-12 w-12 items-center justify-center rounded-lg bg-emerald-50">
-                            <svg class="h-6 w-6 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <div class="flex h-12 w-12 items-center justify-center rounded-lg bg-emerald-50 dark:bg-emerald-900/30">
+                            <svg class="h-6 w-6 text-emerald-600 dark:text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                     d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
                             </svg>
@@ -152,12 +158,12 @@ const remove = (categories: Category): void => {
                 <div class="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-5 shadow-sm transition-all hover:shadow-md">
                     <div class="flex items-center justify-between">
                         <div>
-                            <p class="text-sm font-medium text-gray-600">Con Descripción</p>
+                            <p class="text-sm font-medium text-gray-600 dark:text-gray-400">Con Descripción</p>
                             <h3 class="mt-1 text-3xl font-bold text-purple-600">{{categories.filter(c => c.description
                                 && c.description.length > 10).length}}</h3>
                         </div>
-                        <div class="flex h-12 w-12 items-center justify-center rounded-lg bg-purple-50">
-                            <svg class="h-6 w-6 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <div class="flex h-12 w-12 items-center justify-center rounded-lg bg-purple-50 dark:bg-purple-900/30">
+                            <svg class="h-6 w-6 text-purple-600 dark:text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                     d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                             </svg>
@@ -172,8 +178,8 @@ const remove = (categories: Category): void => {
                             <p class="text-sm font-medium text-gray-600 dark:text-gray-400">Última Actualización</p>
                             <h3 class="mt-1 text-3xl font-bold text-orange-600 dark:text-orange-400">Hoy</h3>
                         </div>
-                        <div class="flex h-12 w-12 items-center justify-center rounded-lg bg-orange-50">
-                            <svg class="h-6 w-6 text-orange-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <div class="flex h-12 w-12 items-center justify-center rounded-lg bg-orange-50 dark:bg-orange-900/30">
+                            <svg class="h-6 w-6 text-orange-600 dark:text-orange-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                     d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                             </svg>
@@ -185,8 +191,8 @@ const remove = (categories: Category): void => {
             <!-- Formulario de Categoría -->
             <section class="mb-6 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-6 shadow-sm">
                 <div class="mb-5 flex items-center gap-3">
-                    <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50">
-                        <svg class="h-5 w-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-900/30">
+                        <svg class="h-5 w-5 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                 d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
                         </svg>
@@ -198,21 +204,21 @@ const remove = (categories: Category): void => {
                     </div>
                 </div>
 
-                <form class="grid gap-5 md:grid-cols-2" @submit.prevent="submit">
+                <form class="grid gap-2 md:grid-cols-2" @submit.prevent="submit">
                     <!-- Nombre -->
-                    <div class="space-y-2">
-                        <Label for="name" class="text-sm font-medium text-gray-700">Nombre </Label>
+                    <div class="space-y-1">
+                        <Label for="name" class="text-sm font-medium text-gray-700 dark:text-gray-300">Nombre </Label>
                         <Input id="name" v-model="form.name" type="text" placeholder="Ej: Lácteos" required
-                            :class="['w-full rounded-lg border border-gray-300 !bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20']" />
+                            :class="['w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 dark:text-gray-100 px-4 py-2.5 text-sm text-gray-900 dark:placeholder-gray-500 placeholder-gray-400 transition-all focus:border-blue-500 dark:focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:focus:ring-blue-400/20']" />
                         <InputError :message="form.errors.name" />
                     </div>
 
                     <!-- Sucursal -->
-                    <div class="space-y-2">
-                        <Label for="id_branches" class="text-sm font-medium text-gray-700">Sucursal</Label>
+                    <div class="space-y-1">
+                        <Label for="id_branches" class="text-sm font-medium text-gray-700 dark:text-gray-300">Sucursal</Label>
 
                         <select id="id_branches" v-model="form.id_branches" required
-                            class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900">
+                            class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 dark:text-gray-100 px-4 py-2.5 text-sm text-gray-900 dark:placeholder-gray-500 transition-all focus:border-blue-500 dark:focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:focus:ring-blue-400/20">
                             <option value="" disabled>Seleccione</option>
 
                             <option v-for="b in branches" :key="b.id" :value="b.id">
@@ -224,14 +230,13 @@ const remove = (categories: Category): void => {
                     </div>
 
                     <!-- Descripción -->
-                    <div class="space-y-2 md:col-span-2">
-                        <Label for="description" class="text-sm font-medium text-gray-700">Descripción </Label>
+                    <div class="space-y-1 md:col-span-2">
+                        <Label for="description" class="text-sm font-medium text-gray-700 dark:text-gray-300">Descripción </Label>
                         <Input id="description" v-model="form.description" type="text"
                             placeholder="Ej: Productos lácteos: leche, queso, yogurt, etc." required
-                            :class="['w-full rounded-lg border border-gray-300 !bg-white px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 transition-all focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20']" />
+                            :class="['w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 dark:text-gray-100 px-4 py-2.5 text-sm text-gray-900 dark:placeholder-gray-500 placeholder-gray-400 transition-all focus:border-blue-500 dark:focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:focus:ring-blue-400/20']" />
                         <InputError :message="form.errors.description" />
                     </div>
-
 
                     <!-- Botones -->
                     <div class="col-span-full flex gap-3 pt-2">
@@ -243,9 +248,9 @@ const remove = (categories: Category): void => {
                         </Button>
                         <Button v-if="isEditing" type="button" variant="secondary"
                             :disabled="form.processing || deleteForm.processing" @click="resetForm"
-                            :class="['rounded-lg border border-gray-300 bg-white px-6 py-2.5 text-sm font-medium text-gray-700 transition-all hover:bg-gray-50 disabled:opacity-50']">
+                            :class="['rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-gray-200 px-6 py-2.5 text-sm font-medium text-gray-700 dark:hover:bg-gray-700 transition-all hover:bg-gray-50 disabled:opacity-50']">
                             Cancelar
-                        </button>
+                        </Button>
                     </div>
                 </form>
             </section>
@@ -255,8 +260,8 @@ const remove = (categories: Category): void => {
                 <div class="border-b border-gray-200 dark:border-gray-700 p-6">
                     <div class="flex items-center justify-between">
                         <div class="flex items-center gap-3">
-                            <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50">
-                                <svg class="h-5 w-5 text-blue-600" fill="none" stroke="currentColor"
+                            <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-900/30">
+                                <svg class="h-5 w-5 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor"
                                     viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                         d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
@@ -278,11 +283,11 @@ const remove = (categories: Category): void => {
                     <table class="w-full text-sm">
                         <thead class="bg-gray-50 dark:bg-gray-900/50">
                             <tr>
-                                <th class="px-4 py-3 text-left font-semibold text-gray-700">ID</th>
-                                <th class="px-4 py-3 text-left font-semibold text-gray-700">Nombre</th>
-                                <th class="px-4 py-3 text-left font-semibold text-gray-700">Descripción</th>
-                                <th class="px-4 py-3 text-left font-semibold text-gray-700">Sucursal</th>
-                                <th class="px-4 py-3 text-left font-semibold text-gray-700">Acciones</th>
+                                <th class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">ID</th>
+                                <th class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Nombre</th>
+                                <th class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Descripción</th>
+                                <th class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Sucursal</th>
+                                <th class="px-4 py-3 text-left font-semibold text-gray-700 dark:text-gray-300">Acciones</th>
                             </tr>
                         </thead>
 
@@ -300,15 +305,15 @@ const remove = (categories: Category): void => {
                                 </td>
                             </tr>
                             <tr v-for="category in categories" :key="category.id"
-                                class="border-t border-gray-100 transition-colors hover:bg-gray-50">
+                                class="border-t border-gray-100 dark:border-gray-700 transition-colors hover:bg-gray-50 dark:hover:bg-gray-700/50">
                                 <td class="px-4 py-3">
-                                    <span class="rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-700">#{{
+                                    <span class="rounded-md bg-gray-100 dark:bg-gray-700 px-2 py-1 text-xs font-medium text-gray-700 dark:text-gray-300">#{{
                                         category.id }}</span>
                                 </td>
                                 <td class="px-4 py-3">
                                     <div class="flex items-center gap-3">
-                                        <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100">
-                                            <span class="text-sm font-bold text-blue-700">{{
+                                        <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-900/30">
+                                            <span class="text-sm font-bold text-blue-700 dark:text-blue-400">{{
                                                 category.name.charAt(0).toUpperCase() }}</span>
                                         </div>
                                         <p class="font-semibold text-gray-900 dark:text-white">{{ category.name }}</p>
@@ -317,24 +322,23 @@ const remove = (categories: Category): void => {
                                 <td class="px-4 py-3 text-gray-600 dark:text-gray-400">
                                     <p class="line-clamp-2">{{ category.description }}</p>
                                 </td>
-                                <!-- AGREGAR NOMBRE DE SUCURSAL -->
-                                <td v-for="b in branches" :key="b.id" :value="b.id" class="px-4 py-3 text-gray-600">
-                                    <p class="line-clamp-2">{{ b.name }}</p>
+                                <td class="px-4 py-3 text-gray-600 dark:text-gray-400">
+                                    <p class="line-clamp-2">{{ category.name_branches }}</p>
                                 </td>
                                 <td class="px-4 py-3">
                                     <div class="flex items-center gap-2">
                                         <Button type="button" variant="secondary" size="sm"
                                             :disabled="form.processing || deleteForm.processing"
                                             @click="startEdit(category)"
-                                            :class="['rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-all hover:bg-gray-50 disabled:opacity-50']">
+                                            :class="['rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 dark:hover:bg-gray-700 transition-all hover:bg-gray-50 disabled:opacity-50']">
                                             Editar
                                         </Button>
                                         <Button type="button" variant="destructive" size="sm"
                                             :disabled="form.processing || deleteForm.processing"
                                             @click="remove(category)"
-                                            :class="['rounded-lg bg-red-50 px-3 py-1.5 text-xs font-medium text-red-600 transition-all hover:bg-red-100 disabled:opacity-50']">
+                                            :class="['rounded-lg bg-red-50 dark:bg-red-900/30 px-3 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 transition-all hover:bg-red-100 dark:hover:bg-red-900/50 disabled:opacity-50']">
                                             Eliminar
-                                        </button>
+                                        </Button>
                                     </div>
                                 </td>
                             </tr>

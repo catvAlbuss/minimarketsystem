@@ -22,6 +22,8 @@ const {
     checkoutLoading, checkoutMessage, checkoutError,
     cartItems, cartTotal, cartCount,
     paymentMethod, voucher, document,
+    customerDni, customerName, customerLastName, customerEmail, customerAddress, customerPhone, searchingCustomer, searchCustomer,
+    deliveryType, deliveryDistance, operationNumber, paymentCapture,
     setBranch, setCategory, setSearch, setPage,
     addToCart, decreaseFromCart, removeFromCart,
     checkout,
@@ -67,7 +69,7 @@ const hideSearchDropdown = () => { window.setTimeout(() => { navSearchFocused.va
 
 const handlePageChange = (page: number) => {
     setPage(page);
-    document.getElementById?.('catalog-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    window.document.getElementById?.('catalog-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
 </script>
 
@@ -75,7 +77,7 @@ const handlePageChange = (page: number) => {
 
     <Head title="Mini Market">
         <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
         <link
             href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,400..700;1,14..32,400..700&family=Plus+Jakarta+Sans:wght@700;800&display=swap"
             rel="stylesheet" />
@@ -115,8 +117,7 @@ const handlePageChange = (page: number) => {
                             placeholder="Buscar productos, categorías…"
                             class="flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400"
                             @input="setSearch(($event.target as HTMLInputElement).value)"
-                            @focus="navSearchFocused = true"
-                            @blur="window.setTimeout(() => { navSearchFocused = false }, 150)" />
+                            @focus="navSearchFocused = true" @blur="hideSearchDropdown" />
                         <button v-if="search" type="button" class="shrink-0 text-slate-300 hover:text-slate-500"
                             @click="setSearch('')">
                             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -177,7 +178,7 @@ const handlePageChange = (page: number) => {
         </header>
 
         <!-- ════════════════════════════════ HERO ════════════════════════════════ -->
-        <div class="relative overflow-hidden bg-gradient-to-br from-blue-700 via-blue-600 to-sky-500">
+        <div class="relative overflow-hidden bg-linear-to-br from-blue-700 via-blue-600 to-sky-500">
             <!-- Decorative blobs -->
             <div class="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-white/5"></div>
             <div class="pointer-events-none absolute -bottom-16 -left-16 h-64 w-64 rounded-full bg-white/5"></div>
@@ -259,8 +260,14 @@ const handlePageChange = (page: number) => {
         <CartSidebar :open="cartOpen" :cart-items="cartItems" :cart-total="cartTotal" :cart-count="cartCount"
             :checkout-loading="checkoutLoading" :checkout-message="checkoutMessage" :checkout-error="checkoutError"
             v-model:payment-method="paymentMethod" v-model:voucher="voucher" v-model:document="document"
-            @add="addToCart" @decrease="decreaseFromCart" @remove="removeFromCart" @checkout="checkout"
-            @close="cartOpen = false" />
+            v-model:customer-dni="customerDni" v-model:customer-name="customerName"
+            v-model:customer-last-name="customerLastName" v-model:customer-email="customerEmail"
+            v-model:customer-address="customerAddress"
+            v-model:customer-phone="customerPhone" :searching-customer="searchingCustomer"
+            v-model:delivery-type="deliveryType" v-model:delivery-distance="deliveryDistance"
+            v-model:operation-number="operationNumber" v-model:payment-capture="paymentCapture"
+            @search-customer="searchCustomer" @add="addToCart" @decrease="decreaseFromCart" @remove="removeFromCart"
+            @checkout="checkout" @close="cartOpen = false" />
 
         <!-- FAB — only visible when cart has items -->
         <Transition name="fab">

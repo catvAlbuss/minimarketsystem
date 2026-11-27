@@ -1,10 +1,29 @@
 <script setup lang="ts">
-import { Link } from '@inertiajs/vue3';
+import { Link, usePage } from '@inertiajs/vue3';
 import { Head } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { dashboard } from '@/routes';
 import { type BreadcrumbItem } from '@/types';
+
+// ── User Role & Permissions ────────────────────────────────────────────────
+const page = usePage();
+const user = computed(() => page.props.auth.user);
+const userRole = computed(() => user.value?.role ?? '');
+const userPermissions = computed<string[]>(() => (user.value?.permissions as string[]) ?? []);
+
+// Role check helpers
+const isCliente = computed(() => userRole.value === 'cliente');
+const isAsistente = computed(() => userRole.value === 'asistente');
+const isCashier = computed(() => userRole.value === 'cashier' || userRole.value === 'cajero');
+const isLogistic = computed(() => userRole.value === 'logistic');
+const isAdmin = computed(() => userRole.value === 'administrator');
+const isLogisticGeneral = computed(() => userRole.value === 'logistic_general');
+const isAdminGeneral = computed(() => userRole.value === 'administrator_general');
+const isManagement = computed(() => userRole.value === 'managment');
+const isRoot = computed(() => userRole.value === 'root');
+const isGlobal = computed(() => props.isGlobal || isRoot.value || isManagement.value || isAdminGeneral.value);
+const isStaff = computed(() => !isCliente.value);
 
 // ── Types ──────────────────────────────────────────────────────────────────
 type Branch = {
@@ -27,26 +46,76 @@ const props = defineProps<{
     roleLabel: string;
 }>();
 
-const breadcrumbs: BreadcrumbItem[] = [{ title: 'Dashboard', href: dashboard().url }];
+const breadcrumbs: BreadcrumbItem[] = [{ title: isCliente.value ? 'Mi Cuenta' : 'Dashboard', href: dashboard().url }];
 
 const activeBranches = computed(() => props.branches.filter(b => b.state === 'active'));
 
-// ── Quick-access modules (shown as link cards) ─────────────────────────────
+// ── Role-based Quick Links ──────────────────────────────────────────────────
 type QuickLink = { label: string; desc: string; href: string; icon: string; color: string };
-const quickLinks: QuickLink[] = [
+
+const allQuickLinks: QuickLink[] = [
     { label: 'Productos', desc: 'Gestión de inventario', href: '/products', icon: '📦', color: 'blue' },
     { label: 'Categorías', desc: 'Organización por área', href: '/categories', icon: '🗂️', color: 'sky' },
     { label: 'Ventas', desc: 'Registro y seguimiento', href: '/sales', icon: '🛒', color: 'violet' },
     { label: 'Clientes', desc: 'Base de clientes', href: '/customers', icon: '👥', color: 'emerald' },
     { label: 'Compras', desc: 'Gestión de compras', href: '/buys', icon: '🛍️', color: 'amber' },
     { label: 'Proveedores', desc: 'Directorio de proveedores', href: '/providers', icon: '🏭', color: 'rose' },
+    { label: 'Promociones', desc: 'Combos y descuentos', href: '/promotions', icon: '🏷️', color: 'sky' },
 ];
 
 const globalLinks: QuickLink[] = [
     { label: 'Sucursales', desc: 'Red de sucursales', href: '/branches', icon: '🏪', color: 'blue' },
     { label: 'Usuarios', desc: 'Gestión de accesos', href: '/users', icon: '🔑', color: 'slate' },
-    { label: 'Promociones', desc: 'Combos y descuentos', href: '/promotions', icon: '🏷️', color: 'sky' },
+    { label: 'Reportes', desc: 'Análisis y estadísticas', href: '/sales/1', icon: '📊', color: 'emerald' },
 ];
+
+// Filtered quick links based on role
+const filteredQuickLinks = computed(() => {
+    // Cliente: only products and their own orders
+    if (isCliente.value) {
+        return [
+            { label: 'Productos', desc: 'Ver catálogo', href: '/products', icon: '📦', color: 'blue' },
+            { label: 'Mis Pedidos', desc: 'Historial de compras', href: '/sales', icon: '🛒', color: 'violet' },
+            { label: 'Mis Facturas', desc: 'Facturas y comprobantes', href: '/sales/1', icon: '📄', color: 'emerald' },
+        ];
+    }
+    
+    // Logistic: products, categories, providers
+    if (isLogistic.value) {
+        return [
+            { label: 'Productos', desc: 'Ver inventario', href: '/products', icon: '📦', color: 'blue' },
+            { label: 'Categorías', desc: 'Organización', href: '/categories', icon: '🗂️', color: 'sky' },
+            { label: 'Proveedores', desc: 'Directorio', href: '/providers', icon: '🏭', color: 'rose' },
+        ];
+    }
+    
+    // Asistente: products, promotions, sales, buys, providers
+    if (isAsistente.value) {
+        return [
+            { label: 'Productos', desc: 'Ver inventario', href: '/products', icon: '📦', color: 'blue' },
+            { label: 'Promociones', desc: 'Combos y descuentos', href: '/promotions', icon: '🏷️', color: 'sky' },
+            { label: 'Ventas', desc: 'Ver ventas', href: '/sales', icon: '🛒', color: 'violet' },
+            { label: 'Compras', desc: 'Pedidos a proveedores', href: '/buys', icon: '🛍️', color: 'amber' },
+            { label: 'Proveedores', desc: 'Directorio', href: '/providers', icon: '🏭', color: 'rose' },
+        ];
+    }
+    
+    // Cajero: products, promotions, sales, buys, customers, providers
+    if (isCashier.value) {
+        return [
+            { label: 'Productos', desc: 'Ver inventario', href: '/products', icon: '📦', color: 'blue' },
+            { label: 'Promociones', desc: 'Combos y descuentos', href: '/promotions', icon: '🏷️', color: 'sky' },
+            { label: 'Ventas', desc: 'Realizar ventas', href: '/sales', icon: '🛒', color: 'violet' },
+            { label: 'Compras', desc: 'Pedidos a proveedores', href: '/buys', icon: '🛍️', color: 'amber' },
+            { label: 'Clientes', desc: 'Base de clientes', href: '/customers', icon: '👥', color: 'emerald' },
+            { label: 'Proveedores', desc: 'Directorio', href: '/providers', icon: '🏭', color: 'rose' },
+        ];
+    }
+    
+    // Admin, Logistic General, Global roles: full access + global links
+    const baseLinks = isGlobal.value ? [...allQuickLinks, ...globalLinks] : allQuickLinks;
+    return baseLinks;
+});
 
 const colorMap: Record<string, string> = {
     blue: 'bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-400',
@@ -191,11 +260,11 @@ const colorMap: Record<string, string> = {
             </div>
 
             <!-- ── Quick access modules ─────────────────────────────────── -->
-            <div>
+            <div v-if="!isCliente">
                 <h2 class="mb-3 text-sm font-semibold uppercase tracking-widest text-slate-400 dark:text-slate-500">
-                    Accesos rápidos</h2>
+                    {{ isStaff ? 'Accesos rápidos' : 'Mi Tienda' }}</h2>
                 <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                    <Link v-for="m in [...quickLinks, ...(isGlobal ? globalLinks : [])]" :key="m.label" :href="m.href"
+                    <Link v-for="m in filteredQuickLinks" :key="m.label" :href="m.href"
                         class="flex flex-col rounded-2xl border border-slate-100 bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
                         <div class="mb-3 flex h-10 w-10 items-center justify-center rounded-xl text-xl"
                             :class="colorMap[m.color]">
@@ -203,6 +272,35 @@ const colorMap: Record<string, string> = {
                         </div>
                         <p class="text-sm font-semibold text-slate-800 dark:text-slate-200">{{ m.label }}</p>
                         <p class="mt-0.5 text-xs text-slate-400 dark:text-slate-500">{{ m.desc }}</p>
+                    </Link>
+                </div>
+            </div>
+            
+            <!-- ── Cliente: My Orders Summary ─────────────────────────────── -->
+            <div v-if="isCliente" class="space-y-4">
+                <h2 class="text-sm font-semibold uppercase tracking-widest text-slate-400 dark:text-slate-500">
+                    Mis Compras</h2>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <Link href="/sales" class="flex flex-col rounded-2xl border border-slate-100 bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
+                        <div class="mb-3 flex h-10 w-10 items-center justify-center rounded-xl text-xl bg-violet-50 text-violet-600 dark:bg-violet-950 dark:text-violet-400">
+                            🛒
+                        </div>
+                        <p class="text-sm font-semibold text-slate-800 dark:text-slate-200">Mis Pedidos</p>
+                        <p class="mt-0.5 text-xs text-slate-400 dark:text-slate-500">Ver historial de compras</p>
+                    </Link>
+                    <Link href="/sales/1" class="flex flex-col rounded-2xl border border-slate-100 bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
+                        <div class="mb-3 flex h-10 w-10 items-center justify-center rounded-xl text-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400">
+                            📄
+                        </div>
+                        <p class="text-sm font-semibold text-slate-800 dark:text-slate-200">Mis Facturas</p>
+                        <p class="mt-0.5 text-xs text-slate-400 dark:text-slate-500">Comprobantes de pago</p>
+                    </Link>
+                    <Link href="/products" class="flex flex-col rounded-2xl border border-slate-100 bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
+                        <div class="mb-3 flex h-10 w-10 items-center justify-center rounded-xl text-xl bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-400">
+                            📦
+                        </div>
+                        <p class="text-sm font-semibold text-slate-800 dark:text-slate-200">Catálogo</p>
+                        <p class="mt-0.5 text-xs text-slate-400 dark:text-slate-500">Explorar productos</p>
                     </Link>
                 </div>
             </div>

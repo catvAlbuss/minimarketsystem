@@ -12,6 +12,7 @@ const props = withDefaults(defineProps<Props>(), { breadcrumbs: () => [] });
 
 const page = usePage();
 const userName = computed(() => page.props.auth?.user?.name ?? 'Administrador');
+const sidebarOpen = computed(() => page.props.sidebarOpen ?? true);
 
 // ── Dark mode ────────────────────────────────────────────────────────────
 const isDark = ref(false);
@@ -35,7 +36,7 @@ onMounted(() => {
 </script>
 
 <template>
-    <SidebarProvider>
+    <SidebarProvider :default-open="sidebarOpen">
         <div class="flex min-h-screen w-full bg-slate-50 dark:bg-slate-950 transition-colors duration-200">
             <!-- Sidebar -->
             <AppSidebar />
@@ -49,9 +50,9 @@ onMounted(() => {
 
                     <!-- Left: hamburger + breadcrumbs -->
                     <div class="flex items-center gap-3">
-                        <SidebarTrigger class="md:hidden">
+                        <SidebarTrigger>
                             <button
-                                class="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 md:hidden">
+                                class="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">
                                 <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                         d="M4 6h16M4 12h16M4 18h16" />

@@ -17,6 +17,12 @@ class Sale extends Model
         'payment_method',
         'voucher',
         'document',
+        'delivery_type',
+        'delivery_distance',
+        'delivery_fee',
+        'payment_capture',
+        'operation_number',
+        'status',
         'date_time',
     ];
 

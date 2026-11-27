@@ -24,75 +24,166 @@ class RolesTableSeeder extends Seeder
     ];
 
     /**
+     * All permissions to create.
+     */
+    public const PERMISSIONS = [
+        // Products
+        'view products', 'create products', 'edit products', 'delete products',
+        // Categories
+        'view categories', 'create categories', 'edit categories', 'delete categories',
+        // Sales
+        'view sales', 'create sales', 'edit sales', 'delete sales', 'confirm sales',
+        // Buys/Orders
+        'view buys', 'create buys', 'edit buys', 'delete buys',
+        // Providers
+        'view providers', 'create providers', 'edit providers', 'delete providers',
+        // Customers
+        'view customers', 'create customers', 'edit customers', 'delete customers',
+        // Promotions
+        'view promotions', 'create promotions', 'edit promotions', 'delete promotions',
+        // Branches
+        'view branches', 'create branches', 'edit branches', 'delete branches',
+        // Users/Staff
+        'view users', 'create users', 'edit users', 'delete users',
+        // Reports/Analytics
+        'view reports', 'view analytics', 'view staff performance',
+        // Storefront/Customer specific
+        'view own orders', 'view own invoices', 'view purchase history',
+        // Payment approval
+        'approve payments', 'manage payments',
+        // Inventory
+        'manage inventory', 'view inventory',
+    ];
+
+    /**
      * Run the database seeds.
      */
     public function run(): void
     {
-        // Create roles
-        foreach (self::ROLES as $roleName) {
-            Role::firstOrCreate(['name' => $roleName, 'guard_name' => 'web']);
+        // Create permissions
+        foreach (self::PERMISSIONS as $permission) {
+            Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']);
         }
 
         // Assign permissions per role
         $allPermissions = Permission::pluck('name')->toArray();
 
-        // root -> all permissions
+        // Create roles
+        foreach (self::ROLES as $roleName) {
+            Role::firstOrCreate(['name' => $roleName, 'guard_name' => 'web']);
+        }
+
+        $allPermissions = Permission::pluck('name')->toArray();
+
+        // ==================== ROOT (Super Admin) ====================
         $root = Role::where('name', 'root')->first();
         if ($root) {
             $root->syncPermissions($allPermissions);
         }
 
-        // managment (formerly "gerencia") -> most permissions
+        // ==================== MANAGEMENT (Gerencia) ====================
         $managment = Role::where('name', 'managment')->first();
         if ($managment) {
             $managment->syncPermissions($allPermissions);
         }
 
-        // administrator_general -> manage core modules
+        // ==================== ADMINISTRATOR GENERAL ====================
         $ag = Role::where('name', 'administrator_general')->first();
         if ($ag) {
             $ag->syncPermissions([
-                'view products','create products','edit products','delete products',
-                'view sales','create sales','view buys','create buys','manage inventory','view reports'
+                'view products', 'create products', 'edit products', 'delete products',
+                'view categories', 'create categories', 'edit categories', 'delete categories',
+                'view sales', 'create sales', 'edit sales', 'delete sales', 'confirm sales',
+                'view buys', 'create buys', 'edit buys', 'delete buys',
+                'view providers', 'create providers', 'edit providers', 'delete providers',
+                'view customers', 'create customers', 'edit customers', 'delete customers',
+                'view promotions', 'create promotions', 'edit promotions', 'delete promotions',
+                'view branches', 'create branches', 'edit branches', 'delete branches',
+                'view users', 'create users', 'edit users', 'delete users',
+                'view reports', 'view analytics', 'view staff performance',
+                'manage inventory', 'view inventory',
+                'approve payments', 'manage payments',
             ]);
         }
 
-        // logistic_general (previously "administracion_zonal") -> limited view access
+        // ==================== LOGISTIC GENERAL (Zonal Admin) ====================
         $lg = Role::where('name', 'logistic_general')->first();
         if ($lg) {
             $lg->syncPermissions([
-                'view products','view sales','view buys','view reports'
+                'view products', 'view categories',
+                'view sales', 'view buys',
+                'view providers', 'create providers', 'edit providers',
+                'view customers',
+                'view promotions',
+                'view branches',
+                'view users',
+                'view reports', 'view analytics', 'view staff performance',
+                'view inventory',
             ]);
         }
 
-        // administrator -> no default permissions; customise after seeding if necessary
+        // ==================== ADMINISTRATOR (Branch Admin) ====================
         $admin = Role::where('name', 'administrator')->first();
         if ($admin) {
-            // intentionally left blank
+            $admin->syncPermissions([
+                'view products', 'create products', 'edit products', 'delete products',
+                'view categories', 'create categories', 'edit categories', 'delete categories',
+                'view sales', 'create sales', 'edit sales', 'confirm sales',
+                'view buys', 'create buys', 'edit buys',
+                'view providers', 'create providers', 'edit providers',
+                'view customers', 'create customers', 'edit customers',
+                'view promotions', 'create promotions', 'edit promotions', 'delete promotions',
+                'view users',
+                'view reports', 'view analytics', 'view staff performance',
+                'manage inventory', 'view inventory',
+            ]);
         }
 
-        // logistic -> placeholder for branch-level logistics staff
+        // ==================== LOGISTIC (Branch Logistics) ====================
         $log = Role::where('name', 'logistic')->first();
         if ($log) {
-            // intentionally left blank
+            $log->syncPermissions([
+                'view products', 'view categories',
+                'view providers',
+                'view inventory',
+            ]);
         }
 
-        // cashier (cajero) -> sales related
+        // ==================== CASHIER (Cajero) ====================
         $cashier = Role::where('name', 'cashier')->first();
         if ($cashier) {
-            $cashier->syncPermissions(['view products','create sales','view sales']);
+            $cashier->syncPermissions([
+                'view products',
+                'view sales', 'create sales', 'confirm sales',
+                'view buys', 'create buys',
+                'view providers',
+                'view promotions', 'create promotions', 'edit promotions',
+                'view customers', 'create customers',
+                'approve payments',
+            ]);
         }
 
-        // asistente -> limited view
+        // ==================== ASISTENTE (Assistant) ====================
         $asistente = Role::where('name', 'asistente')->first();
         if ($asistente) {
-            $asistente->syncPermissions(['view products','view sales']);
+            $asistente->syncPermissions([
+                'view products',
+                'view sales',
+                'view buys', 'create buys',
+                'view providers',
+                'view promotions', 'create promotions', 'edit promotions',
+                'approve payments',
+            ]);
         }
 
-        // cliente -> view products, create sales (if applicable)
+        // ==================== CLIENTE (Customer) ====================
         $cliente = Role::where('name', 'cliente')->first();
         if ($cliente) {
-            $cliente->syncPermissions(['view products','create sales']);
+            $cliente->syncPermissions([
+                'view products',
+                'create sales',
+                'view own orders', 'view own invoices', 'view purchase history',
+            ]);
         }
     }
 }

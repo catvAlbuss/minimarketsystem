@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
@@ -71,11 +73,35 @@ class User extends Authenticatable
     }
 
     /**
-     * The branch this user belongs to (null = global access).
+     * The branch this user belongs to.
      */
     public function branch(): BelongsTo
     {
         return $this->belongsTo(Branch::class, 'branch_id');
+    }
+
+    /**
+     * The sales created by this user (for cashiers/staff).
+     */
+    public function sales(): HasMany
+    {
+        return $this->hasMany(Sale::class, 'id_users');
+    }
+
+    /**
+     * The customer record associated with this user (for clients).
+     */
+    public function customer(): HasOne
+    {
+        return $this->hasOne(Customer::class, 'user_id');
+    }
+
+    /**
+     * The sales where this user is the customer (for client role).
+     */
+    public function purchases(): HasMany
+    {
+        return $this->hasMany(Sale::class, 'id_customers');
     }
 
     /**
