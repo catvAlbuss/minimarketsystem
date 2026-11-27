@@ -1,0 +1,158 @@
+# Entorno de desarrollo de Hyper MiniMarket. Todo corre en Docker: en cada máquina solo hacen falta Docker y git.
+# Uso: ./mini setup (primera vez) · ./mini up · ./mini down   (ver ./mini ayuda)
+#
+# Convive con las otras apps de ~/hyper/apps: nombre de proyecto, volúmenes, red y puertos propios.
+#   gestion-edu-dev → API 8000, web 5173, Postgres 5434, Redis 6380, Mailpit 1026/8026
+#   multifarma-dev  → app 8010, Vite 5180, Postgres 5435, Redis 6381, Mailpit 1027/8027
+#   minimarket-dev  → app 8020, Vite 5190, Postgres 5436, Redis 6382, Mailpit 1028/8028
+name: minimarket-dev
+
+x-php: &php
+    build:
+        context: .
+        dockerfile: docker/dev/Dockerfile
+    image: minimarket-dev:latest
+    # Permite alcanzar servicios del host (p. ej. la API de facturación en http://host.docker.internal).
+    extra_hosts:
+        - 'host.docker.internal:host-gateway'
+    # ./mini exporta HOST_UID/HOST_GID: los archivos generados quedan a nombre de tu usuario.
+    user: '${HOST_UID:-1000}:${HOST_GID:-1000}'
+    restart: unless-stopped
+    environment:
+        # .env usa direcciones del host (127.0.0.1 + puertos publicados) para que las herramientas del host
+        # también funcionen. Dentro de la red de Docker se usan los nombres de servicio: estas variables ganan a .env.
+        DB_CONNECTION: pgsql
+        DB_HOST: postgres
+        DB_PORT: '5432'
+        REDIS_HOST: redis
+        REDIS_PORT: '6379'
+        MAIL_HOST: mailpit
+        MAIL_PORT: '1025'
+        # Vite anuncia la URL publicada en el host (public/hot) para que el navegador cargue assets y HMR.
+        VITE_DEV_ORIGIN: 'http://localhost:${FORWARD_VITE_PORT:-5190}'
+    volumes:
+        - .:/app
+        - cache:/cache
+    # La imagen base trae un healthcheck de Caddy (puerto 2019) que aquí no aplica.
+    healthcheck:
+        disable: true
+    depends_on:
+        postgres:
+            condition: service_healthy
+        redis:
+            condition: service_healthy
+
+services:
+    app:
+        <<: *php
+        # FrankenPHP (el mismo servidor que se usará en producción). No `artisan serve`: lanza PHP como proceso
+        # hijo sin las variables de entorno de Docker y leería las del host en .env.
+        command:
+            [
+                'frankenphp',
+                'php-server',
+                '--listen',
+                '0.0.0.0:8000',
+                '--root',
+                'public',
+            ]
+        ports:
+            - '${FORWARD_APP_PORT:-8020}:8000'
+        healthcheck:
+            test:
+                [
+                    'CMD',
+                    'curl',
+                    '-fsS',
+                    '-o',
+                    '/dev/null',
+                    'http://localhost:8000/up',
+                ]
+            interval: 10s
+            timeout: 5s
+            retries: 12
+            start_period: 10s
+
+    vite:
+        <<: *php
+        command: ['npm', 'run', 'dev']
+        ports:
+            - '${FORWARD_VITE_PORT:-5190}:5173'
+        healthcheck:
+            test:
+                [
+                    'CMD',
+                    'curl',
+                    '-fsS',
+                    '-o',
+                    '/dev/null',
+                    'http://localhost:5173/@vite/client',
+                ]
+            interval: 10s
+            timeout: 5s
+            retries: 12
+            start_period: 15s
+
+    queue:
+        <<: *php
+        command:
+            [
+                'php',
+                'artisan',
+                'queue:listen',
+                'redis',
+                '--queue=sunat,mail,marketplace,default',
+                '--tries=3',
+                '--timeout=0',
+            ]
+
+    scheduler:
+        <<: *php
+        command: ['php', 'artisan', 'schedule:work']
+
+    postgres:
+        image: postgres:18-alpine
+        restart: unless-stopped
+        ports:
+            - '127.0.0.1:${FORWARD_DB_PORT:-5436}:5432'
+        environment:
+            POSTGRES_USER: postgres
+            POSTGRES_PASSWORD: '${POSTGRES_SUPERUSER_PASSWORD:-postgres}'
+            MINI_OWNER_PASSWORD: '${DB_OWNER_PASSWORD:-secret}'
+            MINI_APP_PASSWORD: '${DB_PASSWORD:-secret}'
+            MINI_PLATFORM_PASSWORD: '${DB_PLATFORM_PASSWORD:-secret}'
+        volumes:
+            - postgres-data:/var/lib/postgresql
+            - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U postgres']
+            interval: 5s
+            timeout: 5s
+            retries: 10
+
+    redis:
+        image: redis:7-alpine
+        restart: unless-stopped
+        command: ['redis-server', '--appendonly', 'yes']
+        ports:
+            - '127.0.0.1:${FORWARD_REDIS_PORT:-6382}:6379'
+        volumes:
+            - redis-data:/data
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'ping']
+            interval: 5s
+            timeout: 5s
+            retries: 10
+
+    mailpit:
+        image: axllent/mailpit:latest
+        restart: unless-stopped
+        ports:
+            - '127.0.0.1:${FORWARD_MAILPIT_PORT:-1028}:1025'
+            - '127.0.0.1:${FORWARD_MAILPIT_DASHBOARD_PORT:-8028}:8025'
+
+volumes:
+    postgres-data:
+    redis-data:
+    # Cachés de Composer y npm (se descargan una vez por máquina).
+    cache:

@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+# Hyper MiniMarket — entorno de desarrollo en Docker. En cada máquina solo hacen falta Docker y git.
+# Ejecuta ./mini ayuda para ver los comandos. (Mismo esquema que ./farma de multifarma.)
+set -euo pipefail
+
+RAIZ=$(cd "$(dirname "$0")" && pwd)
+cd "$RAIZ"
+
+export HOST_UID="${HOST_UID:-$(id -u)}" HOST_GID="${HOST_GID:-$(id -g)}"
+COMPOSE=(docker compose -f compose.dev.yml)
+APP_SERVICES=(app vite queue scheduler)
+BASE=minimarket
+
+ayuda() {
+    cat <<'TXT'
+Uso: ./mini <comando> [argumentos]
+
+Entorno
+  setup [--demo]        Primera vez en una máquina: imagen, servicios, dependencias, .env, migraciones
+                        (--demo carga los datos de ejemplo; solo con la base vacía)
+  up                    Levanta todo: app :8020, Vite :5190, cola, scheduler, Postgres, Redis, Mailpit
+  down                  Detiene los contenedores (no borra datos)
+  restart [servicio]    Reinicia todo o un servicio (p. ej. vite tras cambiar vite.config.ts)
+  estado                Contenedores y URLs
+  logs [servicio]       Sigue los logs (app, vite, queue, scheduler, postgres...)
+  rebuild               Reconstruye la imagen de desarrollo (tras cambiar docker/dev/Dockerfile)
+  migrate [...]         php artisan migrate como dueño del esquema (mini_owner)
+  seed [...]            php artisan db:seed como dueño del esquema
+  fresh [--demo]        ⚠ BORRA la base de desarrollo y la recrea (pide confirmación)
+
+Herramientas (dentro del contenedor, sin instalar nada en el host)
+  artisan ...           php artisan ... (como mini_app, el usuario de la aplicación)
+  composer ...   npm ...   npx ...   php ...
+  shell                 Terminal dentro del contenedor
+  psql [base]           Consola de PostgreSQL como superusuario (por defecto: minimarket)
+  test [...]            Tests sobre PostgreSQL (base minimarket_testing)
+  check                 Lo mismo que el CI: Pint, lint/format, tipos y tests
+  mcp                   Servidor MCP de Laravel Boost (para .mcp.json, cuando se instale Boost)
+TXT
+}
+
+requisitos() {
+    command -v docker >/dev/null || { echo '✗ Falta Docker. Instala Docker Desktop (con integración WSL) o Docker Engine.' >&2; exit 1; }
+    docker info >/dev/null 2>&1 || { echo '✗ Docker no responde. Abre Docker Desktop o inicia el servicio.' >&2; exit 1; }
+    [[ $EUID -ne 0 ]] || { echo '✗ Ejecuta ./mini como tu usuario, sin sudo.' >&2; exit 1; }
+}
+
+valor_env() {
+    # Lee una variable de .env sin ejecutarlo (sin source): valor tras el primer "=", sin comillas.
+    [[ -f .env ]] || return 0
+    grep -E "^$1=" .env | tail -n1 | cut -d= -f2- | sed -E 's/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/'
+}
+
+app_corriendo() {
+    [[ -n "$("${COMPOSE[@]}" ps --status running -q app 2>/dev/null)" ]]
+}
+
+# Ejecuta un comando en el contenedor de la app (reutiliza el que corre o crea uno efímero).
+en_app() {
+    local tty=(-T)
+    [[ -t 0 && -t 1 ]] && tty=()
+    if app_corriendo; then
+        "${COMPOSE[@]}" exec "${tty[@]}" app "$@"
+    else
+        "${COMPOSE[@]}" run --rm --no-deps "${tty[@]}" app "$@"
+    fi
+}
+
+# Igual que en_app, pero conectado como mini_owner: solo para migraciones, seeders y tests.
+# La aplicación (web, cola, scheduler) corre siempre como mini_app.
+como_owner() {
+    local tty=(-T) clave
+    [[ -t 0 && -t 1 ]] && tty=()
+    clave=$(valor_env DB_OWNER_PASSWORD)
+    local vars=(-e DB_USERNAME=mini_owner -e "DB_PASSWORD=${clave:-secret}")
+    if app_corriendo; then
+        "${COMPOSE[@]}" exec "${tty[@]}" "${vars[@]}" app "$@"
+    else
+        "${COMPOSE[@]}" run --rm --no-deps "${tty[@]}" "${vars[@]}" app "$@"
+    fi
+}
+
+base_vacia() {
+    local tablas
+    tablas=$("${COMPOSE[@]}" exec -T postgres psql -U postgres -d "$BASE" -Atc \
+        "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")
+    [[ "$tablas" == 0 ]]
+}
+
+urls() {
+    cat <<TXT
+  App      http://localhost:${FORWARD_APP_PORT:-8020}
+  Mailpit  http://localhost:${FORWARD_MAILPIT_DASHBOARD_PORT:-8028}
+  Postgres 127.0.0.1:${FORWARD_DB_PORT:-5436}  (mini_app / mini_owner, base $BASE)
+  Redis    127.0.0.1:${FORWARD_REDIS_PORT:-6382}
+TXT
+}
+
+setup() {
+    local demo=false
+    case "${1:-}" in
+        '') ;;
+        --demo) demo=true ;;
+        *) echo 'Uso: ./mini setup [--demo]' >&2; exit 1 ;;
+    esac
+    requisitos
+    umask 077
+    [[ -f .env ]] || { cp .env.example .env; echo '→ .env creado desde .env.example'; }
+    umask 022
+
+    echo '→ Imagen de desarrollo y servicios'
+    "${COMPOSE[@]}" build app
+    "${COMPOSE[@]}" up -d --wait postgres redis mailpit
+
+    if $demo && ! base_vacia; then
+        echo '✗ La base ya tiene datos, así que no se cargó la demo (no se modificó nada).' >&2
+        echo '  · Para trabajar con lo que ya hay:      ./mini up' >&2
+        echo '  · Para actualizar dependencias/esquema: ./mini setup        (sin --demo)' >&2
+        echo '  · Para BORRAR todo y empezar con demo:  ./mini fresh --demo' >&2
+        exit 1
+    fi
+
+    echo '→ Dependencias (Composer y npm)'
+    en_app composer install --no-interaction --prefer-dist
+    en_app npm ci --no-audit --no-fund
+
+    if ! grep -qE '^APP_KEY=.+' .env; then
+        en_app php artisan key:generate --force
+    fi
+    como_owner php artisan migrate --force
+    $demo && como_owner php artisan db:seed --force
+    [[ -e public/storage || -L public/storage ]] || en_app php artisan storage:link
+
+    "${COMPOSE[@]}" up -d --wait "${APP_SERVICES[@]}"
+    echo; echo '✓ Listo.'; urls
+    return 0
+}
+
+comando="${1:-ayuda}"
+[[ $# -gt 0 ]] && shift
+
+case "$comando" in
+    ayuda|help|-h|--help) ayuda ;;
+    setup) setup "$@" ;;
+    up) requisitos; "${COMPOSE[@]}" up -d --wait; urls ;;
+    down) "${COMPOSE[@]}" stop ;;
+    restart) "${COMPOSE[@]}" restart "$@" ;;
+    estado) "${COMPOSE[@]}" ps; echo; urls ;;
+    logs) "${COMPOSE[@]}" logs -f --tail=100 "$@" ;;
+    rebuild) requisitos; "${COMPOSE[@]}" build --pull app && "${COMPOSE[@]}" up -d "${APP_SERVICES[@]}" ;;
+    migrate) como_owner php artisan migrate "$@" ;;
+    seed) como_owner php artisan db:seed "$@" ;;
+    artisan) en_app php artisan "$@" ;;
+    composer|npm|npx|php) en_app "$comando" "$@" ;;
+    shell) en_app bash ;;
+    psql) "${COMPOSE[@]}" exec postgres psql -U postgres -d "${1:-$BASE}" ;;
+    test) como_owner php artisan test "$@" ;;
+    check)
+        en_app vendor/bin/pint --test
+        en_app npm run format:check
+        en_app npm run lint
+        en_app npx vue-tsc --noEmit
+        como_owner php artisan test --compact
+        ;;
+    mcp)
+        # stdio: sin TTY y con stdin abierto.
+        if app_corriendo; then
+            exec "${COMPOSE[@]}" exec -T app php artisan boost:mcp
+        fi
+        exec "${COMPOSE[@]}" run --rm --no-deps -T app php artisan boost:mcp
+        ;;
+    fresh)
+        requisitos
+        seed=()
+        [[ "${1:-}" == --demo ]] && seed=(--seed)
+        echo "⚠ Esto BORRA todas las tablas y datos de la base $BASE de esta máquina."
+        read -r -p '  Escribe "borrar" para continuar: ' respuesta
+        [[ "$respuesta" == borrar ]] || { echo 'Cancelado. No se modificó nada.'; exit 1; }
+        como_owner php artisan migrate:fresh --force "${seed[@]}"
+        exit 0
+        ;;
+    *) echo "Comando desconocido: $comando"; echo; ayuda; exit 1 ;;
+esac

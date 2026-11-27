@@ -12,6 +12,12 @@ return new class extends Migration
      */
     public function up(): void
     {
+        // La migración que crea `users` ya incluye "cliente": esto solo aplica a bases MySQL antiguas.
+        // En PostgreSQL/SQLite `ALTER ... MODIFY ... ENUM` no existe y no hace falta.
+        if (DB::getDriverName() !== 'mysql') {
+            return;
+        }
+
         // Add the new "cliente" value to the enum set and ensure order matches
         // the original migration so that fresh clones don't need this file.
         // We use a raw statement because changing enums via Blueprint requires
@@ -24,6 +30,10 @@ return new class extends Migration
      */
     public function down(): void
     {
+        if (DB::getDriverName() !== 'mysql') {
+            return;
+        }
+
         // revert to the previous set (without cliente)
         DB::statement("ALTER TABLE `users` MODIFY `role` ENUM('root','managment','administrator_general','logistic_general','administrator','logistic','cashier','asistente') NOT NULL");
     }

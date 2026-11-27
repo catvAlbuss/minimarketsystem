@@ -1,0 +1,88 @@
+# 12 — Fase 0: auditoría de seguridad de punta a punta
+
+> Estado: En revisión · Fecha: 2026-11-27
+> Revisión de solo lectura sobre la rama `emes`: rutas, autorización, inyección SQL, fuga de datos e integridad.
+> Complementa la [auditoría general](00-auditoria-estado-actual.md). Los hallazgos se ubican por archivo y método.
+
+## Resumen
+
+| Severidad | Cantidad | Temas |
+|-----------|:---:|-------|
+| Crítica | 2 + 4 conocidos | Usuarios demo con contraseña `password` necesarios en producción; debug activo; datos personales públicos por DNI; checkout que sobrescribe clientes; notificaciones a todos |
+| Alta | 12 | Cliente que puede vender desde el POS con precios propios; contraseñas y cookies en logs; datos laborales del personal en el navegador; IDOR entre sucursales; borrados en cascada de ventas |
+| Media | 13 | Rutas que dan error 500, validaciones faltantes, reportes sin filtro de sucursal, stock restaurado dos veces |
+| Baja | 7 | Capturas de pago públicas, CORS abierto, verificación de email inactiva |
+| **Inyección SQL** | **0** | Todos los `DB::raw` / `orderByRaw` / `selectRaw` son cadenas fijas y las búsquedas usan parámetros enlazados |
+
+## Críticos
+
+| # | Dónde | Problema | Corrección |
+|---|-------|----------|------------|
+| S-C1 | `UsersTableSeeder`, `StorefrontController::systemCashier` | El checkout necesita `systemcashier@minimarket.local`, así que el seeder debe correr en producción, y ese seeder crea `root@example.com` y otros con contraseña `password` | Separar el seeder: usuario de sistema con contraseña aleatoria y sin login; usuarios demo solo en `local` |
+| S-C2 | `.env` | `APP_DEBUG=true`: cualquier error 500 muestra traza, SQL y datos de la petición | `APP_DEBUG=false` fuera de local; impedir el arranque en producción con debug activo |
+| C4 | `StorefrontController::getCustomerByDni` | Público: devuelve email, teléfono y dirección por DNI | Quitarlo; en caja, consulta autenticada que devuelve solo el nombre |
+| C5 | `StorefrontController::resolveCustomer` | `updateOrCreate` por DNI: un anónimo sobrescribe los datos de cualquier cliente | Solo crear si no existe; nunca actualizar desde la API pública |
+| C6 | `StorefrontController::checkout` | Nombres de rol inexistentes → `catch` → notifica a `User::all()` | Notificar por permiso real (`confirm sales`) de la sucursal |
+| C1 | `SaleController::show` | Filtra por `users.id` en vez de `customers.id` (no alcanzable hoy: ver S-H2) | `$user->customer?->id` |
+
+## Altos
+
+| # | Dónde | Problema | Corrección |
+|---|-------|----------|------------|
+| S-H1 | `RolesTableSeeder` (rol `cliente`) + `SaleController::store` | El rol cliente tiene `create sales`; el POS acepta `total` y precios del navegador, productos de cualquier sucursal y stock negativo | Quitar el permiso; FormRequest; recalcular precios en servidor con `lockForUpdate` y validar stock |
+| S-H2 | `DashboardController` (bloque cliente) | Mismo error usuario/cliente, alcanzable por el cliente: ve pedidos de otra persona | Scope `forCustomerUser($user)` que no devuelve nada si no hay cliente vinculado |
+| S-H3 | `with('user')` en ventas, compras y dashboard | Envía al navegador DNI, teléfono, dirección y datos de planilla del personal | `with('user:id,name')`; ampliar `User::$hidden`; API Resources |
+| S-H4 | [UserController.php:84](../app/Http/Controllers/UserController.php#L84) | `Log::info($request->all())` guarda contraseñas en texto plano | Eliminar la línea |
+| S-H5 | [ProviderController.php:51](../app/Http/Controllers/ProviderController.php#L51) | `info($request)` guarda la cookie de sesión en el log | Eliminar la línea |
+| S-H6 | `HasBranchScope`, `UserController::index` | Usuario no global sin `branch_id` → sin filtro (falla abierto): ve todas las sucursales | Sin sucursal y no global ⇒ resultado vacío o 403 |
+| S-H7 | `SaleController` (`print`, `update`, `destroy`, `confirm`, `approve`, `reject`, `ship`, `inTransit`, `deliver`) | Solo se comprueba el permiso, no la sucursal de la venta (IDOR) | `SalePolicy` + `$this->authorize()` en cada acción |
+| S-H8 | `CreateNewUser` + migración `users` | El registro público no rellena columnas NOT NULL → error 500 en PostgreSQL | Decidir: desactivar registro o crear `cliente` + `Customer` vinculado correctamente |
+| S-H9 | `UserController::store/update`, `FortifyServiceProvider` | Cambiar `role` no sincroniza Spatie; `state=inactive` no impide el login | `syncRoles()`; `Fortify::authenticateUsing()` que rechaza inactivos |
+| S-H10 | FKs `cascade` en ventas y compras; `ProfileController::destroy` | Borrar usuario, cliente o producto **borra ventas** y compras; cualquier empleado puede borrar su cuenta | `restrictOnDelete()` + `SoftDeletes`; bloquear el autoborrado del personal |
+| S-H11 | `PromotionController` | Sin chequeo de sucursal; `update`/`destroy` afectan a todas las promociones con el mismo nombre en todas las sucursales | `PromotionPolicy`; acotar por sucursal |
+| S-H12 | `StorefrontController::checkout` + `throttle:api` | Un anónimo puede reservar todo el stock sin pagar (120 pedidos por minuto); la reserva nunca expira | Limitador `checkout` dedicado, tope de cantidad por línea y liberación programada de reservas |
+
+## Medios
+
+| # | Dónde | Problema | Corrección |
+|---|-------|----------|------------|
+| S-M1 | checkout público | Acepta `customer.id`: se cargan pedidos falsos en el historial de otro | Quitar `customer.id` de la API pública |
+| S-M2 | `ProductsController::update` | Se puede mover un producto a una categoría de otra sucursal | `Rule::exists('categories','id')->where('id_branches', …)` |
+| S-M3 | `BuyController::update/destroy`, `BuyDetailController::index` | Sin filtro de sucursal | `BuyPolicy` + scope |
+| S-M4 | `BuyController` | `id_users` viene del request | `auth()->id()` |
+| S-M5 | `SaleController::destroy/reject` | Stock restaurado dos veces, sin transacción ni bloqueo | Transacción + `lockForUpdate` + transición de estado condicional |
+| S-M6 | `routes/web.php` | Orden de rutas: `/products/create`, `/users/create` caen en `show`; métodos inexistentes → 500 | Reordenar rutas o un `Route::resource` por controlador con middleware por método; quitar stubs |
+| S-M7 | `DashboardController::index` | `Buy::where('state', …)`: la columna no existe → 500 para cajero y asistente | `payment_status` |
+| S-M8 | `CustomerController::search` | GET que crea registros; documento sin validar; RUC de 11 dígitos en columna de 8 | Validar `^\d{8}$\|^\d{11}$`, `document_type`, POST |
+| S-M9 | `DashboardController` (top products/combos/sellers) | Reportes sin filtro de sucursal; `staffPerformance` expone emails | Mismo scope que el resto |
+| S-M10 | `SaleController::show` | `per_page` sin límite | `integer\|max:100` |
+| S-M11 | checkout público | `delivery_distance` lo pone el cliente (delivery gratis con 0; 500 con valores grandes) | Calcular la distancia en el servidor o `max:50` |
+| S-M12 | `StorefrontSalePending` (canal `database`) | **No existe la migración de la tabla `notifications`**: toda notificación de pedido online falla en la cola (verificado en Docker el 2026-11-27) | `php artisan make:notifications-table` (con `tenant_id` en la Fase 2) |
+| S-M13 | `composer.json` | No hay runner de tests instalado (ni PHPUnit ni Pest): `./mini test` falla con `Class "SebastianBergmann\Environment\Console" not found` | Instalar `pestphp/pest` + `pest-plugin-laravel` |
+
+## Bajos
+
+- **S-L1** Capturas de pago en el disco `public`: se sirven sin autenticación → disco privado + ruta autorizada.
+- **S-L2** `HandleInertiaRequests` comparte `$user->toArray()` en cada página → lista blanca de campos.
+- **S-L3** `User` no implementa `MustVerifyEmail`: el middleware `verified` no hace nada.
+- **S-L4** Contraseñas con `min:8` en `UserController` en lugar de `Password::defaults()`.
+- **S-L5** Sin `config/cors.php`: `api/*` permite cualquier origen.
+- **S-L6** `'ORDER-'.time()` choca con dos órdenes en el mismo segundo → `Str::ulid()`.
+- **S-L7** `customer_lat`, `customer_lng` y `customer_address` faltan en `Sale::$fillable` y se pierden.
+
+## Plan de corrección
+
+Cada bloque va en su propio commit, con un test de Pest que demuestra el fallo antes y el arreglo después.
+
+1. **Higiene inmediata**: Pest (S-M13), tabla `notifications` (S-M12), S-H4, S-H5, S-M7, S-L7, S-C2 (documentar) y la separación del seeder (S-C1).
+2. **Autorización**: `SalePolicy`, `PromotionPolicy`, `BuyPolicy`, `ProductPolicy`; scope de sucursal que falla cerrado (S-H6, S-H7, S-H11, S-M2, S-M3, S-M9); quitar `create sales` al cliente (S-H1).
+3. **Fuga de datos**: proyecciones `user:id,name`, `$hidden`, lista blanca en Inertia (S-H3, S-L2); eliminar `customer-by-dni` (C4).
+4. **Storefront público**: sin sobrescritura de clientes ni `customer.id` (C5, S-M1), limitador `checkout`, tope de cantidades y expiración de reservas (S-H12), distancia en servidor (S-M11), capturas privadas (S-L1), notificaciones (C6).
+5. **Integridad de ventas y stock**: `store` con precios del servidor y `lockForUpdate` (S-H1), `reject`/`destroy` en transacción (S-M5), FKs `restrict` + `SoftDeletes` (S-H10).
+6. **Rutas y cuentas**: orden de rutas y stubs (S-M6), validaciones (S-M8, S-M10), `syncRoles` + login de inactivos (S-H9), registro (S-H8), `MustVerifyEmail` (S-L3), CORS (S-L5).
+
+**Terminado cuando:** cada hallazgo tiene test de regresión, `./mini check` pasa en verde y el agente `secops` no encuentra hallazgos críticos ni altos.
+
+## Decisión tomada (2026-11-27)
+
+**Registro público (`/register`)**: se **desactiva** hasta tener las cuentas Hyper de la Fase 6, porque la cuenta de cliente va a cambiar con el marketplace (S-H8).
