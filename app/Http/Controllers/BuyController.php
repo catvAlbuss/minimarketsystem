@@ -19,6 +19,9 @@ class BuyController extends Controller
 {
     use HasBranchScope;
 
+    /** Productos por reponer que se muestran a la vez en Compras. */
+    public const LOW_STOCK_LIMIT = 100;
+
     public function index()
     {
         $buys = Buy::with(['provider', 'user:id,name,lastname'])
@@ -35,9 +38,15 @@ class BuyController extends Controller
             : User::where('branch_id', $this->currentBranchId())->get(['id', 'name', 'lastname']);
 
         // Products with low stock (<=5) to suggest reorders. Status: 0 -> 'red', 1-5 -> 'yellow'
-        $lowStockProducts = Products::where('stock', '<=', 5)
+        // Lista de trabajo para reponer: los más urgentes primero y con tope (con un catálogo grande
+        // eran miles de productos con todas sus columnas en cada carga, Fase 2.4).
+        $lowStockProducts = Products::query()
+            ->select(['id', 'code', 'name', 'stock', 'unit_price'])
+            ->where('stock', '<=', 5)
             ->when(! $this->isGlobalUser(), fn ($q) => $this->scopeByBranchOnProducts($q))
-            ->orderBy('stock', 'asc')
+            ->orderBy('stock')
+            ->orderBy('name')
+            ->limit(self::LOW_STOCK_LIMIT)
             ->get()
             ->map(function ($p) {
                 $p->reorder_level = $p->stock === 0 ? 'red' : 'yellow';

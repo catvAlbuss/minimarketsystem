@@ -1,6 +1,6 @@
 # 08 — Rendimiento y escala
 
-> Estado: Borrador · Fecha: 2026-11-27
+> Estado: En curso (Fase 2.4: caja, búsqueda e índices hechos) · Fecha: 2026-11-27
 > Requisito del negocio: con **más de 5 000 productos** el sistema debe responder igual que con 10.
 
 ## 1. Principio
@@ -33,7 +33,7 @@ El tiempo de respuesta no debe depender del tamaño del catálogo. Nunca se carg
 
 **Base de datos**
 - Índices compuestos con `tenant_id` primero: `(tenant_id, category_id, is_active)`, `(tenant_id, sku)`, `(tenant_id, barcode)`.
-- Búsqueda: `ilike` + índice GIN `pg_trgm` sobre `unaccent(name)` (envuelto en una función `IMMUTABLE`).
+- Búsqueda: `ilike` sobre `app_unaccent(name)` (función `IMMUTABLE`), sin índice de trigramas por RLS: ver ADR-009 en §7.
 - Stock por sucursal en `inventory_stocks` (unión directa, sin `whereHas` en cadena).
 - Paginación por cursor (`cursorPaginate`) en listas infinitas; `paginate` con `count` cacheado en el panel.
 - `select` solo de las columnas necesarias; `Model::preventLazyLoading()` en desarrollo y tests.
@@ -51,7 +51,7 @@ El tiempo de respuesta no debe depender del tamaño del catálogo. Nunca se carg
 
 ## 5. Cómo se verifica (no es opcional)
 
-1. `PerformanceSeeder --products=200000` en un tenant y 10 tenants con 5 000 cada uno.
+1. `./mini artisan catalog:generate {slug} --products=200000` en un tenant y 10 tenants con 5 000 cada uno (solo local/testing; registra el saldo inicial en el kardex).
 2. Tests de Pest con presupuesto de consultas: `expect(DB::getQueryLog())->toHaveCount(<=15)` en las rutas críticas.
 3. `EXPLAIN (ANALYZE, BUFFERS)` de las consultas críticas revisado por el agente `dba-postgresql`: ningún `Seq Scan` sobre `products` en el camino caliente.
 4. Pruebas de carga con **k6** (contenedor en `compose.dev.yml`, perfil `carga`): 20 cajas vendiendo y 200 usuarios navegando el storefront.
@@ -60,3 +60,34 @@ El tiempo de respuesta no debe depender del tamaño del catálogo. Nunca se carg
 ## 6. Criterio de aceptación
 
 Las metas de §3 se cumplen con 200 000 productos, y los tiempos con 10 y con 200 000 productos no difieren en más de un 20 %.
+
+## 7. Fase 2.4: qué se hizo y cuánto mide
+
+**Cambios**
+- Caja (`SaleController@index`): filtra en el servidor por búsqueda, sucursal y categoría, y envía como máximo `POS_RESULTS` (48) productos con solo sus columnas. Antes enviaba el catálogo completo, todos los clientes y todos los usuarios. Ahora los clientes se buscan por DNI o RUC y en las props solo va el cliente genérico.
+- Escáner: con Enter se busca de inmediato. Un código exacto se resuelve por el índice único `(tenant_id, code)` y entra al carrito.
+- `Products::search()`: una sola búsqueda para la caja, el inventario y la tienda online. Ignora tildes y mayúsculas ("azucar" encuentra "Azúcar"), y los comodines `%` y `_` que escribe el usuario se buscan literalmente.
+- Índices: claves foráneas que no tenían índice (`products.id_categories`, `sale_details.*`, `buy_details.*`, `sales.id_customers/id_users`, `promotions` y `providers.id_products`), más `products(tenant_id, name)` para listar ordenado con LIMIT.
+- Compras: la lista de productos por reponer tiene un tope de 100 (los más urgentes primero). Con 50k productos eran unos 7 000.
+- Tests: `tests/Feature/Performance/CatalogPerformanceTest.php` comprueba el tope de la caja, el mismo número de consultas con 10 y con 300 productos, la búsqueda sin tildes, el escaneo exacto, la sucursal, la tienda online y el kardex del catálogo generado.
+
+**Mediciones** (`EXPLAIN ANALYZE` como `mini_app` bajo RLS, en dev con WSL2)
+
+| Consulta | 50k en el tenant | 200k en el tenant | Tenant chico junto a uno de 200k |
+|---|---|---|---|
+| Lista inicial de la caja (48 por nombre) | 0,2 ms | 0,2 ms | 0,3 ms |
+| Escaneo por código exacto | 0,05 ms | 0,04 ms | — |
+| Búsqueda por nombre, término común | 30–130 ms | 118 ms | 0,3 ms |
+| Búsqueda por nombre, término raro (recorre el catálogo) | 130 ms | 490 ms | 0,3 ms |
+| `count(*)` del listado paginado del panel | — | 47 ms | — |
+
+### ADR-009 — Búsqueda por nombre bajo RLS sin índice de trigramas
+
+- **Contexto:** con RLS forzado, PostgreSQL no usa una condición del usuario como condición de índice si su función no es `LEAKPROOF`, para no evaluarla antes que la política. `ILIKE` (`texticlike`) no lo es, así que los índices GIN de `pg_trgm` quedan sin uso. Lo verificamos: el mismo índice baja la búsqueda de 130 ms a 3 ms solo si se marca `LEAKPROOF`.
+- **Decisión:** por ahora no se marcan funciones del sistema como `LEAKPROOF` y no se crean los índices de trigramas, que no se usarían. El costo de buscar depende del catálogo **de cada minimarket**, no del total de la plataforma, porque el filtro por `tenant_id` usa su índice primero. Un minimarket real tiene entre 2 000 y 10 000 productos, y ahí la búsqueda tarda unos 12 ms. El escaneo, el camino caliente de la caja, siempre va por índice.
+- **Cuándo revisarla:** cuando un tenant pase de unos 20 000 productos, o si la búsqueda supera los 80 ms p95 en producción. Las opciones, en orden de preferencia:
+  1. `ALTER FUNCTION texticlike(text, text) LEAKPROOF` y `app_unaccent` `LEAKPROOF`, hechos por el superusuario en `docker/postgres/initdb`, más los índices GIN. El riesgo residual es que un `ILIKE` con un patrón inválido revele en el mensaje de error si existe un valor, y solo para quien ya ejecuta SQL arbitrario. Requiere revisión del agente secops. Además, el atributo no viaja en `pg_dump`, así que hay que reaplicarlo al restaurar.
+  2. Columna `search_vector` (`tsvector`) con índice GIN y `@@`, verificando primero si su operador es `LEAKPROOF`.
+  3. Catálogo local en IndexedDB en la caja (§4, Frontend): la búsqueda deja de ir al servidor.
+
+**Pendiente de 2.4:** los selectores que cargan todos los productos (`PromotionController@index`, la página de proveedores) y los listados sin paginar de clientes y proveedores deben pasar a búsqueda remota o paginación. También quedan las miniaturas WebP, la caché por tenant, k6 y el job nocturno de CI.

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
 import axios from 'axios';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import CustomerController from '@/actions/App/Http/Controllers/CustomerController';
 import SaleController from '@/actions/App/Http/Controllers/SaleController';
 import AppLayout from '@/layouts/AppLayout.vue';
@@ -38,70 +38,86 @@ const props = defineProps<{
     branches: { id: number; name: string }[];
     current_branch_id: number | null;
     customers: Customer[];
+    // Hay más coincidencias que las mostradas: se llega a ellas buscando o escaneando.
+    products_has_more: boolean;
+    filters: { search: string; category_id: number | null };
 }>();
 
 // Copia local: los clientes creados o buscados en caja se agregan aquí, sin mutar la prop.
 const customerList = ref<Customer[]>([...props.customers]);
 
 // --- STATE ---
-const searchQuery = ref('');
-const activeBranchId = ref(
-    props.current_branch_id || props.branches[0]?.id || null,
-);
-const activeCategoryId = ref<number | null>(null);
+// La búsqueda, la sucursal y la categoría se filtran en el servidor (SaleController@index): la caja
+// recibe a lo sumo una página de productos, sin importar el tamaño del catálogo.
+const searchQuery = ref(props.filters.search);
+const activeBranchId = ref(props.current_branch_id);
+const activeCategoryId = ref<number | null>(props.filters.category_id);
+const isLoadingCatalog = ref(false);
 
-const availableCategories = computed(() => {
-    if (!activeBranchId.value) return props.categories;
-    return props.categories.filter(
-        (c) => c.id_branches === activeBranchId.value,
+const availableCategories = computed(() => props.categories);
+const filteredProducts = computed(() => props.products);
+
+const loadCatalog = (onLoaded?: () => void) => {
+    router.get(
+        SaleController.index.url(),
+        {
+            search: searchQuery.value || undefined,
+            category_id: activeCategoryId.value || undefined,
+            branch_id: activeBranchId.value || undefined,
+        },
+        {
+            only: [
+                'products',
+                'products_has_more',
+                'categories',
+                'current_branch_id',
+                'filters',
+            ],
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+            onStart: () => (isLoadingCatalog.value = true),
+            onFinish: () => (isLoadingCatalog.value = false),
+            onSuccess: () => onLoaded?.(),
+        },
     );
+};
+
+// Escribir busca tras una pausa; Enter cancela esa búsqueda pendiente para que no pise a la suya.
+let pendingSearch: ReturnType<typeof setTimeout> | undefined;
+const cancelPendingSearch = () => clearTimeout(pendingSearch);
+watch(searchQuery, () => {
+    cancelPendingSearch();
+    pendingSearch = setTimeout(() => loadCatalog(), 250);
 });
 
-const filteredProducts = computed(() => {
-    let result = props.products;
+/**
+ * Enter en el buscador (lo envía el lector de código de barras al terminar de leer): busca de
+ * inmediato y, si el primer resultado tiene exactamente ese código, lo agrega al carrito.
+ */
+const searchNow = () => {
+    const scanned = searchQuery.value.trim();
+    cancelPendingSearch();
+    if (!scanned) return;
 
-    // Filter by Branch via Categories
-    if (activeBranchId.value) {
-        // Technically SaleController already scopes products if current_branch_id is passed,
-        // but for client-side toggle by super users:
-        result = result.filter(
-            (p) =>
-                props.categories.find((c) => c.id === p.category?.id)
-                    ?.id_branches === activeBranchId.value ||
-                p.category?.id_branches === activeBranchId.value,
-        );
-    }
+    loadCatalog(() => {
+        const match = props.products[0];
+        if (match && match.code === scanned) {
+            addToCart(match);
+            searchQuery.value = ''; // listo para el siguiente escaneo
+        }
+    });
+};
 
-    // Filter by Category Tab
-    if (activeCategoryId.value) {
-        result = result.filter(
-            (p) => p.category?.id === activeCategoryId.value,
-        );
-    }
-
-    // Filter by Search Query
-    if (searchQuery.value) {
-        const q = searchQuery.value.toLowerCase();
-        result = result.filter(
-            (p) =>
-                p.name.toLowerCase().includes(q) ||
-                p.code.toLowerCase().includes(q),
-        );
-    }
-
-    return result;
-});
-
-// Watch branch change to reset category
 const selectBranch = (id: number) => {
     activeBranchId.value = id;
-    activeCategoryId.value = null; // Reset category filter on branch change
-    // If we wanted to fetch fresh from server instead of client-side filtering:
-    /* router.get('/sales', { branch_id: id }, { preserveState: true, replace: true }); */
+    activeCategoryId.value = null;
+    loadCatalog();
 };
 
 const selectCategory = (id: number | null) => {
     activeCategoryId.value = id;
+    loadCatalog();
 };
 
 type CartItem = Product & {
@@ -380,7 +396,10 @@ const submitSale = async () => {
                         </div>
                         <input
                             v-model="searchQuery"
-                            type="text"
+                            type="search"
+                            autofocus
+                            aria-label="Buscar o escanear producto"
+                            @keydown.enter.prevent="searchNow"
                             placeholder="Buscar productos por nombre o código..."
                             class="block w-full rounded-xl border border-gray-300 bg-gray-50 py-3 pr-3 pl-10 leading-5 text-gray-900 placeholder-gray-500 transition-shadow focus:border-blue-500 focus:ring-blue-500 focus:outline-none sm:text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
                         />
@@ -445,6 +464,14 @@ const submitSale = async () => {
                 <div
                     class="flex-1 overflow-y-auto bg-gray-50/50 p-4 dark:bg-gray-900"
                 >
+                    <p
+                        v-if="props.products_has_more"
+                        class="mb-3 text-xs text-gray-500 dark:text-gray-400"
+                    >
+                        Se muestran los primeros {{ filteredProducts.length }}
+                        productos. Busca por nombre o escanea un código para
+                        encontrar el resto.
+                    </p>
                     <div
                         v-if="filteredProducts.length === 0"
                         class="py-10 text-center text-gray-500 dark:text-gray-400"

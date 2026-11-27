@@ -22,49 +22,54 @@ class SaleController extends Controller
 {
     use HasBranchScope;
 
+    /** Productos que la caja muestra a la vez: el resto se alcanza buscando o escaneando. */
+    public const POS_RESULTS = 48;
+
+    /**
+     * Caja (POS). La búsqueda, la sucursal y la categoría se filtran en el servidor y la grilla trae a
+     * lo sumo POS_RESULTS productos: antes se enviaba el catálogo completo (con 5 000 productos, varios
+     * MB por carga) y se filtraba en el navegador.
+     */
     public function index(Request $request)
     {
-        $search = $request->string('search')->trim();
-        $branchId = $request->integer('branch_id') ?: ($this->isGlobalUser() ? null : $this->currentBranchId());
+        $search = $request->string('search')->trim()->limit(100, '')->toString();
         $categoryId = $request->integer('category_id') ?: null;
-        $state = $request->query('state');
+        $branches = $this->isGlobalUser() ? $this->availableBranches() : Branch::query()->whereKey($this->currentBranchId())->get(['id', 'name']);
 
-        // Only allow selecting all branches if global user. Non global users are forced into their branch.
-        $actualBranchId = $this->isGlobalUser() ? $branchId : $this->currentBranchId();
+        // El personal de una sucursal vende solo en la suya; un usuario global elige entre las disponibles.
+        $branchId = $this->isGlobalUser()
+            ? ($branches->firstWhere('id', $request->integer('branch_id'))?->id ?? $branches->first()?->id)
+            : $this->currentBranchId();
 
-        $products = Products::with('category.branch')
-            ->when(! $this->isGlobalUser(), fn ($q) => $this->scopeByBranchOnProducts($q))
-            ->when($search, fn ($q) => $q->where(
-                fn ($s) => $s->where('name', 'like', "%{$search}%")
-                    ->orWhere('code', 'like', "%{$search}%")
-                    ->orWhere('description', 'like', "%{$search}%")
-            ))
-            ->when($actualBranchId, fn ($q) => $q->whereHas('category', fn ($c) => $c->where('id_branches', $actualBranchId)))
-            ->when($categoryId, fn ($q) => $q->where('id_categories', $categoryId))
-            ->when($state, fn ($q) => $q->where('state', $state))
-            ->orderBy('name')
-            ->get()
-            // Precio final (IGV incluido, con promoción): el mismo que cobra el servidor.
-            ->each->append('final_price');
+        $catalog = fn () => Products::query()
+            ->select(['id', 'id_categories', 'code', 'name', 'description', 'unit_price', 'stock', 'promotion_discount', 'image', 'state'])
+            ->with('category:id,name,id_branches')
+            ->whereHas('category', fn ($c) => $c->where('id_branches', $branchId))
+            ->when($categoryId, fn ($q) => $q->where('id_categories', $categoryId));
 
-        $categoriesQuery = Category::query();
-        if ($actualBranchId) {
-            $categoriesQuery->where('id_branches', $actualBranchId);
+        // Un escaneo trae el código exacto: se resuelve por el índice único (tenant_id, code), sin
+        // recorrer el catálogo. Si no es un código, se busca por nombre y código (ADR-009).
+        $products = $search !== '' ? $catalog()->where('code', $search)->get() : collect();
+        if ($products->isEmpty()) {
+            $products = $catalog()
+                ->when($search !== '', fn ($q) => $q->search($search, includeDescription: false))
+                ->orderBy('name')
+                ->limit(self::POS_RESULTS + 1)
+                ->get();
         }
-        $categories = $categoriesQuery->get(['id', 'name', 'id_branches']);
 
-        $customers = Customer::all(['id', 'name', 'last_name', 'dni']);
-        $users = $this->isGlobalUser()
-            ? User::all(['id', 'name', 'lastname'])
-            : User::where('branch_id', $this->currentBranchId())->orWhereNull('branch_id')->get(['id', 'name', 'lastname']);
+        $hasMore = $products->count() > self::POS_RESULTS;
 
         return Inertia::render('sales/index', [
-            'products' => $products,
-            'categories' => $categories,
-            'customers' => $customers,
-            'users' => $users,
-            'branches' => $this->isGlobalUser() ? $this->availableBranches() : collect([Branch::find($this->currentBranchId())])->filter(),
-            'current_branch_id' => $actualBranchId,
+            // Precio final (IGV incluido, con promoción): el mismo que cobra el servidor.
+            'products' => $products->take(self::POS_RESULTS)->each->append('final_price')->values(),
+            'products_has_more' => $hasMore,
+            'categories' => Category::query()->where('id_branches', $branchId)->orderBy('name')->get(['id', 'name', 'id_branches']),
+            // Solo el cliente genérico: los demás se buscan por DNI/RUC (CustomerController@lookup).
+            'customers' => Customer::query()->where('email', Customer::GUEST_EMAIL)->get(['id', 'name', 'last_name', 'dni']),
+            'branches' => $branches->values(),
+            'current_branch_id' => $branchId,
+            'filters' => ['search' => $search, 'category_id' => $categoryId],
         ]);
     }
 

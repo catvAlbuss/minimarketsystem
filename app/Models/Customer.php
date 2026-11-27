@@ -10,6 +10,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Customer extends Model
 {
+    /** Cliente genérico de las ventas sin documento (caja) y de los pedidos sin cuenta (tienda). */
+    public const GUEST_EMAIL = 'guest@minimarket.local';
+
     // Pertenece a un minimarket: scope por tenant + tenant_id desde el contexto (RLS en la base).
     use BelongsToTenant;
 

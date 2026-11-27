@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Support\Pricing;
 use App\Tenancy\BelongsToTenant;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -35,6 +37,25 @@ class Products extends Model
     protected function finalPrice(): Attribute
     {
         return Attribute::get(fn () => Pricing::finalUnitPrice($this));
+    }
+
+    /**
+     * Búsqueda del catálogo (caja, inventario y tienda online): nombre y descripción sin distinguir
+     * mayúsculas ni tildes, y código. Los comodines que escribe el usuario (% y _) se buscan literales.
+     * Recorre el catálogo del minimarket (ADR-009): para el código exacto, where('code', …) usa el índice único.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function search(Builder $query, string $term, bool $includeDescription = true): void
+    {
+        $pattern = '%'.addcslashes($term, '\\%_').'%';
+
+        $query->where(function (Builder $where) use ($pattern, $includeDescription) {
+            $where->whereRaw('app_unaccent(name) ILIKE app_unaccent(?)', [$pattern])
+                ->orWhere('code', 'ilike', $pattern)
+                ->when($includeDescription, fn (Builder $q) => $q->orWhereRaw('app_unaccent(description) ILIKE app_unaccent(?)', [$pattern]));
+        });
     }
 
     public function category(): BelongsTo

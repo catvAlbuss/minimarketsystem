@@ -93,13 +93,7 @@ class StorefrontController extends Controller
             ->when(isset($validated['category_id']), function ($query) use ($validated) {
                 $query->where('id_categories', $validated['category_id']);
             })
-            ->when(! empty($validated['search']), function ($query) use ($validated) {
-                $query->where(function ($nestedQuery) use ($validated) {
-                    $nestedQuery->where('name', 'like', '%'.$validated['search'].'%')
-                        ->orWhere('description', 'like', '%'.$validated['search'].'%')
-                        ->orWhere('code', 'like', '%'.$validated['search'].'%');
-                });
-            })
+            ->when(! empty($validated['search']), fn ($query) => $query->search($validated['search']))
             ->when($request->boolean('only_offers'), function ($query) {
                 $query->where('promotion_discount', '>', 0);
             })

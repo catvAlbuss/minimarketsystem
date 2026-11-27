@@ -294,7 +294,7 @@ final class PlaceOnlineOrder
      */
     private function resolveCustomer(?array $contact): Customer
     {
-        $guest = Customer::query()->where('email', 'guest@minimarket.local')->first()
+        $guest = Customer::query()->where('email', Customer::GUEST_EMAIL)->first()
             ?? throw ValidationException::withMessages(['system' => ['Falta el cliente invitado. Ejecuta los seeders.']]);
 
         if ($contact === null) {

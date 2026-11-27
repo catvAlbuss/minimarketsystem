@@ -52,10 +52,19 @@
 
 **2.3 Capas ✅ (2026-11-27)**: Actions + FormRequests en ventas (POS y online), productos y compras; controladores delgados.
 
+**2.4 Rendimiento (en curso, 2026-11-27)** — detalle y mediciones en [08 §7](08-rendimiento-y-escala.md#7-fase-24-qué-se-hizo-y-cuánto-mide)
+- [x] Caja con búsqueda en el servidor y tope de 48 productos; escaneo por código exacto con índice; clientes por DNI/RUC.
+- [x] `Products::search()` sin tildes ni comodines del usuario, compartido por caja, inventario y tienda.
+- [x] Índices de claves foráneas y `products(tenant_id, name)`; tope en la lista de reposición de compras.
+- [x] `catalog:generate` (5k/50k/200k, con kardex) y tests de consultas constantes.
+- [x] **ADR-009:** sin índices de trigramas mientras RLS los impida; revisar al pasar de ~20 000 productos por tenant.
+- [ ] Selectores de productos con búsqueda remota (promociones, proveedores) y paginación de clientes y proveedores.
+- [ ] Miniaturas WebP, caché por tenant, k6 y job nocturno.
+
 **Pendiente de la Fase 2**
-- [ ] Refactor a Actions + FormRequests + Policies: ventas, productos, compras.
-- [ ] Inventario por sucursal + kardex.
-- [ ] Seeders `DemoSeeder` y `PerformanceSeeder`.
+- [x] Refactor a Actions + FormRequests + Policies: ventas, productos, compras (2.3).
+- [x] Inventario por sucursal + kardex (2.2).
+- [x] `DemoSeeder` y catálogo de rendimiento (`catalog:generate`).
 - [ ] **Tests de aislamiento** ([01 §4](01-arquitectura-multitenant.md#4-tests-de-aislamiento-obligatorios)) y **presupuestos de rendimiento** ([08](08-rendimiento-y-escala.md)) en CI.
 
 ## Fase 3 — Plataforma, planes y suscripciones

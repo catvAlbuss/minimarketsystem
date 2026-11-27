@@ -25,11 +25,7 @@ class ProductsController extends Controller
 
         $products = Products::with('category.branch')
             ->when(! $this->isGlobalUser(), fn ($q) => $this->scopeByBranchOnProducts($q))
-            ->when($search, fn ($q) => $q->where(
-                fn ($s) => $s->where('name', 'like', "%{$search}%")
-                    ->orWhere('code', 'like', "%{$search}%")
-                    ->orWhere('description', 'like', "%{$search}%")
-            ))
+            ->when($search->isNotEmpty(), fn ($q) => $q->search($search->toString()))
             ->when($branchId, fn ($q) => $q->whereHas('category', fn ($c) => $c->where('id_branches', $branchId)))
             ->when($categoryId, fn ($q) => $q->where('id_categories', $categoryId))
             ->when($state, fn ($q) => $q->where('state', $state))

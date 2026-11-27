@@ -10,7 +10,7 @@ class GuestCustomerSeeder extends Seeder
     public function run(): void
     {
         Customer::firstOrCreate(
-            ['email' => 'guest@minimarket.local'],
+            ['email' => Customer::GUEST_EMAIL],
             [
                 'dni' => '00000000',
                 'name' => 'Cliente',
