@@ -158,6 +158,12 @@ const navGroups: NavGroup[] = [
                 icon: BadgePercent,
                 permission: 'view promotions',
             },
+            {
+                title: 'Kardex',
+                href: '/inventory/kardex',
+                icon: ListOrdered,
+                permission: 'view inventory',
+            },
         ],
     },
     {

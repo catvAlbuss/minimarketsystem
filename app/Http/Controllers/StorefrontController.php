@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Inventory\StockLedger;
 use App\Models\Branch;
 use App\Models\Category;
 use App\Models\Customer;
@@ -9,6 +10,7 @@ use App\Models\Products;
 use App\Models\Promotion;
 use App\Models\Sale;
 use App\Models\SaleDetail;
+use App\Models\StockMovement;
 use App\Models\User;
 use App\Notifications\StorefrontSalePending;
 use App\Rules\Turnstile;
@@ -405,7 +407,7 @@ class StorefrontController extends Controller
                 'sub_total' => $line['sub_total'],
             ]);
 
-            $line['product']->decrement('stock', $line['quantity']);
+            app(StockLedger::class)->move($line['product'], -$line['quantity'], StockMovement::ONLINE_ORDER, $sale);
         }
 
         return $sale->load('saleDetails.product:id,name');

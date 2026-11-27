@@ -6,6 +6,7 @@ use App\Http\Controllers\BuyDetailController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\ProductsController;
 use App\Http\Controllers\PromotionController;
 use App\Http\Controllers\ProviderController;
@@ -96,6 +97,9 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
                 ->middlewareFor('update', "permission:edit {$permission}")
                 ->middlewareFor('destroy', "permission:delete {$permission}");
         }
+
+        // ── Inventario ──────────────────────────────────────────────────────
+        Route::get('inventory/kardex', [InventoryController::class, 'kardex'])->middleware('permission:view inventory')->name('inventory.kardex');
 
         // ── Reportes y analítica ────────────────────────────────────────────
         Route::middleware('permission:view reports')->group(function (): void {

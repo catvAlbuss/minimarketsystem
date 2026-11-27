@@ -3,12 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Concerns\HasBranchScope;
+use App\Inventory\StockLedger;
 use App\Models\Branch;
 use App\Models\Category;
 use App\Models\Customer;
 use App\Models\Products;
 use App\Models\Sale;
 use App\Models\SaleDetail;
+use App\Models\StockMovement;
 use App\Models\User;
 use App\Support\Pricing;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -185,7 +187,7 @@ class SaleController extends Controller
                     'sub_total' => $line['sub_total'],
                 ]);
 
-                $line['product']->decrement('stock', $line['quantity']);
+                app(StockLedger::class)->move($line['product'], -$line['quantity'], StockMovement::SALE, $sale);
             }
 
             return $sale;
@@ -323,7 +325,7 @@ class SaleController extends Controller
 
             // Una venta rechazada o expirada ya devolvió su stock: no se devuelve otra vez (S-M5).
             if (! in_array($locked->status, Sale::STOCK_RELEASED_STATUSES, true)) {
-                $locked->releaseStock();
+                $locked->releaseStock('Venta eliminada');
             }
 
             $locked->saleDetails()->delete();

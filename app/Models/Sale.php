@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Inventory\StockLedger;
 use App\Tenancy\BelongsToTenant;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -79,7 +80,11 @@ class Sale extends Model
             }
 
             if ($releaseStock) {
-                $locked->releaseStock();
+                $locked->releaseStock(match ($to) {
+                    'rejected' => 'Pedido rechazado',
+                    'expired' => 'Pedido expirado sin confirmar',
+                    default => null,
+                });
             }
 
             $locked->update(['status' => $to, ...$attributes]);
@@ -89,11 +94,16 @@ class Sale extends Model
         });
     }
 
-    /** Devuelve al inventario las unidades de la venta (en orden de producto: sin deadlocks). */
-    public function releaseStock(): void
+    /**
+     * Devuelve al inventario las unidades de la venta, con su movimiento en el kardex
+     * (en orden de producto: sin deadlocks).
+     */
+    public function releaseStock(?string $reason = null): void
     {
-        foreach ($this->saleDetails()->orderBy('id_products')->get() as $detail) {
-            Products::query()->whereKey($detail->id_products)->increment('stock', $detail->quantity);
+        $ledger = app(StockLedger::class);
+
+        foreach ($this->saleDetails()->with('product')->orderBy('id_products')->get() as $detail) {
+            $ledger->move($detail->product, (int) $detail->quantity, StockMovement::RELEASE, $this, $reason);
         }
     }
 

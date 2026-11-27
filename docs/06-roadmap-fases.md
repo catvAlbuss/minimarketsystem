@@ -42,6 +42,14 @@
 - [x] 24 tests de aislamiento (SQL crudo, web, API pública, ids adivinados, hosts, sesiones, login, colas, comandos), verificados por mutación.
 - [ ] Panel de plataforma (root global, `users.is_root`, conexión `mini_platform`) — Fase 3.
 
+**2.2 Inventario y kardex ✅ (2026-11-27)**
+- [x] `stock_movements` (kardex inmutable, por tenant con RLS y por sucursal, con saldo resultante y documento de origen); saldo inicial cargado para los productos existentes.
+- [x] `App\Inventory\StockLedger`: único punto que modifica stock (bloqueo, saldo ≥ 0, movimiento). Lo usan caja, pedidos online, rechazo/expiración/borrado, alta y ajuste de productos y compras.
+- [x] Las compras recibidas ahora suman stock (antes no sumaban nada), una sola vez; una compra recibida no se deshace ni se borra.
+- [x] Pantalla Kardex con filtros, por sucursal (`view inventory`).
+- [x] Invariante probada: el stock de cada producto es la suma de sus movimientos.
+- **ADR-008 (decisión):** el producto sigue perteneciendo a una sucursal (vía categoría), así que el stock ya es por sucursal. El catálogo compartido entre sedes (`inventory_stocks` por sucursal) y las transferencias se implementan junto con el plan Multisede (Fase 3), sobre este mismo kardex.
+
 **Pendiente de la Fase 2**
 - [ ] Refactor a Actions + FormRequests + Policies: ventas, productos, compras.
 - [ ] Inventario por sucursal + kardex.

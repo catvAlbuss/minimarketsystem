@@ -21,6 +21,11 @@ class Buy extends Model
         'date_time',
     ];
 
+    protected function casts(): array
+    {
+        return ['received_at' => 'datetime'];
+    }
+
     public function branch()
     {
         return $this->belongsTo(Branch::class);

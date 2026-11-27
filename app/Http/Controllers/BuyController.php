@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Concerns\HasBranchScope;
+use App\Inventory\StockLedger;
 use App\Models\Buy;
 use App\Models\Products;
 use App\Models\Provider;
+use App\Models\StockMovement;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -95,12 +97,25 @@ class BuyController extends Controller
             'date_time' => 'nullable|date',
         ]);
 
-        $buys->update([
-            'id_provider' => $validateData['id_provider'],
-            'total' => $validateData['total'],
-            'payment_method' => $validateData['payment_method'],
-            'payment_status' => $validateData['payment_status'],
-        ]);
+        // Una compra recibida ya sumó su stock: no vuelve a "pendiente" ni se cancela (se corrige con un ajuste).
+        if ($buys->received_at !== null && $validateData['payment_status'] !== 'delivered') {
+            throw ValidationException::withMessages([
+                'payment_status' => 'Esta compra ya se recibió y su mercadería entró al stock. Para corregirla, registra un ajuste de inventario.',
+            ]);
+        }
+
+        DB::transaction(function () use ($buys, $validateData): void {
+            $buys->update([
+                'id_provider' => $validateData['id_provider'],
+                'total' => $validateData['total'],
+                'payment_method' => $validateData['payment_method'],
+                'payment_status' => $validateData['payment_status'],
+            ]);
+
+            if ($validateData['payment_status'] === 'delivered') {
+                $this->receive($buys);
+            }
+        });
 
         return to_route('buys.index');
     }
@@ -108,6 +123,10 @@ class BuyController extends Controller
     public function destroy(Buy $buy)
     {
         $this->authorize('delete', $buy);
+
+        if ($buy->received_at !== null) {
+            return back()->withErrors(['delete' => 'Una compra recibida no se elimina: su mercadería ya está en el stock.']);
+        }
 
         $buy->delete();
 
@@ -179,5 +198,24 @@ class BuyController extends Controller
         });
 
         return to_route('buys.index')->with('success', 'Pedido creado correctamente.');
+    }
+
+    /**
+     * Recibe la mercadería de una compra: suma el stock de cada línea al kardex una sola vez
+     * (antes marcar una compra como entregada no sumaba nada al inventario).
+     */
+    private function receive(Buy $buy): void
+    {
+        $locked = Buy::query()->whereKey($buy->id)->lockForUpdate()->firstOrFail();
+        if ($locked->received_at !== null) {
+            return;
+        }
+
+        $ledger = app(StockLedger::class);
+        foreach ($locked->buyDetails()->with('product')->orderBy('id_products')->get() as $detail) {
+            $ledger->move($detail->product, (int) $detail->quantity, StockMovement::PURCHASE, $locked, 'Compra '.$locked->voucher_number);
+        }
+
+        $locked->forceFill(['received_at' => now()])->save();
     }
 }

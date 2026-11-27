@@ -3,9 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Concerns\HasBranchScope;
+use App\Inventory\StockLedger;
 use App\Models\Category;
 use App\Models\Products;
+use App\Models\StockMovement;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Exists;
@@ -75,10 +78,18 @@ class ProductsController extends Controller
             $imagePath = $request->file('image')->store('products', 'public');
         }
 
-        Products::create([
-            ...$validatedData,
-            'image' => $imagePath,
-        ]);
+        // El stock inicial entra por el kardex (movimiento "Saldo inicial"), no como un número suelto.
+        DB::transaction(function () use ($validatedData, $imagePath): void {
+            $product = Products::create([
+                ...$validatedData,
+                'stock' => 0,
+                'image' => $imagePath,
+            ]);
+
+            if ((int) $validatedData['stock'] > 0) {
+                app(StockLedger::class)->move($product, (int) $validatedData['stock'], StockMovement::INITIAL, null, 'Alta del producto');
+            }
+        });
 
         return to_route('products.index');
     }
@@ -113,19 +124,28 @@ class ProductsController extends Controller
             $imagePath = $request->file('image')->store('products', 'public');
         }
 
-        $products->update([
-            'id_categories' => $validatedData['id_categories'],
-            'code' => $validatedData['code'] ?? $products->code,
-            'name' => $validatedData['name'],
-            'description' => $validatedData['description'],
-            'image' => $imagePath,
-            'unit_price' => $validatedData['unit_price'],
-            'higher_price' => $validatedData['higher_price'],
-            'stock' => $validatedData['stock'],
-            'expiration_date' => $validatedData['expiration_date'],
-            'promotion_discount' => $validatedData['promotion_discount'],
-            'state' => $validatedData['state'],
-        ]);
+        DB::transaction(function () use ($products, $validatedData, $imagePath): void {
+            $products->update([
+                'id_categories' => $validatedData['id_categories'],
+                'code' => $validatedData['code'] ?? $products->code,
+                'name' => $validatedData['name'],
+                'description' => $validatedData['description'],
+                'image' => $imagePath,
+                'unit_price' => $validatedData['unit_price'],
+                'higher_price' => $validatedData['higher_price'],
+                'expiration_date' => $validatedData['expiration_date'],
+                'promotion_discount' => $validatedData['promotion_discount'],
+                'state' => $validatedData['state'],
+            ]);
+
+            // Cambiar el stock desde la ficha es un ajuste de inventario: queda en el kardex con quién lo
+            // hizo (antes se sobrescribía sin rastro). Se calcula contra el saldo actual, bajo bloqueo.
+            $current = (int) Products::query()->whereKey($products->id)->lockForUpdate()->value('stock');
+            $delta = (int) $validatedData['stock'] - $current;
+            if ($delta !== 0) {
+                app(StockLedger::class)->move($products, $delta, StockMovement::ADJUSTMENT, null, 'Ajuste desde la ficha del producto');
+            }
+        });
 
         return to_route('products.index');
     }

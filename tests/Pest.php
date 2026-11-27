@@ -1,11 +1,13 @@
 <?php
 
+use App\Inventory\StockLedger;
 use App\Models\Branch;
 use App\Models\Category;
 use App\Models\Customer;
 use App\Models\Products;
 use App\Models\Sale;
 use App\Models\SaleDetail;
+use App\Models\StockMovement;
 use App\Models\User;
 use Database\Seeders\SystemUserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -92,19 +94,27 @@ function makeProduct(Branch $branch, array $attributes = []): Products
         'description' => 'Prueba',
     ]);
 
-    return Products::create([
+    $stock = (int) ($attributes['stock'] ?? 50);
+    $product = Products::create([
         'id_categories' => $category->id,
         'code' => 'P-'.uniqid(),
         'name' => 'Producto '.uniqid(),
         'description' => 'Prueba',
         'unit_price' => 10,
         'higher_price' => 9,
-        'stock' => 50,
         'expiration_date' => now()->addYear()->toDateString(),
         'promotion_discount' => 0,
         'state' => 'active',
         ...$attributes,
+        'stock' => 0,
     ]);
+
+    // El stock entra por el kardex, como en la aplicación.
+    if ($stock > 0) {
+        app(StockLedger::class)->move($product, $stock, StockMovement::INITIAL);
+    }
+
+    return $product;
 }
 
 function salePayload(Customer $customer, User $seller, array $attributes = []): array
