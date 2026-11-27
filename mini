@@ -129,6 +129,9 @@ setup() {
     fi
     como_owner php artisan migrate --force
     $demo && como_owner php artisan db:seed --force
+    # public/storage debe ser el enlace a storage/app/public: una carpeta vacía en su lugar deja sin servir
+    # logos, portadas y fotos de productos (pasó en este proyecto).
+    if [[ -d public/storage && ! -L public/storage ]] && [[ -z "$(ls -A public/storage)" ]]; then rmdir public/storage; fi
     [[ -e public/storage || -L public/storage ]] || en_app php artisan storage:link
 
     "${COMPOSE[@]}" up -d --wait "${APP_SERVICES[@]}"

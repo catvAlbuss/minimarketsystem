@@ -48,7 +48,7 @@ const link =
     <footer class="mt-12 bg-rail text-rail-foreground md:mt-16">
         <div class="h-1.5 bg-brand" aria-hidden="true" />
         <div
-            class="mx-auto grid max-w-screen-2xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr]"
+            class="grid w-full gap-10 px-4 py-12 sm:px-6 md:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr] lg:px-8 2xl:px-12"
         >
             <div class="space-y-3">
                 <img
@@ -150,7 +150,7 @@ const link =
         </div>
         <div class="border-t border-rail-foreground/15">
             <p
-                class="mx-auto max-w-screen-2xl px-4 py-5 text-xs text-rail-muted sm:px-6"
+                class="w-full px-4 py-5 text-xs text-rail-muted sm:px-6 lg:px-8 2xl:px-12"
             >
                 © {{ year }} {{ name }} · Tienda en línea con Hyper
             </p>

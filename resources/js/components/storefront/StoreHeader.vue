@@ -108,7 +108,7 @@ defineExpose({
         class="sticky top-0 z-30 border-b border-border bg-card text-card-foreground"
     >
         <div
-            class="mx-auto grid max-w-screen-2xl grid-cols-[auto_1fr_auto] items-center gap-x-2 gap-y-2 px-4 py-2 sm:px-6 md:grid-cols-[auto_auto_1fr_auto] md:gap-x-4 md:py-3 lg:gap-x-5"
+            class="grid w-full grid-cols-[auto_1fr_auto] items-center gap-x-2 gap-y-2 px-4 py-2 sm:px-6 md:grid-cols-[auto_auto_1fr_auto] md:gap-x-4 md:py-3 lg:gap-x-5 lg:px-8 2xl:px-12"
         >
             <button
                 type="button"

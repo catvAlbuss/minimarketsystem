@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { Link, router } from '@inertiajs/vue3';
 import { LogOut, Settings } from 'lucide-vue-next';
-import Swal from 'sweetalert2';
 import {
     DropdownMenuGroup,
     DropdownMenuItem,
@@ -9,6 +8,7 @@ import {
     DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
 import UserInfo from '@/components/UserInfo.vue';
+import { useAlerts } from '@/composables/useAlerts';
 import { edit } from '@/routes/profile';
 import type { User } from '@/types';
 
@@ -16,24 +16,20 @@ type Props = {
     user: User;
 };
 
-const handleLogout = () => {
-    Swal.fire({
-        title: '¿Cerrar sesión?',
-        text: 'Se cerrará tu sesión actual.',
-        icon: 'question',
-        showCancelButton: true,
-        confirmButtonText: 'Sí, cerrar sesión',
-        cancelButtonText: 'Cancelar',
-        confirmButtonColor: '#2563eb',
-        cancelButtonColor: '#64748b',
-    }).then((result) => {
-        if (!result.isConfirmed) {
-            return;
-        }
+const alerts = useAlerts();
 
-        router.flushAll();
-        router.post('/logout');
-    });
+const handleLogout = async () => {
+    const confirmed = await alerts.confirm(
+        '¿Cerrar sesión?',
+        'Para volver a entrar necesitarás tu correo y contraseña.',
+        { confirmText: 'Sí, cerrar sesión' },
+    );
+    if (!confirmed) {
+        return;
+    }
+
+    router.flushAll();
+    router.post('/logout');
 };
 
 defineProps<Props>();

@@ -65,6 +65,10 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             Route::post('cash/{session}/close', [CashSessionController::class, 'close'])->name('cash.close');
             Route::post('expenses', [ExpenseController::class, 'store'])->name('expenses.store');
         });
+        // Ticket de la venta: imprimir en la ticketera o enviar por correo (opcional).
+        Route::get('sales/{sale}/ticket', [SaleController::class, 'ticket'])->middleware('permission:view sales')->name('sales.ticket');
+        Route::post('sales/{sale}/email-ticket', [SaleController::class, 'emailTicket'])
+            ->middleware(['permission:create sales', 'throttle:20,1'])->name('sales.email-ticket');
         Route::get('sales/scan', [SaleController::class, 'scan'])->middleware('permission:create sales')->name('sales.scan');
         Route::get('sales/history', [SaleController::class, 'history'])->middleware('permission:view sales')->name('sales.history');
         Route::get('sales/{sale}/payment-capture', [SaleController::class, 'paymentCapture'])->middleware('permission:view sales')->name('sales.payment-capture');

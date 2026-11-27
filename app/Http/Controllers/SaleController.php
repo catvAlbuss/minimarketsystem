@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Actions\Sales\CreatePosSale;
+use App\Branding\Branding;
 use App\Catalog\ProductCodeResolver;
 use App\Concerns\HasBranchScope;
 use App\Http\Requests\Sales\StorePosSaleRequest;
+use App\Mail\SaleReceipt;
 use App\Models\Branch;
 use App\Models\Category;
 use App\Models\Customer;
@@ -13,11 +15,13 @@ use App\Models\Products;
 use App\Models\Sale;
 use App\Models\User;
 use App\Reports\ReportPeriod;
+use App\Tenancy\TenantContext;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -155,6 +159,38 @@ class SaleController extends Controller
         $pdf = Pdf::loadView('pdf.sale_ticket', compact('sale'));
 
         return $pdf->stream('ticket_venta_'.$sale->voucher_number.'.pdf');
+    }
+
+    /**
+     * Ticket para la ticketera térmica (80 o 58 mm), en HTML: el navegador lo imprime en la impresora
+     * predeterminada (?print=1 imprime al abrir; con Chrome --kiosk-printing, sin preguntar).
+     */
+    public function ticket(Request $request, Sale $sale, TenantContext $context)
+    {
+        $this->authorize('view', $sale);
+        $sale->load(['saleDetails.product', 'customer', 'user:id,name,lastname', 'branch']);
+        $tenant = $context->getOrFail();
+
+        return response()->view('tickets.sale', [
+            'sale' => $sale,
+            'storeName' => $tenant->name,
+            'logoUrl' => Branding::of($tenant)->toArray()['logo_url'],
+            'autoPrint' => $request->boolean('print'),
+            'paper' => $request->query('paper') === '58' ? '58' : '80',
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    /** Envía el ticket por correo al cliente (opcional, a pedido en la caja). */
+    public function emailTicket(Request $request, Sale $sale, TenantContext $context): JsonResponse
+    {
+        $this->authorize('view', $sale);
+        $data = $request->validate(['email' => ['required', 'email:rfc', 'max:120']], [
+            'email.email' => 'Revisa el correo: parece incompleto.',
+        ]);
+
+        Mail::to($data['email'])->queue(new SaleReceipt($sale, $context->getOrFail()));
+
+        return response()->json(['message' => "Ticket enviado a {$data['email']}."]);
     }
 
     /** Historial de ventas (antes en /sales/{id}, con un id que se ignoraba). */

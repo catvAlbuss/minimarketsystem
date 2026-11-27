@@ -34,5 +34,10 @@ class DatabaseSeeder extends Seeder
 
             app(TenantContext::class)->run($tenant, fn () => $this->call(DemoSeeder::class));
         }
+
+        // Empresa con 3 sedes, 21 días de operación y todo lo necesario para recorrer cada vista.
+        if (app()->environment('local')) {
+            $this->call(MultisedeDemoSeeder::class);
+        }
     }
 }

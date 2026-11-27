@@ -71,7 +71,7 @@ const pageButton =
 
         <div
             v-if="loading"
-            class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-6"
+            class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-6 2xl:grid-cols-8"
             aria-hidden="true"
         >
             <div
@@ -140,7 +140,7 @@ const pageButton =
 
         <ul
             v-else
-            class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-6"
+            class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-6 2xl:grid-cols-8"
         >
             <li
                 v-for="(product, index) in products"

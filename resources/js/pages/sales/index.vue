@@ -25,6 +25,7 @@ import RoutePlate from '@/components/hyper/RoutePlate.vue';
 import PosCheckoutDialog from '@/components/pos/PosCheckoutDialog.vue';
 import PosKey from '@/components/pos/PosKey.vue';
 import PosProductTile from '@/components/pos/PosProductTile.vue';
+import PosSaleDone from '@/components/pos/PosSaleDone.vue';
 import PosTicket from '@/components/pos/PosTicket.vue';
 import PosTicketDrawer from '@/components/pos/PosTicketDrawer.vue';
 import {
@@ -346,10 +347,15 @@ watch(showCheckout, (isOpen) => {
     if (!isOpen) focusSearch();
 });
 
+// Venta terminada: imprimir el ticket en la ticketera, enviarlo por correo o seguir vendiendo.
+const doneSaleId = ref<number | null>(null);
+const doneTotal = ref(0);
+const showDone = ref(false);
+
 const onSold = (saleId: number) => {
-    // Comprobante para imprimir en otra pestaña.
-    window.open(`/sales/${saleId}/print`, '_blank');
-    void alerts.toast(`Venta registrada: S/ ${grandTotal.value.toFixed(2)}`);
+    doneSaleId.value = saleId;
+    doneTotal.value = grandTotal.value;
+    showDone.value = true;
     cart.value = [];
     lastAddedId.value = null;
     scanStatus.value = null;
@@ -728,6 +734,12 @@ const skeletonTiles = 12;
             :customers="customers"
             @sold="onSold"
             @settled="onSaleSettled"
+        />
+        <PosSaleDone
+            v-model:open="showDone"
+            :sale-id="doneSaleId"
+            :total="doneTotal"
+            @next="focusSearch"
         />
     </AppLayout>
 </template>

@@ -314,7 +314,7 @@ const goOffers = () => {
         </StoreHeader>
 
         <div class="border-b border-border bg-card lg:hidden">
-            <div class="mx-auto max-w-screen-2xl px-4 sm:px-6">
+            <div class="w-full px-4 sm:px-6 lg:px-8 2xl:px-12">
                 <BranchButton
                     variant="bar"
                     :branch-name="selectedBranch?.name ?? null"
@@ -325,7 +325,7 @@ const goOffers = () => {
         </div>
 
         <main
-            class="mx-auto max-w-screen-2xl space-y-8 px-4 pt-4 pb-6 sm:px-6 md:space-y-12 md:pt-6"
+            class="w-full space-y-8 px-4 pt-4 pb-6 sm:px-6 md:space-y-12 md:pt-6 lg:px-8 2xl:px-12"
         >
             <h1 class="sr-only">{{ storeName }}: compra en línea</h1>
 

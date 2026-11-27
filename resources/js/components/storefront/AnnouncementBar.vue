@@ -22,7 +22,7 @@ const whatsappHref = () =>
 <template>
     <div class="bg-brand text-brand-foreground">
         <ul
-            class="mx-auto flex h-9 max-w-screen-2xl items-center justify-center gap-x-8 overflow-hidden px-4 text-[0.8125rem] font-semibold sm:px-6 md:justify-between"
+            class="flex h-9 w-full items-center justify-center gap-x-8 overflow-hidden px-4 text-[0.8125rem] font-semibold sm:px-6 md:justify-between lg:px-8 2xl:px-12"
         >
             <li
                 v-if="hoursText"
