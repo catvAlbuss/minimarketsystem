@@ -26,9 +26,13 @@ final class ReceivePurchase
                 return;
             }
 
-            foreach ($locked->buyDetails()->with('product')->orderBy('id_products')->get() as $detail) {
-                $this->ledger->move($detail->product, (int) $detail->quantity, StockMovement::PURCHASE, $locked, 'Compra '.$locked->voucher_number);
-            }
+            $this->ledger->moveMany(
+                $locked->buyDetails()->groupBy('id_products')->selectRaw('id_products, SUM(quantity) AS quantity')
+                    ->pluck('quantity', 'id_products')->map(fn ($quantity) => (int) $quantity)->all(),
+                StockMovement::PURCHASE,
+                $locked,
+                'Compra '.$locked->voucher_number,
+            );
 
             $locked->forceFill(['received_at' => now()])->save();
         });

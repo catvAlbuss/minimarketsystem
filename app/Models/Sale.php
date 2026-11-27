@@ -96,15 +96,19 @@ class Sale extends Model
 
     /**
      * Devuelve al inventario las unidades de la venta, con su movimiento en el kardex
-     * (en orden de producto: sin deadlocks).
+     * (en una sola operación y en orden de producto: sin deadlocks).
      */
     public function releaseStock(?string $reason = null): void
     {
         $ledger = app(StockLedger::class);
 
-        foreach ($this->saleDetails()->with('product')->orderBy('id_products')->get() as $detail) {
-            $ledger->move($detail->product, (int) $detail->quantity, StockMovement::RELEASE, $this, $reason);
-        }
+        $ledger->moveMany(
+            $this->saleDetails()->groupBy('id_products')->selectRaw('id_products, SUM(quantity) AS quantity')
+                ->pluck('quantity', 'id_products')->map(fn ($quantity) => (int) $quantity)->all(),
+            StockMovement::RELEASE,
+            $this,
+            $reason,
+        );
     }
 
     public function branch(): BelongsTo

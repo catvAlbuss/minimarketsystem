@@ -71,7 +71,7 @@ final class UpdateProduct
 
             // Cambiar el stock desde la ficha es un ajuste de inventario: queda en el kardex con quién lo
             // hizo (antes se sobrescribía sin rastro). Se calcula contra el saldo actual, bajo bloqueo.
-            $current = (int) Products::query()->whereKey($product->id)->lockForUpdate()->value('stock');
+            $current = (int) Products::query()->whereKey($product->id)->lock(StockLedger::LOCK)->value('stock');
             $delta = (int) $data['stock'] - $current;
             if ($delta !== 0) {
                 $this->ledger->move($product, $delta, StockMovement::ADJUSTMENT, null, 'Ajuste desde la ficha del producto');

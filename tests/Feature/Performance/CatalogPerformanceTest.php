@@ -108,3 +108,26 @@ test('compras lista los productos por reponer con tope, los más urgentes primer
             ->where('low_stock_products.0.stock', 0)
             ->missing('low_stock_products.0.description'));
 });
+
+test('una venta en caja hace las mismas consultas con 1 línea que con 20 (cajas simultáneas bloquean menos tiempo)', function () {
+    $productos = collect(range(1, 20))->map(fn () => makeProduct($this->branch, ['stock' => 100]));
+    $guest = Customer::where('email', Customer::GUEST_EMAIL)->value('id');
+    $vender = function (array $items) use ($guest): int {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->actingAs($this->cajero)->postJson(route('sales.store'), [
+            'id_customers' => $guest, 'payment_method' => 'cash', 'voucher' => 'ticket', 'items' => $items,
+        ])->assertOk();
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+
+    $vender([['id' => $productos[0]->id, 'quantity' => 1]]); // calienta la caché de permisos
+    $unaLinea = $vender([['id' => $productos[0]->id, 'quantity' => 1]]);
+    $veinteLineas = $vender($productos->map(fn ($p) => ['id' => $p->id, 'quantity' => 2])->all());
+
+    expect($veinteLineas)->toBe($unaLinea)
+        ->and(StockMovement::where('type', StockMovement::SALE)->count())->toBe(22)
+        ->and($productos[19]->fresh()->stock)->toBe(98);
+});

@@ -49,7 +49,7 @@ final class CreatePosSale
                 ->with('category')
                 ->whereIn('id', $quantities->keys())
                 ->orderBy('id') // mismo orden de bloqueo que el checkout online: sin deadlocks
-                ->lockForUpdate()
+                ->lock(StockLedger::LOCK)
                 ->get()
                 ->keyBy('id');
 
@@ -118,17 +118,13 @@ final class CreatePosSale
                 'delivery_fee' => $deliveryFee,
             ]);
 
-            foreach ($lines as $line) {
-                SaleDetail::create([
-                    'id_sales' => $sale->id,
-                    'id_products' => $line['product']->id,
-                    'quantity' => $line['quantity'],
-                    'discount' => $line['discount'],
-                    'sub_total' => $line['sub_total'],
-                ]);
-
-                $this->ledger->move($line['product'], -$line['quantity'], StockMovement::SALE, $sale);
-            }
+            // Líneas y stock en lote: menos idas y vueltas con las filas de producto bloqueadas.
+            SaleDetail::insertLines($sale, $lines);
+            $this->ledger->moveMany(
+                collect($lines)->mapWithKeys(fn (array $line) => [$line['product']->id => -$line['quantity']])->all(),
+                StockMovement::SALE,
+                $sale,
+            );
 
             return $sale;
         });

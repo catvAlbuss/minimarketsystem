@@ -100,7 +100,7 @@ final class PlaceOnlineOrder
             ->with('category')
             ->whereIn('id', $quantities->keys())
             ->orderBy('id') // orden fijo de bloqueo: evita deadlocks entre pedidos simultáneos
-            ->lockForUpdate()
+            ->lock(StockLedger::LOCK)
             ->get()
             ->keyBy('id');
 
@@ -202,17 +202,12 @@ final class PlaceOnlineOrder
             'customer_lng' => $deliveryType === 'delivery' ? ($validated['customer_lng'] ?? null) : null,
         ]);
 
-        foreach ($lines as $line) {
-            SaleDetail::create([
-                'id_sales' => $sale->id,
-                'id_products' => $line['product']->id,
-                'quantity' => $line['quantity'],
-                'discount' => $line['discount'],
-                'sub_total' => $line['sub_total'],
-            ]);
-
-            $this->ledger->move($line['product'], -$line['quantity'], StockMovement::ONLINE_ORDER, $sale);
-        }
+        SaleDetail::insertLines($sale, $lines);
+        $this->ledger->moveMany(
+            collect($lines)->mapWithKeys(fn (array $line) => [$line['product']->id => -$line['quantity']])->all(),
+            StockMovement::ONLINE_ORDER,
+            $sale,
+        );
 
         return $sale->load('saleDetails.product:id,name');
     }
