@@ -37,190 +37,79 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
     // Solo usuarios globales o con sucursal asignada (S-H6). Además de estos permisos de Spatie,
     // cada acción sobre un registro pasa por su Policy, que compara la sucursal (S-H7).
     Route::middleware('branch.assigned')->group(function (): void {
+        /*
+         * Cada módulo es una página (index) con modales para crear y editar: solo se registran las
+         * acciones que existen. Antes se registraban create/show/edit vacíos y, por el orden,
+         * /products/create caía en show() y /users/create daba error 500 (S-M6).
+         */
 
-        Route::middleware(['permission:view products'])->group(function (): void {
-            Route::resource('products', ProductsController::class)->only(['index', 'show']);
-        });
-
-        // ==================== SALES & VENTAS (Cajero, Asistente, Admin, etc.) ====================
-        Route::middleware(['permission:view sales'])->group(function (): void {
-            Route::get('sales/{sale}/payment-capture', [SaleController::class, 'paymentCapture'])->name('sales.payment-capture');
-            Route::resource('sales', SaleController::class)->only(['index', 'show']);
-        });
-
-        Route::middleware(['permission:create sales'])->group(function (): void {
-            Route::resource('sales', SaleController::class)->only(['create', 'store']);
-        });
-
-        Route::middleware(['permission:confirm sales'])->group(function (): void {
+        // ── Ventas ──────────────────────────────────────────────────────────
+        Route::get('sales/history', [SaleController::class, 'history'])->middleware('permission:view sales')->name('sales.history');
+        Route::get('sales/{sale}/payment-capture', [SaleController::class, 'paymentCapture'])->middleware('permission:view sales')->name('sales.payment-capture');
+        Route::middleware('permission:confirm sales')->group(function (): void {
             Route::get('sales/{sale}/print', [SaleController::class, 'print'])->name('sales.print');
             Route::post('sales/{sale}/confirm', [SaleController::class, 'confirm'])->name('sales.confirm');
-            // Aprobar/rechazar ventas online
             Route::post('sales/{sale}/approve', [SaleController::class, 'approve'])->name('sales.approve');
             Route::post('sales/{sale}/reject', [SaleController::class, 'reject'])->name('sales.reject');
-            // Gestionar envíos
             Route::post('sales/{sale}/ship', [SaleController::class, 'ship'])->name('sales.ship');
             Route::post('sales/{sale}/in-transit', [SaleController::class, 'inTransit'])->name('sales.in-transit');
             Route::post('sales/{sale}/deliver', [SaleController::class, 'deliver'])->name('sales.deliver');
         });
+        Route::resource('sales', SaleController::class)
+            ->only(['index', 'store', 'update', 'destroy'])
+            ->middlewareFor('index', 'permission:view sales')
+            ->middlewareFor('store', 'permission:create sales')
+            ->middlewareFor('update', 'permission:edit sales')
+            ->middlewareFor('destroy', 'permission:delete sales');
 
-        Route::middleware(['permission:edit sales'])->group(function (): void {
-            Route::resource('sales', SaleController::class)->only(['edit', 'update']);
-        });
+        // ── Compras ─────────────────────────────────────────────────────────
+        Route::post('buys/order', [BuyController::class, 'order'])->middleware('permission:create buys')->name('buys.order');
+        Route::get('buy_details', [BuyDetailController::class, 'index'])->middleware('permission:view buys')->name('buy_details.index');
+        Route::resource('buys', BuyController::class)
+            ->only(['index', 'store', 'update', 'destroy'])
+            ->middlewareFor('index', 'permission:view buys')
+            ->middlewareFor('store', 'permission:create buys')
+            ->middlewareFor('update', 'permission:edit buys')
+            ->middlewareFor('destroy', 'permission:delete buys');
 
-        Route::middleware(['permission:delete sales'])->group(function (): void {
-            Route::resource('sales', SaleController::class)->only(['destroy']);
-        });
+        // ── Catálogo y personas: mismo patrón para cada módulo ──────────────
+        $modules = [
+            'products' => [ProductsController::class, 'products'],
+            'categories' => [CategoryController::class, 'categories'],
+            'promotions' => [PromotionController::class, 'promotions'],
+            'providers' => [ProviderController::class, 'providers'],
+            'customers' => [CustomerController::class, 'customers'],
+            'branches' => [BranchController::class, 'branches'],
+            'users' => [UserController::class, 'users'],
+        ];
 
-        // ==================== COMPRAS / BUYS (Asistente, Cajero, Admin) ====================
-        Route::middleware(['permission:view buys'])->group(function (): void {
-            Route::resource('buys', BuyController::class)->only(['index']);
-            Route::resource('buy_details', BuyDetailController::class)->only(['index']);
-        });
+        // Búsqueda de cliente por DNI/RUC en caja: POST (con CSRF) porque puede registrar al cliente.
+        Route::post('customers/lookup', [CustomerController::class, 'lookup'])
+            ->middleware('permission:create customers')
+            ->name('customers.lookup');
 
-        Route::middleware(['permission:create buys'])->group(function (): void {
-            Route::resource('buys', BuyController::class)->only(['create', 'store']);
-            Route::post('buys/order', [BuyController::class, 'order'])->name('buys.order');
-        });
+        foreach ($modules as $name => [$controller, $permission]) {
+            Route::resource($name, $controller)
+                ->only(['index', 'store', 'update', 'destroy'])
+                ->middlewareFor('index', "permission:view {$permission}")
+                ->middlewareFor('store', "permission:create {$permission}")
+                ->middlewareFor('update', "permission:edit {$permission}")
+                ->middlewareFor('destroy', "permission:delete {$permission}");
+        }
 
-        Route::middleware(['permission:edit buys'])->group(function (): void {
-            Route::resource('buys', BuyController::class)->only(['edit', 'update']);
-        });
-
-        Route::middleware(['permission:delete buys'])->group(function (): void {
-            Route::resource('buys', BuyController::class)->only(['destroy']);
-        });
-
-        // ==================== INVENTARIO / PRODUCTS MANAGEMENT ====================
-        Route::middleware(['permission:create products'])->group(function (): void {
-            Route::resource('products', ProductsController::class)->only(['create', 'store']);
-        });
-
-        Route::middleware(['permission:edit products'])->group(function (): void {
-            Route::resource('products', ProductsController::class)->only(['edit', 'update']);
-        });
-
-        Route::middleware(['permission:delete products'])->group(function (): void {
-            Route::resource('products', ProductsController::class)->only(['destroy']);
-        });
-
-        // ==================== CATEGORÍAS (Admin, Logistic, etc.) ====================
-        Route::middleware(['permission:view categories'])->group(function (): void {
-            Route::resource('categories', CategoryController::class)->only(['index', 'show']);
-        });
-
-        Route::middleware(['permission:create categories'])->group(function (): void {
-            Route::resource('categories', CategoryController::class)->only(['create', 'store']);
-        });
-
-        Route::middleware(['permission:edit categories'])->group(function (): void {
-            Route::resource('categories', CategoryController::class)->only(['edit', 'update']);
-        });
-
-        Route::middleware(['permission:delete categories'])->group(function (): void {
-            Route::resource('categories', CategoryController::class)->only(['destroy']);
-        });
-
-        // ==================== PROMOCIONES (Cajero, Asistente, Admin) ====================
-        Route::middleware(['permission:view promotions'])->group(function (): void {
-            Route::resource('promotions', PromotionController::class)->only(['index', 'show']);
-        });
-
-        Route::middleware(['permission:create promotions'])->group(function (): void {
-            Route::resource('promotions', PromotionController::class)->only(['create', 'store']);
-        });
-
-        Route::middleware(['permission:edit promotions'])->group(function (): void {
-            Route::resource('promotions', PromotionController::class)->only(['edit', 'update']);
-        });
-
-        Route::middleware(['permission:delete promotions'])->group(function (): void {
-            Route::resource('promotions', PromotionController::class)->only(['destroy']);
-        });
-
-        // ==================== PROVEEDORES (Asistente, Cajero, Logistic, Admin) ====================
-        Route::middleware(['permission:view providers'])->group(function (): void {
-            Route::resource('providers', ProviderController::class)->only(['index', 'show']);
-        });
-
-        Route::middleware(['permission:create providers'])->group(function (): void {
-            Route::resource('providers', ProviderController::class)->only(['create', 'store']);
-        });
-
-        Route::middleware(['permission:edit providers'])->group(function (): void {
-            Route::resource('providers', ProviderController::class)->only(['edit', 'update']);
-        });
-
-        Route::middleware(['permission:delete providers'])->group(function (): void {
-            Route::resource('providers', ProviderController::class)->only(['destroy']);
-        });
-
-        // ==================== CLIENTES (Cajero, Admin) ====================
-        Route::middleware(['permission:view customers'])->group(function (): void {
-            Route::resource('customers', CustomerController::class)->only(['index', 'show']);
-            Route::get('customers-api/search', [CustomerController::class, 'search'])->name('customers.search');
-        });
-
-        Route::middleware(['permission:create customers'])->group(function (): void {
-            Route::resource('customers', CustomerController::class)->only(['create', 'store']);
-        });
-
-        Route::middleware(['permission:edit customers'])->group(function (): void {
-            Route::resource('customers', CustomerController::class)->only(['edit', 'update']);
-        });
-
-        Route::middleware(['permission:delete customers'])->group(function (): void {
-            Route::resource('customers', CustomerController::class)->only(['destroy']);
-        });
-
-        // ==================== SUCURSALES (Global roles only) ====================
-        Route::middleware(['permission:view branches'])->group(function (): void {
-            Route::resource('branches', BranchController::class)->only(['index']);
-        });
-
-        Route::middleware(['permission:create branches'])->group(function (): void {
-            Route::resource('branches', BranchController::class)->only(['create', 'store']);
-        });
-
-        Route::middleware(['permission:edit branches'])->group(function (): void {
-            Route::resource('branches', BranchController::class)->only(['edit', 'update']);
-        });
-
-        Route::middleware(['permission:delete branches'])->group(function (): void {
-            Route::resource('branches', BranchController::class)->only(['destroy']);
-        });
-
-        // ==================== USUARIOS/PERSONAL (Admin roles only) ====================
-        Route::middleware(['permission:view users'])->group(function (): void {
-            Route::resource('users', UserController::class)->only(['index', 'show']);
-        });
-
-        Route::middleware(['permission:create users'])->group(function (): void {
-            Route::resource('users', UserController::class)->only(['create', 'store']);
-        });
-
-        Route::middleware(['permission:edit users'])->group(function (): void {
-            Route::resource('users', UserController::class)->only(['edit', 'update']);
-        });
-
-        Route::middleware(['permission:delete users'])->group(function (): void {
-            Route::resource('users', UserController::class)->only(['destroy']);
-        });
-
-        // ==================== REPORTES Y ANALYTICS (Admin, Management) ====================
-        Route::middleware(['permission:view reports'])->group(function (): void {
+        // ── Reportes y analítica ────────────────────────────────────────────
+        Route::middleware('permission:view reports')->group(function (): void {
             Route::get('reports/sales', [DashboardController::class, 'salesReport'])->name('reports.sales');
             Route::get('reports/products', [DashboardController::class, 'productsReport'])->name('reports.products');
             Route::get('reports/providers', [DashboardController::class, 'providersReport'])->name('reports.providers');
             Route::get('reports/staff', [DashboardController::class, 'staffReport'])->name('reports.staff');
         });
 
-        Route::middleware(['permission:view analytics'])->group(function (): void {
+        Route::middleware('permission:view analytics')->group(function (): void {
             Route::get('analytics/top-products', [DashboardController::class, 'topProducts'])->name('analytics.top-products');
             Route::get('analytics/top-combos', [DashboardController::class, 'topCombos'])->name('analytics.top-combos');
             Route::get('analytics/staff-performance', [DashboardController::class, 'staffPerformance'])->name('analytics.staff-performance');
         });
-
     }); // branch.assigned
 });
 

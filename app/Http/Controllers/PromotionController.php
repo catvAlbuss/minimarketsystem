@@ -36,8 +36,6 @@ class PromotionController extends Controller
         ]);
     }
 
-    public function create() {}
-
     public function store(Request $request)
     {
         $validated = $request->validate([
@@ -69,10 +67,6 @@ class PromotionController extends Controller
 
         return to_route('promotions.index');
     }
-
-    public function show(Promotion $promotion) {}
-
-    public function edit(Promotion $promotion) {}
 
     public function update(Request $request, string $id_promotion)
     {

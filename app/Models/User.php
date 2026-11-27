@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Database\Factories\UserFactory;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -14,7 +15,11 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
 use Spatie\Permission\Traits\HasRoles;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
-class User extends Authenticatable
+/**
+ * MustVerifyEmail: el middleware `verified` de las rutas ahora sí exige correo verificado, y cambiar el
+ * correo desde el perfil obliga a verificarlo de nuevo (antes la verificación no hacía nada, S-L3).
+ */
+class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
     // SE AGREGA HasRoles DENTRO DEL MODELO PARA ACTIVAR LA FUNCIONALIDAD

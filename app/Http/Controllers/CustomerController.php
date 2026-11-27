@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use Illuminate\Container\Attributes\Log;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Inertia\Inertia;
@@ -32,72 +34,58 @@ class CustomerController extends Controller
     }
 
     /**
-     * Search for customer by DNI/RUC
+     * Busca un cliente por DNI (8 dígitos) o RUC (11) para la caja: primero en la base, si no en la API
+     * de consultas, y lo registra. Es POST con CSRF porque crea registros: antes un GET sin validar
+     * podía crearlos desde otra página y un RUC rompía la columna de 8 caracteres (S-M8).
      */
-    public function search(Request $request)
+    public function lookup(Request $request): JsonResponse
     {
-        $document = $request->query('document');
+        $document = $request->validate([
+            'document' => ['required', 'string', 'regex:/^(\d{8}|\d{11})$/'],
+        ], [
+            'document.regex' => 'Escribe un DNI de 8 dígitos o un RUC de 11.',
+        ])['document'];
 
-        if (! $document) {
-            return response()->json(['success' => false, 'message' => 'Documento requerido']);
+        $fields = ['id', 'dni', 'document_type', 'name', 'last_name', 'address'];
+
+        $customer = Customer::query()->where('dni', $document)->first($fields);
+        if ($customer !== null) {
+            return response()->json(['success' => true, ...$customer->toArray()]);
         }
 
-        // 1. Buscamos en DB local primero (DNI o RUC guardado en campo dni)
-        $customer = Customer::where('dni', $document)->first();
-
-        if ($customer) {
-            return response()->json(array_merge(['success' => true], $customer->toArray()));
-        }
-
-        // 2. Si no existe en DB, llamamos a API Perú
         $token = config('services.apis_peru.token');
-
         if (! $token) {
-            return response()->json(['success' => false, 'message' => 'Token de API Perú no configurado. Permitiendo registro manual.']);
+            return response()->json(['success' => false, 'message' => 'La consulta de DNI/RUC no está configurada. Registra al cliente manualmente.']);
         }
 
         $isRuc = strlen($document) === 11;
-        $endpoint = $isRuc ? "https://dniruc.apisperu.com/api/v1/ruc/{$document}?token={$token}" : "https://dniruc.apisperu.com/api/v1/dni/{$document}?token={$token}";
 
         try {
-            $response = Http::get($endpoint);
-
-            if ($response->successful() && $response->json('success') !== false) {
-                $data = $response->json();
-
-                // Extraer nombre según si es DNI o RUC
-                $name = $isRuc ? $data['razonSocial'] : $data['nombres'];
-                $lastName = $isRuc ? '-' : ($data['apellidoPaterno'].' '.$data['apellidoMaterno']);
-                $address = $isRuc ? ($data['direccion'] ?? 'S/N') : 'S/N';
-
-                // 3. Crear el cliente automáticamente en la BD
-                $newCustomer = Customer::create([
-                    'dni' => $document,
-                    'name' => $name,
-                    'last_name' => $lastName,
-                    'birthday' => now(), // Default
-                    'email' => $document.'@cliente.com', // Default
-                    'phone' => '000000000', // Default
-                    'address' => $address,
-                    'score' => 0,
-                    'state' => 'active',
-                ]);
-
-                return response()->json(array_merge(['success' => true], $newCustomer->toArray()));
-            }
-
-            return response()->json(['success' => false, 'message' => 'No se encontró el documento en API Perú. Verifique el número e intente de nuevo o regístrelo manualmente.']);
-        } catch (\Exception $e) {
-            return response()->json(['success' => false, 'message' => 'Error al conectar con API Perú. Puede registrar el cliente manualmente.']);
+            $response = Http::timeout(5)->connectTimeout(3)
+                ->get('https://dniruc.apisperu.com/api/v1/'.($isRuc ? 'ruc' : 'dni')."/{$document}", ['token' => $token]);
+        } catch (ConnectionException) {
+            return response()->json(['success' => false, 'message' => 'La consulta de DNI/RUC no responde. Registra al cliente manualmente.']);
         }
-    }
 
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create()
-    {
-        //
+        if (! $response->successful() || $response->json('success') === false) {
+            return response()->json(['success' => false, 'message' => 'No se encontró el documento. Verifica el número o registra al cliente manualmente.']);
+        }
+
+        $data = $response->json();
+        $customer = Customer::query()->createOrFirst(['dni' => $document], [
+            'document_type' => $isRuc ? 'ruc' : 'dni',
+            'name' => $isRuc ? ($data['razonSocial'] ?? $document) : ($data['nombres'] ?? $document),
+            'last_name' => $isRuc ? '-' : trim(($data['apellidoPaterno'] ?? '').' '.($data['apellidoMaterno'] ?? '')),
+            'birthday' => '2000-01-01',
+            // Dominio no enrutable: antes era "@cliente.com", un dominio real que recibiría esos correos.
+            'email' => "{$document}@cliente.local",
+            'phone' => '000000000',
+            'address' => $isRuc ? ($data['direccion'] ?? 'S/N') : 'S/N',
+            'score' => 0,
+            'state' => 'active',
+        ]);
+
+        return response()->json(['success' => true, ...$customer->only($fields)]);
     }
 
     /**
@@ -140,22 +128,6 @@ class CustomerController extends Controller
     }
 
     /**
-     * Display the specified resource.
-     */
-    public function show(Customer $customer)
-    {
-        //
-    }
-
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(Customer $customer)
-    {
-        //
-    }
-
-    /**
      * Update the specified resource in storage.
      */
     public function update(Request $request, string $customerid)
@@ -190,10 +162,6 @@ class CustomerController extends Controller
         $customer->update($payload);
 
         return to_route('customers.index');
-
-        // public function update(Request $request, Customer $customer)
-        // {
-        //
     }
 
     /**
@@ -206,10 +174,5 @@ class CustomerController extends Controller
         $customer->delete();
 
         return to_route('customers.index');
-
-        // public function destroy(Customer $customer)
-        // {
-        //     //
-
     }
 }

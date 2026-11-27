@@ -7,6 +7,7 @@ use App\Models\Branch;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -37,7 +38,7 @@ class UserController extends Controller
             'phone' => ['required', 'integer', 'digits:9'],
             'address' => ['required', 'string'],
             'email' => ['required', 'string', 'email', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
+            'password' => ['required', 'string', Password::defaults(), 'confirmed'],
             'children' => ['required', 'integer'],
             'affiliate' => ['required', 'in:ONP,AFP'],
             'insured' => ['required', 'in:EsSalud,SIS'],
@@ -79,6 +80,9 @@ class UserController extends Controller
         // La columna `role` es informativa; los permisos vienen de Spatie (S-H9).
         $user->syncRoles([$validate['role']]);
 
+        // Cuenta creada por un administrador, que responde por el correo: entra ya verificada.
+        $user->forceFill(['email_verified_at' => now()])->save();
+
         return to_route('users.index');
     }
 
@@ -96,7 +100,7 @@ class UserController extends Controller
             'phone' => ['required', 'integer'],
             'address' => ['required', 'string'],
             'email' => ['required', 'string', 'email', Rule::unique('users', 'email')->ignore($user->id)],
-            'password' => ['nullable', 'string', 'min:8', 'confirmed'],
+            'password' => ['nullable', 'string', Password::defaults(), 'confirmed'],
             'children' => ['required', 'integer'],
             'affiliate' => ['required', 'in:ONP,AFP'],
             'insured' => ['required', 'in:EsSalud,SIS'],

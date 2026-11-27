@@ -27,14 +27,6 @@ class ProviderController extends Controller
     }
 
     /**
-     * Show the form for creating a new resource.
-     */
-    public function create()
-    {
-        //
-    }
-
-    /**
      * Store a newly created resource in storage.
      */
     public function store(Request $request)
@@ -69,29 +61,8 @@ class ProviderController extends Controller
     }
 
     /**
-     * Display the specified resource.
-     */
-    public function show(Provider $provider)
-    {
-        //
-    }
-
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(Provider $provider)
-    {
-        //
-    }
-
-    /**
      * Update the specified resource in storage.
      */
-
-    // public function update(Request $request, Provider $provider)
-    // {
-    //     //
-
     public function update(Request $request, string $provider)
     {
         $prov = Provider::query()->findOrFail($provider);
@@ -130,11 +101,6 @@ class ProviderController extends Controller
     /**
      * Remove the specified resource from storage.
      */
-
-    // public function destroy(Provider $provider)
-    // {
-    //     //
-
     public function destroy(Request $request, string $providerid)
     {
         //

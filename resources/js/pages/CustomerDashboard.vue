@@ -172,8 +172,8 @@ const formatDate = (date: string) => {
                     <p class="text-muted-foreground">
                         Explora nuestro catálogo y realiza tu primera compra
                     </p>
-                    <Link href="/products" class="mt-4 inline-block">
-                        <Button>Ver productos</Button>
+                    <Link href="/" class="mt-4 inline-block">
+                        <Button>Ir a la tienda</Button>
                     </Link>
                 </div>
 

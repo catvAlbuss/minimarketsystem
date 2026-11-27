@@ -166,7 +166,7 @@ const navGroups: NavGroup[] = [
             },
             {
                 title: 'Historial de ventas',
-                href: safeRouteUrl(() => sales.show.url(1)),
+                href: safeRouteUrl(() => sales.history.url()),
                 icon: Receipt,
                 permission: 'view sales',
             },

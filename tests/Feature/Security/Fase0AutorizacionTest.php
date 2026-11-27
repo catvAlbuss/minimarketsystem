@@ -27,7 +27,7 @@ test('S-H6: personal no global sin sucursal no entra al panel (antes veía todas
     $sinSucursal = staffUser('administrator', ['branch_id' => null]);
 
     $this->actingAs($sinSucursal)->get(route('products.index'))->assertForbidden();
-    $this->actingAs($sinSucursal)->get(route('sales.show', 1))->assertForbidden();
+    $this->actingAs($sinSucursal)->get(route('sales.history'))->assertForbidden();
     $this->actingAs($sinSucursal)->get(route('users.index'))->assertForbidden();
 });
 
@@ -104,7 +104,7 @@ test('S-H7: el listado de ventas del personal de A solo muestra ventas de A', fu
     $ventaA = makeSale($this->branchA);
     makeSale($this->branchB);
 
-    $this->actingAs($cajeroA)->get(route('sales.show', 1))
+    $this->actingAs($cajeroA)->get(route('sales.history'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->has('sales.data', 1)

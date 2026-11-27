@@ -148,8 +148,4 @@ class ProductsController extends Controller
         return Rule::exists('categories', 'id')
             ->when(! $this->isGlobalUser(), fn (Exists $rule) => $rule->where('id_branches', $this->currentBranchId()));
     }
-
-    public function show(Products $products) {}
-
-    public function edit(Products $products) {}
 }

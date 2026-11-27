@@ -15,6 +15,7 @@ class Customer extends Model
     protected $fillable = [
         'user_id',
         'dni',
+        'document_type',
         'name',
         'last_name',
         'birthday',

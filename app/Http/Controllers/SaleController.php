@@ -71,11 +71,6 @@ class SaleController extends Controller
         ]);
     }
 
-    public function create(Request $request)
-    {
-        // Unused now as POS is in index
-    }
-
     /**
      * Venta en caja (POS). La tienda física y la online venden del MISMO inventario: ambas bloquean
      * las filas de producto en el mismo orden y validan el stock dentro de la transacción.
@@ -234,7 +229,8 @@ class SaleController extends Controller
         return $pdf->stream('ticket_venta_'.$sale->voucher_number.'.pdf');
     }
 
-    public function show(Request $request, $id = null)
+    /** Historial de ventas (antes en /sales/{id}, con un id que se ignoraba). */
+    public function history(Request $request)
     {
         /** @var User $user */
         $user = auth()->user();
@@ -243,7 +239,8 @@ class SaleController extends Controller
 
         // Search and pagination parameters
         $search = $request->string('search')->trim();
-        $perPage = $request->integer('per_page', 20);
+        // Acotado: un per_page enorme con 4 niveles de relaciones agotaba la memoria (S-M10).
+        $perPage = min(max($request->integer('per_page', 20), 1), 100);
         $dateFrom = $request->date('date_from');
         $dateTo = $request->date('date_to');
         $status = $request->query('status');
@@ -293,8 +290,6 @@ class SaleController extends Controller
             'userRole' => $user->role,
         ]);
     }
-
-    public function edit(Sale $sale) {}
 
     /**
      * Corrige datos administrativos de una venta. El total, el IGV y la fecha no se editan: una venta

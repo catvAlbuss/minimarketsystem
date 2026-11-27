@@ -7,7 +7,7 @@ import { type BreadcrumbItem } from '@/types';
 
 const breadcrumbs: BreadcrumbItem[] = [
     { title: 'Ventas', href: '/sales' },
-    { title: 'Historial', href: '/sales/show' },
+    { title: 'Historial', href: '/sales/history' },
 ];
 
 type Sale = {

@@ -9,6 +9,7 @@ use App\Models\Provider;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
@@ -51,8 +52,6 @@ class BuyController extends Controller
         ]);
     }
 
-    public function create() {}
-
     public function store(Request $request)
     {
         $validateData = $request->validate([
@@ -81,10 +80,6 @@ class BuyController extends Controller
 
         return to_route('buys.index');
     }
-
-    public function show(Buy $buy) {}
-
-    public function edit(Buy $buy) {}
 
     public function update(Request $request, string $buyid)
     {
@@ -150,7 +145,8 @@ class BuyController extends Controller
 
         $userId = $request->user()->id;
 
-        $voucher = 'ORDER-'.time();
+        // ULID: dos órdenes en el mismo segundo chocaban con la restricción única (S-L6).
+        $voucher = 'ORDER-'.Str::upper(Str::ulid());
 
         DB::transaction(function () use ($data, $userId, $voucher, $branchId) {
             $total = 0;

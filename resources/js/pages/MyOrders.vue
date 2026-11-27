@@ -110,8 +110,8 @@ const getStatusBadge = (
                 <p class="mt-2 text-muted-foreground">
                     Realiza tu primera compra y aparecerá aquí
                 </p>
-                <Link href="/products">
-                    <Button class="mt-4">Ver productos</Button>
+                <Link href="/">
+                    <Button class="mt-4">Ir a la tienda</Button>
                 </Link>
             </div>
 

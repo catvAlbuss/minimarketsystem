@@ -2,6 +2,7 @@
 import { Head, router, useForm } from '@inertiajs/vue3';
 import axios from 'axios';
 import { computed, ref } from 'vue';
+import CustomerController from '@/actions/App/Http/Controllers/CustomerController';
 import SaleController from '@/actions/App/Http/Controllers/SaleController';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { type BreadcrumbItem } from '@/types';
@@ -206,10 +207,12 @@ const searchCustomer = async () => {
     // Call our backend API
     isSearchingCustomer.value = true;
     try {
-        const response = await axios.get('/customers-api/search', {
-            params: { document: customerDni.value },
-            headers: { Accept: 'application/json' },
-        });
+        // POST con CSRF: la búsqueda puede registrar al cliente (S-M8).
+        const response = await axios.post(
+            CustomerController.lookup.url(),
+            { document: customerDni.value },
+            { headers: { Accept: 'application/json' } },
+        );
 
         if (response.data.success) {
             selectedCustomer.value = response.data;

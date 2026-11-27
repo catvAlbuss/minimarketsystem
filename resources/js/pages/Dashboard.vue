@@ -151,7 +151,7 @@ const globalLinks: QuickLink[] = [
     {
         label: 'Reportes',
         desc: 'Análisis y estadísticas',
-        href: '/sales/1',
+        href: '/sales/history',
         icon: '📊',
         color: 'emerald',
     },
@@ -179,7 +179,7 @@ const filteredQuickLinks = computed(() => {
             {
                 label: 'Mis Facturas',
                 desc: 'Facturas y comprobantes',
-                href: '/sales/1',
+                href: '/sales/history',
                 icon: '📄',
                 color: 'emerald',
             },
@@ -647,7 +647,7 @@ const colorMap: Record<string, string> = {
                         </p>
                     </Link>
                     <Link
-                        href="/sales/1"
+                        href="/sales/history"
                         class="flex flex-col rounded-2xl border border-slate-100 bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
                     >
                         <div

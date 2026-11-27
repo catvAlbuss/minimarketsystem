@@ -50,6 +50,7 @@ class UsersTableSeeder extends Seeder
                     'phone' => rand(900000000, 999999999),
                     'address' => 'N/A',
                     'password' => bcrypt('password'),
+                    'email_verified_at' => now(),
                     'children' => '0',
                     'affiliate' => 'AFP',
                     'insured' => 'EsSalud',

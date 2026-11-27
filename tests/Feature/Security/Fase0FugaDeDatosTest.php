@@ -36,7 +36,7 @@ test('S-H3/S-L2: el DNI y la dirección del cajero no aparecen en ninguna págin
     expect($html)->not->toContain('87654321')
         ->not->toContain('Calle Secreta 777');
 })->with([
-    'admin: historial de ventas' => ['administrator', '/sales/1'],
+    'admin: historial de ventas' => ['administrator', '/sales/history'],
     'admin: compras' => ['administrator', '/buys'],
     'root: sucursales' => ['root', '/branches'],
     'root: dashboard' => ['root', '/dashboard'],

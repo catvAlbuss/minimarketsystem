@@ -90,8 +90,8 @@ const getStatusVariant = (status: string): BadgeVariant => {
                     Tus comprobantes aparecerán aquí después de realizar una
                     compra
                 </p>
-                <Link href="/products">
-                    <Button class="mt-4">Ver productos</Button>
+                <Link href="/">
+                    <Button class="mt-4">Ir a la tienda</Button>
                 </Link>
             </div>
 
