@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureBranchAssigned;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -27,6 +28,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'permission' => PermissionMiddleware::class,
             'role_or_permission' => RoleOrPermissionMiddleware::class,
             'not_cashier' => RedirectIfCashier::class,
+            'branch.assigned' => EnsureBranchAssigned::class,
         ]);
 
         $middleware->web(append: [

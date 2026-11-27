@@ -8,6 +8,7 @@ use App\Models\Products;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Exists;
 use Inertia\Inertia;
 
 class ProductsController extends Controller
@@ -16,40 +17,39 @@ class ProductsController extends Controller
 
     public function index(Request $request)
     {
-        $search     = $request->string('search')->trim();
-        $branchId   = $request->integer('branch_id') ?: null;
+        $search = $request->string('search')->trim();
+        $branchId = $request->integer('branch_id') ?: null;
         $categoryId = $request->integer('category_id') ?: null;
-        $state      = $request->query('state');   // 'active' | 'inactive' | null
+        $state = $request->query('state');   // 'active' | 'inactive' | null
 
         $products = Products::with('category.branch')
-            ->when(! $this->isGlobalUser(), fn($q) => $this->scopeByBranchOnProducts($q))
-            ->when($search,     fn($q) => $q->where(
-                fn($s) =>
-                $s->where('name', 'like', "%{$search}%")
+            ->when(! $this->isGlobalUser(), fn ($q) => $this->scopeByBranchOnProducts($q))
+            ->when($search, fn ($q) => $q->where(
+                fn ($s) => $s->where('name', 'like', "%{$search}%")
                     ->orWhere('code', 'like', "%{$search}%")
                     ->orWhere('description', 'like', "%{$search}%")
             ))
-            ->when($branchId,   fn($q) => $q->whereHas('category', fn($c) => $c->where('id_branches', $branchId)))
-            ->when($categoryId, fn($q) => $q->where('id_categories', $categoryId))
-            ->when($state,      fn($q) => $q->where('state', $state))
+            ->when($branchId, fn ($q) => $q->whereHas('category', fn ($c) => $c->where('id_branches', $branchId)))
+            ->when($categoryId, fn ($q) => $q->where('id_categories', $categoryId))
+            ->when($state, fn ($q) => $q->where('state', $state))
             ->orderBy('name')
             ->paginate(25)
             ->withQueryString();
 
         $categories = Category::with('branch')
-            ->when(! $this->isGlobalUser(), fn($q) => $this->scopeByBranchOnCategories($q))
+            ->when(! $this->isGlobalUser(), fn ($q) => $this->scopeByBranchOnCategories($q))
             ->orderBy('name')
             ->get(['id', 'name', 'id_branches']);
 
         return Inertia::render('products/index', [
-            'products'   => $products,
+            'products' => $products,
             'categories' => $categories,
-            'branches'   => $this->availableBranches(),
-            'filters'    => [
-                'search'      => $search->toString(),
-                'branch_id'   => $branchId,
+            'branches' => $this->availableBranches(),
+            'filters' => [
+                'search' => $search->toString(),
+                'branch_id' => $branchId,
                 'category_id' => $categoryId,
-                'state'       => $state,
+                'state' => $state,
             ],
         ]);
     }
@@ -57,7 +57,7 @@ class ProductsController extends Controller
     public function store(Request $request)
     {
         $validatedData = $request->validate([
-            'id_categories' => ['required', 'exists:categories,id'],
+            'id_categories' => ['required', $this->categoryInScopeRule()],
             'code' => ['required', 'string', 'max:100', 'unique:products,code'],
             'name' => ['required', 'string', 'max:255'],
             'description' => ['required', 'string'],
@@ -69,16 +69,6 @@ class ProductsController extends Controller
             'promotion_discount' => ['required', 'integer', 'min:0', 'max:100'],
             'state' => ['required', 'in:active,inactive'],
         ]);
-
-        // Enforce branch ownership for non-global users
-        if (! $this->isGlobalUser()) {
-            $category = Category::findOrFail($validatedData['id_categories']);
-            abort_if(
-                (int) $category->id_branches !== $this->currentBranchId(),
-                403,
-                'La categoría no pertenece a tu sucursal.'
-            );
-        }
 
         $imagePath = null;
         if ($request->hasFile('image')) {
@@ -97,17 +87,11 @@ class ProductsController extends Controller
     {
         $products = Products::query()->findOrFail($productsid);
 
-        // Non-global users can only edit products in their branch
-        if (! $this->isGlobalUser()) {
-            abort_if(
-                (int) $products->category->id_branches !== $this->currentBranchId(),
-                403,
-                'No tienes acceso a este producto.'
-            );
-        }
+        $this->authorize('update', $products);
 
         $validatedData = $request->validate([
-            'id_categories' => ['required', 'exists:categories,id'],
+            // La categoría nueva también debe ser de la sucursal del usuario (S-M2).
+            'id_categories' => ['required', $this->categoryInScopeRule()],
             'code' => ['nullable', 'string', 'max:100', Rule::unique('products', 'code')->ignore($products->id)],
             'name' => ['required', 'string', 'max:255'],
             'description' => ['required', 'string'],
@@ -149,14 +133,7 @@ class ProductsController extends Controller
     public function destroy(string $productsid)
     {
         $products = Products::query()->findOrFail($productsid);
-
-        if (! $this->isGlobalUser()) {
-            abort_if(
-                (int) $products->category->id_branches !== $this->currentBranchId(),
-                403,
-                'No tienes acceso a este producto.'
-            );
-        }
+        $this->authorize('delete', $products);
 
         $oldPath = $products->imagePathForDeletion();
         if ($oldPath) {
@@ -168,6 +145,14 @@ class ProductsController extends Controller
         return to_route('products.index');
     }
 
+    /** Categoría existente y, para usuarios no globales, de su propia sucursal. */
+    private function categoryInScopeRule(): Exists
+    {
+        return Rule::exists('categories', 'id')
+            ->when(! $this->isGlobalUser(), fn (Exists $rule) => $rule->where('id_branches', $this->currentBranchId()));
+    }
+
     public function show(Products $products) {}
+
     public function edit(Products $products) {}
 }

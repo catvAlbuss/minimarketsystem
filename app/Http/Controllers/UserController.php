@@ -45,7 +45,8 @@ class UserController extends Controller
             'entry_date' => ['required'],
             'retention' => ['required', 'in:yes,no'],
             'entry_to_payroll' => ['required', 'in:yes,no'],
-            'role' => ['required', 'in:root,managment,administrator_general,logistic_general,administrator,logistic,cashier,asistente,cliente'],
+            // Solo roles que quien edita puede asignar: nadie concede más privilegio que el suyo.
+            'role' => ['required', Rule::in($request->user()->assignableRoles())],
             'state' => ['required', 'in:active,inactive'],
             'branch_id' => ['nullable', 'exists:branches,id'],
         ]);
@@ -55,7 +56,7 @@ class UserController extends Controller
             ? ($validate['branch_id'] ?? null)
             : $this->currentBranchId();
 
-        User::create([
+        $user = User::create([
             'branch_id' => $branchId,
             'name' => $validate['name'],
             'lastname' => $validate['lastname'],
@@ -75,6 +76,9 @@ class UserController extends Controller
             'state' => $validate['state'],
         ]);
 
+        // La columna `role` es informativa; los permisos vienen de Spatie (S-H9).
+        $user->syncRoles([$validate['role']]);
+
         return to_route('users.index');
     }
 
@@ -82,14 +86,8 @@ class UserController extends Controller
     {
         $user = User::query()->findOrFail($userId);
 
-        // Non-global can only edit their own branch's users
-        if (! $this->isGlobalUser()) {
-            abort_if(
-                $user->branch_id !== $this->currentBranchId(),
-                403,
-                'No tienes acceso a este usuario.'
-            );
-        }
+        // Su sucursal, y nunca un usuario de mayor jerarquía (p. ej. un admin general no edita a root).
+        abort_unless($request->user()->canManageUser($user), 403, 'No tienes acceso a este usuario.');
 
         $validate = $request->validate([
             'name' => ['required', 'string', 'max:250'],
@@ -106,7 +104,8 @@ class UserController extends Controller
             'entry_date' => ['required'],
             'retention' => ['required', 'in:yes,no'],
             'entry_to_payroll' => ['required', 'in:yes,no'],
-            'role' => ['required', 'in:root,managment,administrator_general,logistic_general,administrator,logistic,cashier,asistente,cliente'],
+            // Solo roles que quien edita puede asignar: nadie concede más privilegio que el suyo.
+            'role' => ['required', Rule::in($request->user()->assignableRoles())],
             'state' => ['required', 'in:active,inactive'],
             'branch_id' => ['nullable', 'exists:branches,id'],
         ]);
@@ -139,6 +138,7 @@ class UserController extends Controller
         }
 
         $user->update($payload);
+        $user->syncRoles([$validate['role']]);
 
         return to_route('users.index');
     }
@@ -153,14 +153,7 @@ class UserController extends Controller
             ]);
         }
 
-        // Non-global can only delete their own branch's users
-        if (! $this->isGlobalUser()) {
-            abort_if(
-                $user->branch_id !== $this->currentBranchId(),
-                403,
-                'No tienes acceso a este usuario.'
-            );
-        }
+        abort_unless($request->user()->canManageUser($user), 403, 'No tienes acceso a este usuario.');
 
         $user->delete();
 

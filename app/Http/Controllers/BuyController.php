@@ -4,12 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Concerns\HasBranchScope;
 use App\Models\Buy;
+use App\Models\Products;
 use App\Models\Provider;
 use App\Models\User;
-use App\Models\Products;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class BuyController extends Controller
@@ -20,27 +20,25 @@ class BuyController extends Controller
     {
         $buys = Buy::with(['provider', 'user'])
             ->withCount('buyDetails')
-            ->when(! $this->isGlobalUser(), function ($query) {
-                // Filter buys by the user who belongs to this branch
-                $branchId = $this->currentBranchId();
-                $query->whereHas('user', function ($q) use ($branchId) {
-                    $q->where('branch_id', $branchId)->orWhereNull('branch_id');
-                });
-            })
+            // Antes se filtraba por la sucursal de quien registró la compra, y las de usuarios globales
+            // se veían en todas las sucursales (S-M3).
+            ->when(! $this->isGlobalUser(), fn ($query) => $query->where('branch_id', $this->currentBranchId()))
             ->latest()
             ->get();
 
         $providers = Provider::all();
         $users = $this->isGlobalUser()
             ? User::all(['id', 'name', 'lastname'])
-            : User::where('branch_id', $this->currentBranchId())->orWhereNull('branch_id')->get(['id', 'name', 'lastname']);
+            : User::where('branch_id', $this->currentBranchId())->get(['id', 'name', 'lastname']);
 
         // Products with low stock (<=5) to suggest reorders. Status: 0 -> 'red', 1-5 -> 'yellow'
         $lowStockProducts = Products::where('stock', '<=', 5)
+            ->when(! $this->isGlobalUser(), fn ($q) => $this->scopeByBranchOnProducts($q))
             ->orderBy('stock', 'asc')
             ->get()
             ->map(function ($p) {
                 $p->reorder_level = $p->stock === 0 ? 'red' : 'yellow';
+
                 return $p;
             });
 
@@ -59,17 +57,22 @@ class BuyController extends Controller
     {
         $validateData = $request->validate([
             'id_provider' => 'required|exists:providers,id',
-            'id_users' => 'required|exists:users,id',
             'voucher_number' => 'required|string|max:255|unique:buys,voucher_number',
+            'branch_id' => 'nullable|integer|exists:branches,id',
             'total' => 'required|numeric|min:0',
             'payment_method' => 'required|in:cash,card,yape,plin',
             'payment_status' => 'required|in:cancelled,pending,delivered',
             'date_time' => 'nullable|date',
         ]);
 
+        // Quien registra es el usuario autenticado, no un valor del formulario (S-M4).
+        // Sucursal: la del usuario; un usuario global puede indicarla.
+        $branchId = $this->isGlobalUser() ? ($validateData['branch_id'] ?? null) : $this->currentBranchId();
+
         Buy::create([
+            'branch_id' => $branchId,
             'id_provider' => $validateData['id_provider'],
-            'id_users' => $validateData['id_users'],
+            'id_users' => $request->user()->id,
             'voucher_number' => $validateData['voucher_number'],
             'total' => $validateData['total'],
             'payment_method' => $validateData['payment_method'],
@@ -80,16 +83,17 @@ class BuyController extends Controller
     }
 
     public function show(Buy $buy) {}
+
     public function edit(Buy $buy) {}
 
     public function update(Request $request, string $buyid)
     {
         $buys = Buy::query()->findOrFail($buyid);
+        $this->authorize('update', $buys);
 
         $validateData = $request->validate([
             'id_provider' => 'required|exists:providers,id',
-            'id_users' => 'required|exists:users,id',
-            'voucher_number' => 'nullable|string|max:255|unique:buys,voucher_number,' . $buys->id,
+            'voucher_number' => 'nullable|string|max:255|unique:buys,voucher_number,'.$buys->id,
             'total' => 'required|numeric|min:0',
             'payment_method' => 'required|in:cash,card,yape,plin',
             'payment_status' => 'required|in:cancelled,pending,delivered',
@@ -108,6 +112,8 @@ class BuyController extends Controller
 
     public function destroy(Buy $buy)
     {
+        $this->authorize('delete', $buy);
+
         $buy->delete();
 
         return to_route('buys.index');
@@ -126,14 +132,31 @@ class BuyController extends Controller
             'payment_method' => 'nullable|in:cash,card,yape,plin',
         ]);
 
-        $userId = Auth::id() ?? $request->input('id_users');
+        // La orden es de la sucursal de sus productos: una sola, accesible para el usuario.
+        $branchIds = Products::query()
+            ->whereIn('products.id', collect($data['items'])->pluck('id_products'))
+            ->join('categories', 'categories.id', '=', 'products.id_categories')
+            ->distinct()
+            ->pluck('categories.id_branches');
 
-        $voucher = 'ORDER-' . time();
+        if ($branchIds->count() !== 1) {
+            throw ValidationException::withMessages([
+                'items' => 'Todos los productos de una orden deben ser de la misma sucursal.',
+            ]);
+        }
 
-        DB::transaction(function () use ($data, $userId, $voucher) {
+        $branchId = (int) $branchIds->first();
+        abort_unless($request->user()->canAccessBranch($branchId), 403, 'No puedes pedir productos de otra sucursal.');
+
+        $userId = $request->user()->id;
+
+        $voucher = 'ORDER-'.time();
+
+        DB::transaction(function () use ($data, $userId, $voucher, $branchId) {
             $total = 0;
 
             $buy = Buy::create([
+                'branch_id' => $branchId,
                 'id_provider' => $data['id_provider'],
                 'id_users' => $userId,
                 'voucher_number' => $voucher,

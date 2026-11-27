@@ -2,13 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Concerns\HasBranchScope;
 use App\Models\BuyDetail;
-use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 
 class BuyDetailController extends Controller
 {
+    use HasBranchScope;
+
     /**
      * Display a listing of the resource.
      */
@@ -19,6 +21,7 @@ class BuyDetailController extends Controller
             'buy.user:id,name,lastname',
             'product:id,code,name',
         ])
+            ->when(! $this->isGlobalUser(), fn ($query) => $query->whereHas('buy', fn ($q) => $q->where('branch_id', $this->currentBranchId())))
             ->latest()
             ->get();
 

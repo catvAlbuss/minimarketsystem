@@ -8,7 +8,6 @@ use App\Models\Sale;
 use App\Models\SaleDetail;
 use App\Models\User;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\DB;
 
 class SalesTableSeeder extends Seeder
 {
@@ -16,21 +15,23 @@ class SalesTableSeeder extends Seeder
     {
         $customer = Customer::first();
         $user = User::where('role', 'cashier')->orWhere('role', 'cajero')->first();
-        
-        if (!$customer) {
+
+        if (! $customer) {
             $this->command->error('No hay clientes disponibles. Ejecuta primero GuestCustomerSeeder.');
+
             return;
         }
 
-        if (!$user) {
+        if (! $user) {
             $user = User::first();
         }
 
         // Obtener algunos productos para las ventas
         $products = Products::where('state', 'active')->limit(10)->get();
-        
+
         if ($products->count() < 4) {
             $this->command->error('No hay suficientes productos. Ejecuta primero ProductsTableSeeder.');
+
             return;
         }
 
@@ -183,5 +184,10 @@ class SalesTableSeeder extends Seeder
         $this->command->info('- Venta 2: Yape + Delivery (con ubicación)');
         $this->command->info('- Venta 3: Efectivo + Recojo en tienda');
         $this->command->info('- Venta 4: Plin (Otros) + Recojo en tienda');
+
+        // Cada venta pertenece a la sucursal de sus productos.
+        Sale::query()->whereNull('branch_id')->with('saleDetails.product.category')->each(
+            fn (Sale $sale) => $sale->update(['branch_id' => $sale->saleDetails->first()?->product?->category?->id_branches])
+        );
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -12,7 +13,7 @@ class Promotion extends Model
         'name_promotion',
         'image',
         'price',
-        'state'
+        'state',
     ];
 
     public function products(): BelongsTo
@@ -23,6 +24,24 @@ class Promotion extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Products::class, 'id_products');
+    }
+
+    /** Sucursal de la promoción: la de la categoría de su producto. */
+    public function branchId(): ?int
+    {
+        $branchId = $this->product?->category?->id_branches;
+
+        return $branchId === null ? null : (int) $branchId;
+    }
+
+    /**
+     * Las promociones se guardan como una fila por producto agrupadas por nombre. El grupo es
+     * nombre + sucursal: antes editar o borrar "2x1" afectaba a todas las sucursales.
+     */
+    public function scopeGroup(Builder $query, string $name, ?int $branchId): Builder
+    {
+        return $query->where('name_promotion', $name)
+            ->whereHas('product.category', fn (Builder $q) => $q->where('id_branches', $branchId));
     }
 
     public function getImageAttribute(?string $value): ?string
@@ -51,9 +70,9 @@ class Promotion extends Model
         }
 
         if (str_starts_with($relative, 'storage/')) {
-            return '/' . $relative;
+            return '/'.$relative;
         }
 
-        return '/storage/' . $relative;
+        return '/storage/'.$relative;
     }
 }

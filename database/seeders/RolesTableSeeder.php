@@ -3,8 +3,8 @@
 namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
-use Spatie\Permission\Models\Role;
 use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 
 class RolesTableSeeder extends Seeder
 {
@@ -179,9 +179,8 @@ class RolesTableSeeder extends Seeder
         // ==================== CLIENTE (Customer) ====================
         $cliente = Role::where('name', 'cliente')->first();
         if ($cliente) {
+            // El cliente compra por el storefront: no usa el POS ni el catálogo del panel (S-H1).
             $cliente->syncPermissions([
-                'view products',
-                'create sales',
                 'view own orders', 'view own invoices', 'view purchase history',
             ]);
         }

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Concerns\HasBranchScope;
 use App\Models\Branch;
+use App\Models\Category;
 use App\Models\Customer;
 use App\Models\Products;
 use App\Models\Sale;
@@ -12,6 +13,7 @@ use App\Models\User;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class SaleController extends Controller
@@ -41,7 +43,7 @@ class SaleController extends Controller
             ->orderBy('name')
             ->get();
 
-        $categoriesQuery = \App\Models\Category::query();
+        $categoriesQuery = Category::query();
         if ($actualBranchId) {
             $categoriesQuery->where('id_branches', $actualBranchId);
         }
@@ -90,9 +92,26 @@ class SaleController extends Controller
             'delivery_fee' => 'nullable|numeric|min:0',
         ]);
 
-        DB::transaction(function () use ($validateData) {
-            /** @var \App\Models\Sale $sale */
+        // La venta pertenece a la sucursal de sus productos: una sola, y accesible para quien vende (S-H7).
+        $branchIds = Products::query()
+            ->whereIn('products.id', collect($validateData['items'])->pluck('id'))
+            ->join('categories', 'categories.id', '=', 'products.id_categories')
+            ->distinct()
+            ->pluck('categories.id_branches');
+
+        if ($branchIds->count() !== 1) {
+            throw ValidationException::withMessages([
+                'items' => 'Todos los productos de una venta deben ser de la misma sucursal.',
+            ]);
+        }
+
+        $branchId = (int) $branchIds->first();
+        abort_unless($request->user()->canAccessBranch($branchId), 403, 'No puedes vender productos de otra sucursal.');
+
+        $sale = DB::transaction(function () use ($validateData, $branchId) {
+            /** @var Sale $sale */
             $sale = Sale::create([
+                'branch_id' => $branchId,
                 'id_customers' => $validateData['id_customers'],
                 'id_users' => auth()->id() ?? 1,
                 'voucher_number' => 'VNT-'.strtoupper(uniqid()),
@@ -128,11 +147,11 @@ class SaleController extends Controller
                     $product->save();
                 }
             }
+
+            return $sale;
         });
 
         if ($request->wantsJson()) {
-            $sale = Sale::latest()->first();
-
             return response()->json(['success' => true, 'sale_id' => $sale->id]);
         }
 
@@ -141,6 +160,8 @@ class SaleController extends Controller
 
     public function print(Sale $sale)
     {
+        $this->authorize('manage', $sale);
+
         $sale->load(['customer', 'user', 'saleDetails.product']);
 
         $pdf = Pdf::loadView('pdf.sale_ticket', compact('sale'));
@@ -150,7 +171,7 @@ class SaleController extends Controller
 
     public function show(Request $request, $id = null)
     {
-        /** @var \App\Models\User $user */
+        /** @var User $user */
         $user = auth()->user();
         $isGlobal = $this->isGlobalUser();
         $branchId = $this->currentBranchId();
@@ -164,16 +185,9 @@ class SaleController extends Controller
 
         $salesQuery = Sale::with(['customer', 'user', 'saleDetails.product.category.branch']);
 
-        // If client role, only show their own orders
-        if ($user->role === 'cliente') {
-            $salesQuery->where('id_customers', $user->id);
-        } else {
-            // For staff: filter by branch if not global
-            if (! $isGlobal && $branchId) {
-                $salesQuery->whereHas('saleDetails.product.category', function ($q) use ($branchId) {
-                    $q->where('id_branches', $branchId);
-                });
-            }
+        // Personal no global: solo ventas de su sucursal. (Los clientes usan /my-orders.)
+        if (! $isGlobal) {
+            $salesQuery->where('branch_id', $branchId);
         }
 
         // Apply search filters
@@ -220,6 +234,7 @@ class SaleController extends Controller
     public function update(Request $request, string $saleid)
     {
         $sales = Sale::query()->findOrFail($saleid);
+        $this->authorize('update', $sales);
 
         $validateData = $request->validate([
             'id_customers' => 'required|exists:customers,id',
@@ -246,6 +261,7 @@ class SaleController extends Controller
     public function destroy(string $saleid)
     {
         $sales = Sale::query()->findOrFail($saleid);
+        $this->authorize('delete', $sales);
 
         // Return stock before deleting
         foreach ($sales->saleDetails as $detail) {
@@ -264,6 +280,8 @@ class SaleController extends Controller
 
     public function confirm(Request $request, Sale $sale)
     {
+        $this->authorize('manage', $sale);
+
         if ($sale->status !== 'pending_activation') {
             return back()->with('error', 'La venta no se encuentra en estado pendiente de activación.');
         }
@@ -280,6 +298,8 @@ class SaleController extends Controller
      */
     public function approve(Request $request, Sale $sale)
     {
+        $this->authorize('manage', $sale);
+
         if ($sale->status !== 'pending_activation') {
             return back()->with('error', 'La venta no se encuentra en estado pendiente.');
         }
@@ -297,6 +317,8 @@ class SaleController extends Controller
      */
     public function ship(Request $request, Sale $sale)
     {
+        $this->authorize('manage', $sale);
+
         if ($sale->status !== 'processing') {
             return back()->with('error', 'La venta debe estar en estado "Procesando" para ser enviada.');
         }
@@ -318,6 +340,8 @@ class SaleController extends Controller
      */
     public function inTransit(Request $request, Sale $sale)
     {
+        $this->authorize('manage', $sale);
+
         if ($sale->status !== 'shipped') {
             return back()->with('error', 'La venta debe estar en estado "Enviado".');
         }
@@ -334,6 +358,8 @@ class SaleController extends Controller
      */
     public function deliver(Request $request, Sale $sale)
     {
+        $this->authorize('manage', $sale);
+
         if (! in_array($sale->status, ['shipped', 'in_transit', 'out_for_delivery'])) {
             return back()->with('error', 'La venta debe estar en proceso de entrega.');
         }
@@ -351,6 +377,8 @@ class SaleController extends Controller
      */
     public function reject(Request $request, Sale $sale)
     {
+        $this->authorize('manage', $sale);
+
         if (! in_array($sale->status, ['pending_activation', 'processing'])) {
             return back()->with('error', 'No se puede rechazar una venta en este estado.');
         }
@@ -376,7 +404,7 @@ class SaleController extends Controller
      */
     public function myDeliveries(Request $request)
     {
-        /** @var \App\Models\User $user */
+        /** @var User $user */
         $user = auth()->user();
 
         // Obtener el customer asociado al usuario
@@ -413,7 +441,7 @@ class SaleController extends Controller
      */
     public function myOrders(Request $request)
     {
-        /** @var \App\Models\User $user */
+        /** @var User $user */
         $user = auth()->user();
 
         // Obtener el customer asociado al usuario
@@ -444,7 +472,7 @@ class SaleController extends Controller
      */
     public function myInvoices(Request $request)
     {
-        /** @var \App\Models\User $user */
+        /** @var User $user */
         $user = auth()->user();
 
         // Obtener el customer asociado al usuario

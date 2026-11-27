@@ -17,28 +17,6 @@ use Illuminate\Support\Facades\Schema;
  * Regresiones del bloque 1 de la Fase 0 (docs/12-fase-0-seguridad.md).
  */
 
-function staffUser(string $role, array $attributes = []): User
-{
-    $user = User::factory()->create(['role' => $role, ...$attributes]);
-    $user->assignRole($role);
-
-    return $user;
-}
-
-function salePayload(Customer $customer, User $seller, array $attributes = []): array
-{
-    return [
-        'id_customers' => $customer->id,
-        'id_users' => $seller->id,
-        'voucher_number' => 'T-'.uniqid(),
-        'igv' => 0.18,
-        'total' => 10,
-        'payment_method' => 'cash',
-        'voucher' => 'ticket',
-        ...$attributes,
-    ];
-}
-
 beforeEach(function () {
     $this->seed(SystemSeeder::class);
 });

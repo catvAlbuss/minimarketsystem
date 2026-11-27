@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Concerns\HasBranchScope;
 use App\Models\Branch;
 use App\Models\Buy;
+use App\Models\Category;
 use App\Models\Products;
 use App\Models\Provider;
 use App\Models\Sale;
@@ -12,6 +13,7 @@ use App\Models\SaleDetail;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
+use Inertia\Response;
 
 class DashboardController extends Controller
 {
@@ -19,30 +21,28 @@ class DashboardController extends Controller
 
     public function index()
     {
-        /** @var \App\Models\User $user */
+        /** @var User $user */
         $user = auth()->user();
-        $isGlobal = $user->isGlobalRole();
-        $branchId = $user->scopedBranchId();
         $role = $user->role;
+
+        // Cliente: su panel con SUS pedidos. Antes se filtraba con el id del usuario en lugar del id
+        // de su ficha de cliente y veía los pedidos de otra persona (S-H2).
+        if ($role === 'cliente') {
+            return $this->customerDashboard($user);
+        }
+
+        $isGlobal = $user->isGlobalRole();
+        $branchId = $user->scopedBranchId(); // 403 si es personal sin sucursal (falla cerrado)
 
         // ── Base queries scoped by branch ───────────────────────────────
         $salesQ = Sale::query();
         $productsQ = Products::query()->where('state', 'active');
         $buysQ = Buy::query();
 
-        if (! $isGlobal && $branchId) {
-            $salesQ->whereHas(
-                'saleDetails.product.category',
-                fn ($q) => $q->where('id_branches', $branchId)
-            );
-            $productsQ->whereHas(
-                'category',
-                fn ($q) => $q->where('id_branches', $branchId)
-            );
-            $buysQ->whereHas(
-                'buyDetails.product.category',
-                fn ($q) => $q->where('id_branches', $branchId)
-            );
+        if (! $isGlobal) {
+            $salesQ->where('branch_id', $branchId);
+            $productsQ->whereHas('category', fn ($q) => $q->where('id_branches', $branchId));
+            $buysQ->where('branch_id', $branchId);
         }
 
         // ── Stats ────────────────────────────────────────────────────────
@@ -56,32 +56,22 @@ class DashboardController extends Controller
         // ── Role-specific data ───────────────────────────────────────────
         $roleData = [];
 
-        // Cliente: own orders stats
-        if ($role === 'cliente') {
-            $roleData['my_orders_count'] = Sale::where('id_customers', $user->id)->count();
-            $roleData['my_total_spent'] = Sale::where('id_customers', $user->id)->sum('total');
-            $roleData['my_recent_orders'] = Sale::where('id_customers', $user->id)
-                ->with('saleDetails.product')
-                ->latest()
-                ->take(5)
-                ->get();
-        }
-
         // Cajero/Asistente: pending approvals count
         if (in_array($role, ['cashier', 'asistente', 'cajero'])) {
-            $roleData['pending_sales'] = Sale::where('status', 'pending_activation')->count();
-            $roleData['pending_buys'] = Buy::where('payment_status', 'pending')->count();
+            $roleData['pending_sales'] = (clone $salesQ)->where('status', 'pending_activation')->count();
+            $roleData['pending_buys'] = (clone $buysQ)->where('payment_status', 'pending')->count();
         }
 
         // Logistic: inventory summary
         if ($role === 'logistic') {
-            $roleData['categories_count'] = \App\Models\Category::count();
+            $roleData['categories_count'] = Category::count();
             $roleData['providers_count'] = Provider::count();
         }
 
         // Admin+: staff performance preview
         if ($user->can('view staff performance')) {
             $roleData['top_sellers'] = User::whereHas('sales')
+                ->when(! $isGlobal, fn ($q) => $q->where('branch_id', $branchId))
                 ->withCount('sales')
                 ->orderByDesc('sales_count')
                 ->take(5)
@@ -90,7 +80,7 @@ class DashboardController extends Controller
 
         // ── Branches (global = all; scoped = only theirs) ───────────────
         $branchesQ = Branch::withCount(['categories', 'users']);
-        if (! $isGlobal && $branchId) {
+        if (! $isGlobal) {
             $branchesQ->where('id', $branchId);
         }
         $branches = $branchesQ->get(['id', 'name', 'address', 'state', 'opening_time', 'closing_time']);
@@ -99,31 +89,6 @@ class DashboardController extends Controller
         $roleLabel = $user->getRoleNames()->first()
             ?? $user->role
             ?? 'sin rol';
-
-        // Si es cliente, mostrar dashboard personalizado
-        if ($role === 'cliente') {
-            $myOrders = Sale::where('id_customers', $user->id)
-                ->with(['saleDetails.product', 'user'])
-                ->latest()
-                ->take(10)
-                ->get();
-
-            $ordersCount = Sale::where('id_customers', $user->id)->count();
-            $totalSpent = Sale::where('id_customers', $user->id)->sum('total');
-            $pendingDeliveries = Sale::where('id_customers', $user->id)
-                ->where('delivery_type', 'delivery')
-                ->where('status', '!=', 'delivered')
-                ->count();
-
-            return Inertia::render('CustomerDashboard', [
-                'myOrders' => $myOrders,
-                'ordersCount' => $ordersCount,
-                'totalSpent' => round((float) $totalSpent, 2),
-                'pendingDeliveries' => $pendingDeliveries,
-                'roleLabel' => $roleLabel,
-                'userRole' => $role,
-            ]);
-        }
 
         return Inertia::render('Dashboard', [
             'stats' => [
@@ -145,6 +110,36 @@ class DashboardController extends Controller
         ]);
     }
 
+    /**
+     * Panel del cliente: solo pedidos de SU ficha de cliente (customers.user_id).
+     * Sin ficha vinculada no ve ningún pedido.
+     */
+    private function customerDashboard(User $user): Response
+    {
+        $customerId = $user->customer?->id;
+        $ordersQ = Sale::query()->when(
+            $customerId === null,
+            fn ($q) => $q->whereRaw('1 = 0'),
+            fn ($q) => $q->where('id_customers', $customerId),
+        );
+
+        return Inertia::render('CustomerDashboard', [
+            'myOrders' => (clone $ordersQ)
+                ->with(['saleDetails.product', 'user:id,name'])
+                ->latest()
+                ->take(10)
+                ->get(),
+            'ordersCount' => (clone $ordersQ)->count(),
+            'totalSpent' => round((float) (clone $ordersQ)->sum('total'), 2),
+            'pendingDeliveries' => (clone $ordersQ)
+                ->where('delivery_type', 'delivery')
+                ->where('status', '!=', 'delivered')
+                ->count(),
+            'roleLabel' => $user->getRoleNames()->first() ?? $user->role ?? 'cliente',
+            'userRole' => $user->role,
+        ]);
+    }
+
     // ==================== REPORTES PARA ADMINISTRADORES ====================
 
     /**
@@ -152,7 +147,7 @@ class DashboardController extends Controller
      */
     public function salesReport()
     {
-        /** @var \App\Models\User $user */
+        /** @var User $user */
         $user = auth()->user();
         abort_unless($user->can('view reports'), 403, 'No tienes permiso para ver reportes');
 
@@ -161,8 +156,8 @@ class DashboardController extends Controller
 
         $salesQ = Sale::query()->with(['customer', 'user', 'saleDetails.product']);
 
-        if (! $isGlobal && $branchId) {
-            $salesQ->whereHas('saleDetails.product.category', fn ($q) => $q->where('id_branches', $branchId));
+        if (! $isGlobal) {
+            $salesQ->where('branch_id', $branchId);
         }
 
         $salesByDay = $salesQ->select(
@@ -185,7 +180,7 @@ class DashboardController extends Controller
      */
     public function productsReport()
     {
-        /** @var \App\Models\User $user */
+        /** @var User $user */
         $user = auth()->user();
         abort_unless($user->can('view reports') || $user->can('view analytics'), 403);
 
@@ -202,8 +197,8 @@ class DashboardController extends Controller
             ->groupBy('id_products')
             ->orderByDesc('total_sold');
 
-        if (! $isGlobal && $branchId) {
-            $topProductsQ->whereHas('product.category', fn ($q) => $q->where('id_branches', $branchId));
+        if (! $isGlobal) {
+            $topProductsQ->whereHas('sale', fn ($q) => $q->where('branch_id', $branchId));
         }
 
         $topProducts = $topProductsQ->take(20)->get();
@@ -218,7 +213,7 @@ class DashboardController extends Controller
      */
     public function providersReport()
     {
-        /** @var \App\Models\User $user */
+        /** @var User $user */
         $user = auth()->user();
         abort_unless($user->can('view reports'), 403);
 
@@ -235,8 +230,8 @@ class DashboardController extends Controller
             ->groupBy('id_provider')
             ->orderByDesc('total_buys');
 
-        if (! $isGlobal && $branchId) {
-            $providersQ->whereHas('buyDetails.product.category', fn ($q) => $q->where('id_branches', $branchId));
+        if (! $isGlobal) {
+            $providersQ->where('branch_id', $branchId);
         }
 
         $topProviders = $providersQ->take(20)->get();
@@ -251,7 +246,7 @@ class DashboardController extends Controller
      */
     public function staffReport()
     {
-        /** @var \App\Models\User $user */
+        /** @var User $user */
         $user = auth()->user();
         abort_unless($user->can('view staff performance'), 403);
 
@@ -259,11 +254,12 @@ class DashboardController extends Controller
         $branchId = $user->scopedBranchId();
 
         $staffQ = User::query()
+            ->select('id', 'name', 'lastname', 'branch_id')
             ->withCount('sales')
             ->withSum('sales', 'total')
             ->whereHas('sales');
 
-        if (! $isGlobal && $branchId) {
+        if (! $isGlobal) {
             $staffQ->where('branch_id', $branchId);
         }
 
@@ -279,7 +275,7 @@ class DashboardController extends Controller
      */
     public function topProducts()
     {
-        /** @var \App\Models\User $user */
+        /** @var User $user */
         $user = auth()->user();
         abort_unless($user->can('view analytics'), 403);
 
@@ -292,6 +288,7 @@ class DashboardController extends Controller
                 DB::raw('SUM(quantity) as total_sold')
             )
             ->with(['product:id,name,code'])
+            ->when(! $isGlobal, fn ($q) => $q->whereHas('sale', fn ($sale) => $sale->where('branch_id', $branchId)))
             ->groupBy('id_products')
             ->orderByDesc('total_sold')
             ->take(10)
@@ -305,12 +302,16 @@ class DashboardController extends Controller
      */
     public function topCombos()
     {
-        /** @var \App\Models\User $user */
+        /** @var User $user */
         $user = auth()->user();
         abort_unless($user->can('view analytics'), 403);
 
+        $isGlobal = $user->isGlobalRole();
+        $branchId = $user->scopedBranchId();
+
         $topCombos = SaleDetail::query()
             ->whereHas('product', fn ($q) => $q->where('promotion_discount', '>', 0))
+            ->when(! $isGlobal, fn ($q) => $q->whereHas('sale', fn ($sale) => $sale->where('branch_id', $branchId)))
             ->select(
                 'id_products',
                 DB::raw('SUM(quantity) as total_sold'),
@@ -330,7 +331,7 @@ class DashboardController extends Controller
      */
     public function staffPerformance()
     {
-        /** @var \App\Models\User $user */
+        /** @var User $user */
         $user = auth()->user();
         abort_unless($user->can('view staff performance'), 403);
 
@@ -338,11 +339,11 @@ class DashboardController extends Controller
         $branchId = $user->scopedBranchId();
 
         $staffQ = User::query()
-            ->select('id', 'name', 'lastname', 'email')
+            ->select('id', 'name', 'lastname')
             ->withCount(['sales' => fn ($q) => $q->whereMonth('created_at', now()->month)])
             ->withSum(['sales' => fn ($q) => $q->whereMonth('created_at', now()->month)], 'total');
 
-        if (! $isGlobal && $branchId) {
+        if (! $isGlobal) {
             $staffQ->where('branch_id', $branchId);
         }
 

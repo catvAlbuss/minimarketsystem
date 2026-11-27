@@ -10,8 +10,10 @@ use App\Models\Promotion;
 use App\Models\Sale;
 use App\Models\SaleDetail;
 use App\Models\User;
+use App\Notifications\StorefrontSalePending;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -308,6 +310,14 @@ class StorefrontController extends Controller
                 $total += $subTotal;
             }
 
+            // Un pedido online es de una sola sucursal (la del catálogo elegido).
+            $saleBranchIds = collect($saleRows)->map(fn (array $row) => (int) $row['product']->category->id_branches)->unique();
+            if ($saleBranchIds->count() !== 1) {
+                throw ValidationException::withMessages([
+                    'items' => ['Todos los productos del pedido deben ser de la misma tienda.'],
+                ]);
+            }
+
             $deliveryType = $validated['delivery_type'] ?? 'store';
             $deliveryDistance = $validated['delivery_distance'] ?? null;
             $deliveryFee = 0.00;
@@ -318,6 +328,7 @@ class StorefrontController extends Controller
             $total += $deliveryFee;
 
             $sale = Sale::create([
+                'branch_id' => $saleBranchIds->first(),
                 'id_customers' => $customer->id,
                 'id_users' => $systemUser->id,
                 'voucher_number' => $this->generateVoucherNumber(),
@@ -362,14 +373,14 @@ class StorefrontController extends Controller
         try {
             $admins = User::role(['Administrador General', 'Administrador', 'Cajero', 'Super Administrador', 'Super Usuario'])->get();
             if ($admins->isNotEmpty()) {
-                \Illuminate\Support\Facades\Notification::send($admins, new \App\Notifications\StorefrontSalePending($checkout['sale']));
+                Notification::send($admins, new StorefrontSalePending($checkout['sale']));
             } else {
                 // Fallback to all users if roles are not yet seeded or matching
-                \Illuminate\Support\Facades\Notification::send(User::all(), new \App\Notifications\StorefrontSalePending($checkout['sale']));
+                Notification::send(User::all(), new StorefrontSalePending($checkout['sale']));
             }
         } catch (\Exception $e) {
             // Fallback if Spatie Roles are not used
-            \Illuminate\Support\Facades\Notification::send(User::all(), new \App\Notifications\StorefrontSalePending($checkout['sale']));
+            Notification::send(User::all(), new StorefrontSalePending($checkout['sale']));
         }
 
         return response()->json([

@@ -7,6 +7,7 @@ use App\Models\Products;
 use App\Models\Promotion;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class PromotionController extends Controller
@@ -25,7 +26,7 @@ class PromotionController extends Controller
             ->get();
 
         $products = Products::select('id', 'name', 'unit_price', 'promotion_discount', 'image')
-            ->when(! $this->isGlobalUser(), fn($q) => $this->scopeByBranchOnProducts($q))
+            ->when(! $this->isGlobalUser(), fn ($q) => $this->scopeByBranchOnProducts($q))
             ->get();
 
         return Inertia::render('promotions/index', [
@@ -48,6 +49,9 @@ class PromotionController extends Controller
             'state' => ['required', 'in:active,inactive'],
         ]);
 
+        // Todos los productos de la promoción son de una sucursal accesible para el usuario (S-H11).
+        $this->branchOfItems($request, $validated['item']);
+
         $imagePath = null;
         if ($request->hasFile('image')) {
             $imagePath = $request->file('image')->store('promotions', 'public');
@@ -67,12 +71,15 @@ class PromotionController extends Controller
     }
 
     public function show(Promotion $promotion) {}
+
     public function edit(Promotion $promotion) {}
 
     public function update(Request $request, string $id_promotion)
     {
-        $promotion = Promotion::query()->findOrFail($id_promotion);
+        $promotion = Promotion::query()->with('product.category')->findOrFail($id_promotion);
+        $this->authorize('update', $promotion);
         $oldName = $promotion->getOriginal('name_promotion');
+        $branchId = $promotion->branchId();
 
         $validated = $request->validate([
             'item' => ['required', 'array', 'min:1'],
@@ -83,8 +90,11 @@ class PromotionController extends Controller
             'state' => ['required', 'in:active,inactive'],
         ]);
 
+        // Los productos nuevos deben ser de la misma sucursal que la promoción.
+        abort_unless($this->branchOfItems($request, $validated['item']) === $branchId, 422, 'Los productos deben ser de la sucursal de la promoción.');
+
         // Resolve image
-        $imagePath = Promotion::where('name_promotion', $oldName)->value('image');
+        $imagePath = Promotion::group($oldName, $branchId)->value('image');
         if ($request->hasFile('image')) {
             $oldPath = $this->promotionImagePathForDeletion($imagePath);
             if ($oldPath) {
@@ -93,7 +103,7 @@ class PromotionController extends Controller
             $imagePath = $request->file('image')->store('promotions', 'public');
         }
 
-        Promotion::where('name_promotion', $oldName)->delete();
+        Promotion::group($oldName, $branchId)->delete();
 
         foreach ($validated['item'] as $prod) {
             Promotion::create([
@@ -110,19 +120,47 @@ class PromotionController extends Controller
 
     public function destroy(string $id_promotion)
     {
-        $promotion = Promotion::query()->findOrFail($id_promotion);
+        $promotion = Promotion::query()->with('product.category')->findOrFail($id_promotion);
+        $this->authorize('delete', $promotion);
         $nameDelete = $promotion->name_promotion;
+        $branchId = $promotion->branchId();
 
         // Delete image
-        $imagePath = Promotion::where('name_promotion', $nameDelete)->value('image');
+        $imagePath = Promotion::group($nameDelete, $branchId)->value('image');
         $oldPath = $this->promotionImagePathForDeletion($imagePath);
         if ($oldPath) {
             Storage::disk('public')->delete($oldPath);
         }
 
-        Promotion::where('name_promotion', $nameDelete)->delete();
+        // Solo el grupo de esta sucursal: otra sucursal puede tener una promoción con el mismo nombre.
+        Promotion::group($nameDelete, $branchId)->delete();
 
         return to_route('promotions.index');
+    }
+
+    /**
+     * Sucursal de los productos de una promoción: debe ser una sola y accesible para el usuario.
+     *
+     * @param  list<array{id: int|string}>  $items
+     */
+    private function branchOfItems(Request $request, array $items): int
+    {
+        $branchIds = Products::query()
+            ->whereIn('products.id', collect($items)->pluck('id'))
+            ->join('categories', 'categories.id', '=', 'products.id_categories')
+            ->distinct()
+            ->pluck('categories.id_branches');
+
+        if ($branchIds->count() !== 1) {
+            throw ValidationException::withMessages([
+                'item' => 'Todos los productos de la promoción deben ser de la misma sucursal.',
+            ]);
+        }
+
+        $branchId = (int) $branchIds->first();
+        abort_unless($request->user()->canAccessBranch($branchId), 403, 'No puedes crear promociones con productos de otra sucursal.');
+
+        return $branchId;
     }
 
     private function promotionImagePathForDeletion(?string $imagePath): ?string
@@ -135,6 +173,7 @@ class PromotionController extends Controller
 
         if (str_starts_with($normalized, 'http://') || str_starts_with($normalized, 'https://')) {
             $path = parse_url($normalized, PHP_URL_PATH) ?? '';
+
             return $path ? ltrim(str_replace('/storage/', '', $path), '/') : null;
         }
 

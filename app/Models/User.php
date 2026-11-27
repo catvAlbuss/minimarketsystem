@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -9,13 +10,14 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
-use Spatie\Permission\Traits\HasRoles; // IMPORTACIÓN RECUPERADA
+use Spatie\Permission\Traits\HasRoles;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 class User extends Authenticatable
 {
-    /** @use HasFactory<\Database\Factories\UserFactory> */
+    /** @use HasFactory<UserFactory> */
     // SE AGREGA HasRoles DENTRO DEL MODELO PARA ACTIVAR LA FUNCIONALIDAD
-    use HasFactory, Notifiable, TwoFactorAuthenticatable, HasRoles;
+    use HasFactory, HasRoles, Notifiable, TwoFactorAuthenticatable;
 
     // Roles that have global (cross-branch) access
     // these are the *internal* role identifiers (not the human labels)
@@ -105,29 +107,21 @@ class User extends Authenticatable
     }
 
     /**
-     * Determine if the user has global (cross-branch) access.
-     * Users with global roles see all branches; others are scoped to their branch.
+     * Acceso global (todas las sucursales). Solo cuentan los roles de Spatie: la columna `role`
+     * es informativa y no concede alcance (antes un usuario sin roles de Spatie con role='root'
+     * en la columna obtenía alcance global).
      */
     public function isGlobalRole(): bool
     {
-        // 1. Verificación defensiva: Si el trait está cargado y existen roles en la relación
-        // Esto evita el error "Call to a member function isNotEmpty() on null"
-        if ($this->roles && $this->roles->isNotEmpty()) {
-            foreach (self::GLOBAL_ROLES as $globalRole) {
-                if ($this->hasRole($globalRole)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        // 2. Fallback a la columna 'role' (Mantiene tu funcionalidad original si no hay roles de Spatie)
-        return in_array($this->role, self::GLOBAL_ROLES, true);
+        return $this->hasAnyRole(self::GLOBAL_ROLES);
     }
 
     /**
-     * Get the branch ID this user is scoped to.
-     * Returns null if the user has global access.
+     * Sucursal a la que se limita el usuario; null = acceso global.
+     *
+     * Falla cerrado: un usuario no global sin sucursal no recibe "todo", recibe un 403.
+     *
+     * @throws AccessDeniedHttpException
      */
     public function scopedBranchId(): ?int
     {
@@ -135,6 +129,51 @@ class User extends Authenticatable
             return null;
         }
 
-        return $this->branch_id;
+        if ($this->branch_id === null) {
+            throw new AccessDeniedHttpException('No tienes una sucursal asignada. Comunícate con el administrador.');
+        }
+
+        return (int) $this->branch_id;
+    }
+
+    /**
+     * Regla única de acceso a un registro de una sucursal: global, o la propia sucursal.
+     * Un registro sin sucursal solo lo ven los usuarios globales.
+     */
+    public function canAccessBranch(int|string|null $branchId): bool
+    {
+        if ($this->isGlobalRole()) {
+            return true;
+        }
+
+        return $this->branch_id !== null && $branchId !== null && (int) $branchId === (int) $this->branch_id;
+    }
+
+    /**
+     * Roles que este usuario puede asignar a otros: nadie asigna un rol de más privilegio que el suyo.
+     *
+     * @return list<string>
+     */
+    public function assignableRoles(): array
+    {
+        $all = ['root', 'managment', 'administrator_general', 'logistic_general', 'administrator', 'logistic', 'cashier', 'asistente', 'cliente'];
+
+        return match (true) {
+            $this->hasRole('root') => $all,
+            $this->hasRole('managment') => array_values(array_diff($all, ['root'])),
+            $this->hasRole('administrator_general') => array_values(array_diff($all, ['root', 'managment'])),
+            default => array_values(array_diff($all, self::GLOBAL_ROLES, ['logistic_general'])),
+        };
+    }
+
+    /**
+     * Puede administrar a otro usuario solo si puede asignar el rol que ese usuario ya tiene.
+     */
+    public function canManageUser(User $other): bool
+    {
+        $roles = $other->getRoleNames()->all() ?: [$other->role];
+
+        return array_diff($roles, $this->assignableRoles()) === []
+            && ($this->isGlobalRole() || $this->canAccessBranch($other->branch_id));
     }
 }
