@@ -208,7 +208,7 @@ class StorefrontController extends Controller
                 'max:'.$delivery['max_km'],
             ],
             'operation_number' => ['nullable', 'string', 'max:50'],
-            'payment_capture' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'payment_capture' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:'.$limits['payment_capture_max_kb']],
             // CAPTCHA (S-H12): frena scripts que cambian de IP para esquivar el límite.
             'captcha_token' => [Rule::requiredIf(Turnstile::enabled()), new Turnstile],
             'customer' => ['nullable', 'array'],
@@ -288,6 +288,17 @@ class StorefrontController extends Controller
             ->get()
             ->keyBy('id');
 
+        // Unidades ya apartadas por otros pedidos online pendientes (las filas de producto están bloqueadas:
+        // dos pedidos simultáneos ven el mismo valor en orden).
+        $pendingReserved = SaleDetail::query()
+            ->join('sales', 'sales.id', '=', 'sale_details.id_sales')
+            ->where('sales.status', 'pending_activation')
+            ->whereIn('sale_details.id_products', $quantities->keys())
+            ->groupBy('sale_details.id_products')
+            ->selectRaw('sale_details.id_products, SUM(sale_details.quantity) AS reserved')
+            ->pluck('reserved', 'id_products');
+        $maxShare = (float) config('storefront.max_pending_share');
+
         $lines = [];
         $total = 0.0;
 
@@ -303,6 +314,13 @@ class StorefrontController extends Controller
 
             if ((int) $product->stock < $quantity) {
                 throw new ConflictHttpException("No hay stock suficiente de «{$product->name}».");
+            }
+
+            // Tope de reserva online: la tienda física conserva su parte del inventario (A1).
+            $reserved = (int) ($pendingReserved[$productId] ?? 0);
+            $reservable = max((int) floor(((int) $product->stock + $reserved) * $maxShare), 1);
+            if ($reserved + $quantity > $reservable) {
+                throw new ConflictHttpException("Por ahora no podemos apartar más unidades de «{$product->name}» en pedidos online. Inténtalo más tarde o acércate a la tienda.");
             }
 
             if (isset($validated['branch_id']) && (int) $product->category->id_branches !== (int) $validated['branch_id']) {
@@ -460,7 +478,13 @@ class StorefrontController extends Controller
             'unit_price' => (float) $product->unit_price,
             'promotion_discount' => (int) $product->promotion_discount,
             'final_price' => $finalPrice,
-            'stock' => (int) $product->stock,
+            // Sin stock exacto (B3): disponibilidad y el máximo que se puede pedir de una vez.
+            'availability' => match (true) {
+                (int) $product->stock <= 0 => 'out',
+                (int) $product->stock <= 5 => 'low',
+                default => 'in_stock',
+            },
+            'max_quantity' => min((int) $product->stock, (int) config('storefront.max_quantity_per_product')),
             'image' => $product->image,
             'category' => [
                 'id' => $product->category?->id,
@@ -490,9 +514,8 @@ class StorefrontController extends Controller
      *
      * - Sin datos: cliente invitado.
      * - DNI nuevo: se crea la ficha.
-     * - DNI existente sin cuenta: se usa la ficha tal cual.
-     * - DNI de una cuenta registrada: el pedido va al cliente invitado, para no cargar pedidos anónimos
-     *   en el historial de esa persona. Sus datos de contacto quedan en el pedido.
+     * - DNI ya registrado: el pedido va al cliente invitado, para no cargar pedidos anónimos en la ficha
+     *   de esa persona. Sus datos de contacto quedan en el pedido.
      */
     private function resolveCustomer(?array $contact): Customer
     {
@@ -503,11 +526,10 @@ class StorefrontController extends Controller
             return $guest;
         }
 
-        // Ficha existente (incluida una eliminada): se usa sin tocarla; si es de una cuenta registrada
-        // o fue eliminada, el pedido va al invitado.
-        $existing = Customer::withTrashed()->where('dni', $contact['dni'])->first();
-        if ($existing !== null) {
-            return $existing->trashed() || $existing->user_id !== null ? $guest : $existing;
+        // DNI ya registrado (con o sin cuenta, o eliminado): el pedido va al invitado y el contacto queda en
+        // el pedido. Un anónimo no carga pedidos en la ficha de una persona real (B2, auditoría de cierre).
+        if (Customer::withTrashed()->where('dni', $contact['dni'])->exists()) {
+            return $guest;
         }
 
         $email = $contact['email'] ?? null;

@@ -10,10 +10,26 @@ return [
     // vuelve al catálogo (comando storefront:expire-pending, cada 5 minutos). Evita que alguien agote
     // el catálogo con pedidos que nunca paga (S-H12).
     'pending_order_ttl_minutes' => (int) env('STOREFRONT_PENDING_TTL_MINUTES', 120),
+    // Si el cliente ya subió la captura de su pago, la tienda tiene más tiempo para revisarlo: un pedido
+    // pagado no debe expirar porque nadie lo vio a tiempo.
+    'pending_with_payment_ttl_minutes' => (int) env('STOREFRONT_PENDING_WITH_PAYMENT_TTL_MINUTES', 1440),
+
+    // Parte máxima del inventario de cada producto que pueden apartar los pedidos online pendientes.
+    // La caja y la web venden del mismo stock: con 0.5, la tienda física siempre conserva al menos la
+    // mitad aunque alguien haga pedidos grandes que nunca paga (A1, auditoría de cierre).
+    'max_pending_share' => (float) env('STOREFRONT_MAX_PENDING_SHARE', 0.5),
+
+    // Capturas de pago de pedidos expirados: se conservan como evidencia para reembolsos y se borran
+    // pasado este plazo.
+    'expired_capture_retention_days' => (int) env('STOREFRONT_EXPIRED_CAPTURE_RETENTION_DAYS', 30),
+    'payment_capture_max_kb' => (int) env('STOREFRONT_PAYMENT_CAPTURE_MAX_KB', 2048),
+
+    // En producción el checkout público exige CAPTCHA (Turnstile). Desactivarlo debe ser explícito.
+    'require_captcha_in_production' => (bool) env('STOREFRONT_REQUIRE_CAPTCHA', true),
 
     // Límites por pedido.
-    'max_lines_per_order' => (int) env('STOREFRONT_MAX_LINES', 50),
-    'max_quantity_per_product' => (int) env('STOREFRONT_MAX_QUANTITY', 50),
+    'max_lines_per_order' => (int) env('STOREFRONT_MAX_LINES', 30),
+    'max_quantity_per_product' => (int) env('STOREFRONT_MAX_QUANTITY', 20),
 
     // Pedidos por IP. Los pedidos online son pocos por persona: un ritmo mayor es abuso.
     'rate_limit' => [

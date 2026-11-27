@@ -8,6 +8,7 @@ use App\Models\SaleDetail;
 use App\Models\User;
 use Database\Seeders\SystemSeeder;
 use Illuminate\Database\QueryException;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\DB;
 
 /*
@@ -112,14 +113,32 @@ test('caja y web comparten inventario: lo que vende la caja ya no se puede pedir
 
 test('un pedido online pendiente reserva stock que la caja ya no puede vender', function () {
     $this->postJson('/api/storefront/checkout', [
-        'items' => [['product_id' => $this->product->id, 'quantity' => 4]],
+        'items' => [['product_id' => $this->product->id, 'quantity' => 2]],
         'payment_method' => 'cash',
     ])->assertCreated();
 
-    $this->actingAs($this->cajero)->postJson(route('sales.store'), posSale([['id' => $this->product->id, 'quantity' => 2]]))
+    $this->actingAs($this->cajero)->postJson(route('sales.store'), posSale([['id' => $this->product->id, 'quantity' => 4]]))
         ->assertConflict();
 
-    expect($this->product->fresh()->stock)->toBe(1);
+    expect($this->product->fresh()->stock)->toBe(3);
+});
+
+test('A1: pedidos online sin pagar no pueden dejar sin stock a la tienda física', function () {
+    $this->product->update(['stock' => 100]);
+    $this->withoutMiddleware(ThrottleRequests::class);
+    $pedido = ['items' => [['product_id' => $this->product->id, 'quantity' => 20]], 'payment_method' => 'cash'];
+
+    // Un script hace pedidos hasta que el servidor lo frena: como máximo aparta la mitad del inventario.
+    $aceptados = collect(range(1, 6))->filter(
+        fn () => $this->postJson('/api/storefront/checkout', $pedido)->status() === 201
+    )->count();
+
+    expect($aceptados)->toBe(2) // 40 unidades; la tercera llevaría la reserva a 60 > 50
+        ->and($this->product->fresh()->stock)->toBe(60);
+
+    // La caja sigue vendiendo.
+    $this->actingAs($this->cajero)->postJson(route('sales.store'), posSale([['id' => $this->product->id, 'quantity' => 1]]))
+        ->assertOk();
 });
 
 // ── Transiciones de estado (S-M5) ────────────────────────────────────────────

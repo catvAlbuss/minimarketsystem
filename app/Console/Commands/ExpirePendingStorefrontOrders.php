@@ -6,23 +6,32 @@ use App\Models\Sale;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Pedidos online que nadie confirmó a tiempo: expiran y su stock vuelve al catálogo (S-H12).
- * Sin esto, cualquiera podía dejar el catálogo sin stock con pedidos que nunca paga.
+ *
+ * - Sin pago subido: expiran a los pending_order_ttl_minutes (por defecto 2 h).
+ * - Con captura de pago (Yape/Plin): expiran a los pending_with_payment_ttl_minutes (por defecto 24 h),
+ *   para no anular un pedido pagado solo porque la tienda no lo revisó a tiempo (B5).
+ * - Las capturas de pedidos expirados se borran pasados expired_capture_retention_days (B4).
  */
 #[Signature('storefront:expire-pending')]
-#[Description('Expira los pedidos online pendientes de confirmación y devuelve su stock')]
+#[Description('Expira los pedidos online pendientes, devuelve su stock y purga capturas antiguas')]
 class ExpirePendingStorefrontOrders extends Command
 {
     public function handle(): int
     {
-        $cutoff = now()->subMinutes(config('storefront.pending_order_ttl_minutes'));
+        $unpaidCutoff = now()->subMinutes(config('storefront.pending_order_ttl_minutes'));
+        $paidCutoff = now()->subMinutes(config('storefront.pending_with_payment_ttl_minutes'));
         $expired = 0;
 
         Sale::query()
             ->where('status', 'pending_activation')
-            ->where('created_at', '<', $cutoff)
+            ->where(fn (Builder $q) => $q
+                ->where(fn (Builder $unpaid) => $unpaid->whereNull('payment_capture')->where('created_at', '<', $unpaidCutoff))
+                ->orWhere(fn (Builder $paid) => $paid->whereNotNull('payment_capture')->where('created_at', '<', $paidCutoff)))
             ->orderBy('id')
             ->pluck('id')
             ->each(function (int $saleId) use (&$expired) {
@@ -33,8 +42,28 @@ class ExpirePendingStorefrontOrders extends Command
                 );
             });
 
-        $this->info("Pedidos expirados: {$expired}");
+        $purged = $this->purgeOldCaptures();
+
+        $this->info("Pedidos expirados: {$expired}. Capturas purgadas: {$purged}.");
 
         return self::SUCCESS;
+    }
+
+    private function purgeOldCaptures(): int
+    {
+        $disk = Storage::disk(config('storefront.payment_capture_disk'));
+        $purged = 0;
+
+        Sale::query()
+            ->where('status', 'expired')
+            ->whereNotNull('payment_capture')
+            ->where('expired_at', '<', now()->subDays(config('storefront.expired_capture_retention_days')))
+            ->each(function (Sale $sale) use ($disk, &$purged) {
+                $disk->delete($sale->payment_capture);
+                $sale->update(['payment_capture' => null]);
+                $purged++;
+            });
+
+        return $purged;
     }
 }

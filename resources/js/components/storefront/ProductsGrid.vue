@@ -16,7 +16,8 @@ export type Product = {
     unit_price: number;
     promotion_discount: number;
     final_price: number;
-    stock: number;
+    availability: 'in_stock' | 'low' | 'out';
+    max_quantity: number;
     image: string | null;
     category: ProductCategory | null;
     branch: ProductBranch | null;
@@ -138,10 +139,10 @@ const imageError = (e: Event) => {
 
                         <!-- Low-stock badge (top-right) -->
                         <span
-                            v-if="product.stock > 0 && product.stock <= 5"
+                            v-if="product.availability === 'low'"
                             class="absolute top-2 right-2 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-white shadow"
                         >
-                            Últimas {{ product.stock }}
+                            Últimas unidades
                         </span>
                     </div>
 

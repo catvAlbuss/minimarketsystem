@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Rules\Turnstile;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -47,6 +48,11 @@ class AppServiceProvider extends ServiceProvider
         // Con APP_DEBUG=true cualquier error muestra trazas, SQL y datos de la petición (S-C2).
         if (app()->isProduction() && config('app.debug')) {
             throw new \RuntimeException('APP_DEBUG debe ser false en producción.');
+        }
+
+        // El checkout público en producción sin CAPTCHA permite apartar stock con scripts (A1).
+        if (app()->isProduction() && config('storefront.require_captcha_in_production') && ! Turnstile::enabled()) {
+            throw new \RuntimeException('Configura TURNSTILE_SITE_KEY y TURNSTILE_SECRET_KEY, o STOREFRONT_REQUIRE_CAPTCHA=false de forma explícita.');
         }
 
         Date::use(CarbonImmutable::class);

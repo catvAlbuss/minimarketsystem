@@ -131,10 +131,32 @@ test('S-C2: en producción no se puede arrancar con APP_DEBUG=true', function ()
     expect(fn () => (new AppServiceProvider(app()))->boot())->toThrow(RuntimeException::class);
 });
 
+test('A1: en producción no se arranca sin CAPTCHA, salvo que se desactive de forma explícita', function () {
+    app()->detectEnvironment(fn () => 'production');
+    config(['app.debug' => false, 'services.turnstile.secret_key' => null]);
+
+    expect(fn () => (new AppServiceProvider(app()))->boot())->toThrow(RuntimeException::class);
+
+    config(['storefront.require_captcha_in_production' => false]);
+    expect(fn () => (new AppServiceProvider(app()))->boot())->not->toThrow(RuntimeException::class);
+});
+
+test('B1: el personal de una sucursal no recibe el catálogo de las demás en Proveedores', function () {
+    $cajero = staffUser('cashier', ['branch_id' => $this->branch->id]);
+    $propio = makeProduct($this->branch);
+    makeProduct(makeBranch('Otra'));
+
+    $this->actingAs($cajero)->get(route('providers.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('products', 1)
+            ->where('products.0.id', $propio->id)
+            ->missing('products.0.unit_price'));
+});
+
 test('S-L4: en producción la política de contraseñas rechaza claves débiles o filtradas', function () {
     Http::fake(['api.pwnedpasswords.com/*' => Http::response('')]); // ninguna filtrada
     app()->detectEnvironment(fn () => 'production');
-    config(['app.debug' => false]); // en producción el arranque exige APP_DEBUG=false (S-C2)
+    config(['app.debug' => false, 'services.turnstile.secret_key' => 'secreto']); // requisitos de arranque en producción
     (new AppServiceProvider(app()))->boot();
 
     $valida = fn (string $clave) => Validator::make(['password' => $clave], ['password' => Password::defaults()])->passes();

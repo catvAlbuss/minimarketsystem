@@ -87,6 +87,21 @@
 
 Pendientes detectados fuera de la auditoría: ~~2 errores de TypeScript previos~~ y ~~cierre de sesión de usuarios desactivados~~ (resueltos 2026-11-27). ~~Rutas `reports/*` sin páginas Vue~~ (resuelto 2026-11-27: 4 páginas, enlaces en el menú, tests que verifican que la página exista). El menú lateral pasó de armarse por rol a armarse por permisos de Spatie. ~~Borrado de categorías en cascada~~ (resuelto: no se borra una categoría con productos). ~~`.vite/` versionado~~ (resuelto).
 
+## Auditoría de cierre (2026-11-27)
+
+Revisión independiente del agente `secops` sobre el código final: **ningún crítico**; los 17 críticos y altos originales confirmados como corregidos. Encontró **1 alto** y 5 bajos, todos corregidos con tests:
+
+| # | Hallazgo | Corrección |
+|---|----------|------------|
+| A1 (alto) | Un anónimo podía apartar todo el stock con pedidos grandes sin pagar y, como la caja comparte inventario, la tienda física no podía vender | Los pedidos online pendientes apartan como máximo el 50 % del inventario de cada producto (`STOREFRONT_MAX_PENDING_SHARE`); topes por pedido más bajos (30 líneas, 20 unidades); producción no arranca sin CAPTCHA salvo desactivación explícita |
+| B1 | Proveedores enviaba el catálogo de todas las sucursales | Acotado a la sucursal, solo id y nombre |
+| B2 | Pedidos anónimos cargados en la ficha de un cliente real | Todo DNI ya registrado va al cliente invitado |
+| B3 | La API pública exponía el stock exacto | Disponibilidad (`in_stock` / `low` / `out`) y máximo por pedido |
+| B4 | Capturas de pago de 5 MB que nunca se borraban | 2 MB; purga a los 30 días de expirado el pedido |
+| B5 | Pedidos pagados por Yape/Plin expiraban a las 2 h | Con captura subida, 24 h |
+
+**Estado: Fase 0 cerrada.** `./mini check` en verde (174 tests).
+
 ## Plan de corrección
 
 Cada bloque va en su propio commit, con un test de Pest que demuestra el fallo antes y el arreglo después.

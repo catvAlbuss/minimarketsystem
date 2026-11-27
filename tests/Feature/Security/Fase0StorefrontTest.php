@@ -53,8 +53,10 @@ test('C5: un anónimo no sobrescribe la ficha de un cliente existente; el contac
         'name' => 'Rosa', 'email' => 'rosa@example.com', 'phone' => '987654321', 'address' => 'Av. Real 100',
     ]);
 
+    // B2: un DNI ya registrado no recibe pedidos anónimos en su ficha: va al invitado.
     $sale = Sale::latest('id')->first();
-    expect($sale->id_customers)->toBe($cliente->id)
+    expect($sale->customer->email)->toBe('guest@minimarket.local')
+        ->and($cliente->sales()->count())->toBe(0)
         ->and($sale->contact_name)->toBe('Atacante Quispe')
         ->and($sale->contact_phone)->toBe('911111111')
         ->and($sale->customer_address)->toBe('Otra dirección');
@@ -93,6 +95,7 @@ test('un DNI nuevo crea la ficha; un email ya usado no rompe el pedido', functio
 // ── Stock y abuso (S-H12) ────────────────────────────────────────────────────
 
 test('S-H12: el mismo producto en varias líneas se suma para controlar el stock', function () {
+    config(['storefront.max_quantity_per_product' => 50, 'storefront.max_pending_share' => 1.0]);
     $this->postJson('/api/storefront/checkout', checkout([
         'items' => [
             ['product_id' => $this->product->id, 'quantity' => 15],
@@ -284,6 +287,42 @@ test('S-M11: si la sucursal no tiene ubicación, hace falta indicar la distancia
         'customer_lng' => -77.0428,
         'customer' => contact(['address' => 'Jr. Prueba 123']),
     ]))->assertJsonValidationErrors('delivery_distance');
+});
+
+test('B3: la API pública no expone el stock exacto', function () {
+    $this->product->update(['stock' => 3]);
+
+    $this->getJson('/api/storefront/products?branch_id='.$this->branch->id)
+        ->assertOk()
+        ->assertJsonPath('data.0.availability', 'low')
+        ->assertJsonPath('data.0.max_quantity', 3)
+        ->assertJsonMissingPath('data.0.stock');
+});
+
+test('B5: un pedido con el pago ya subido tiene más tiempo antes de expirar; las capturas viejas se purgan', function () {
+    Storage::fake('local');
+    config(['storefront.pending_order_ttl_minutes' => 60, 'storefront.pending_with_payment_ttl_minutes' => 1440]);
+
+    $this->post('/api/storefront/checkout', [
+        'items' => json_encode([['product_id' => $this->product->id, 'quantity' => 1]]),
+        'payment_method' => 'yape',
+        'payment_capture' => UploadedFile::fake()->image('pago.jpg'),
+    ], ['Accept' => 'application/json'])->assertCreated();
+    $pagado = Sale::latest('id')->first();
+
+    $this->travel(2)->hours();
+    $this->artisan('storefront:expire-pending');
+    expect($pagado->fresh()->status)->toBe('pending_activation');
+
+    $this->travel(1)->days();
+    $this->artisan('storefront:expire-pending');
+    expect($pagado->fresh()->status)->toBe('expired');
+    Storage::disk('local')->assertExists($pagado->fresh()->payment_capture); // evidencia para reembolso
+
+    $this->travel(31)->days();
+    $this->artisan('storefront:expire-pending');
+    expect($pagado->fresh()->payment_capture)->toBeNull()
+        ->and(Storage::disk('local')->allFiles())->toBeEmpty();
 });
 
 test('el catálogo público expone la ubicación de la sucursal y la tarifa vigente', function () {

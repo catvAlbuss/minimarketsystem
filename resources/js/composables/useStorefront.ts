@@ -52,7 +52,9 @@ export type Product = {
     unit_price: number;
     promotion_discount: number;
     final_price: number;
-    stock: number;
+    // Sin stock exacto (la API pública ya no lo expone): disponibilidad y máximo por pedido.
+    availability: 'in_stock' | 'low' | 'out';
+    max_quantity: number;
     image: string | null;
     category: { id: number; name: string } | null;
     branch: { id: number; name: string } | null;
@@ -381,6 +383,8 @@ export function useStorefront() {
     const addToCart = (product: Product) => {
         const existing = cart.value[product.id];
         if (existing) {
+            // Máximo por pedido online (lo informa el servidor; él vuelve a validarlo).
+            if (existing.quantity >= product.max_quantity) return;
             existing.quantity += 1;
         } else {
             cart.value[product.id] = { product, quantity: 1 };
