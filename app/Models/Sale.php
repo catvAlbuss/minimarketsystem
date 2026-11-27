@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 class Sale extends Model
 {
@@ -51,6 +52,46 @@ class Sale extends Model
         ];
     }
 
+    /** Estados en los que la venta ya NO retiene stock (se devolvió al rechazarla o al expirar). */
+    public const STOCK_RELEASED_STATUSES = ['rejected', 'expired'];
+
+    /**
+     * Cambia de estado de forma atómica: bloquea la fila, comprueba el estado de origen dentro de la
+     * transacción y ejecuta los efectos (p. ej. devolver stock) una sola vez. Dos clics simultáneos,
+     * o el personal y la expiración automática a la vez, ya no pueden aplicar el cambio dos veces.
+     *
+     * @param  list<string>  $from
+     * @param  array<string, mixed>  $attributes
+     * @return bool false si la venta ya no estaba en un estado de origen permitido
+     */
+    public function transitionTo(string $to, array $from, array $attributes = [], bool $releaseStock = false): bool
+    {
+        return DB::transaction(function () use ($to, $from, $attributes, $releaseStock): bool {
+            $locked = self::query()->whereKey($this->getKey())->lockForUpdate()->first();
+
+            if ($locked === null || ! in_array($locked->status, $from, true)) {
+                return false;
+            }
+
+            if ($releaseStock) {
+                $locked->releaseStock();
+            }
+
+            $locked->update(['status' => $to, ...$attributes]);
+            $this->setRawAttributes($locked->getAttributes(), true);
+
+            return true;
+        });
+    }
+
+    /** Devuelve al inventario las unidades de la venta (en orden de producto: sin deadlocks). */
+    public function releaseStock(): void
+    {
+        foreach ($this->saleDetails()->orderBy('id_products')->get() as $detail) {
+            Products::query()->whereKey($detail->id_products)->increment('stock', $detail->quantity);
+        }
+    }
+
     public function branch(): BelongsTo
     {
         return $this->belongsTo(Branch::class);
@@ -58,12 +99,12 @@ class Sale extends Model
 
     public function customer(): BelongsTo
     {
-        return $this->belongsTo(Customer::class, 'id_customers');
+        return $this->belongsTo(Customer::class, 'id_customers')->withTrashed();
     }
 
     public function user(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'id_users');
+        return $this->belongsTo(User::class, 'id_users')->withTrashed();
     }
 
     public function saleDetails(): HasMany

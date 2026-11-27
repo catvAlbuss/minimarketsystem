@@ -24,12 +24,12 @@ class Buy extends Model
 
     public function provider()
     {
-        return $this->belongsTo(Provider::class, 'id_provider');
+        return $this->belongsTo(Provider::class, 'id_provider')->withTrashed();
     }
 
     public function user()
     {
-        return $this->belongsTo(User::class, 'id_users');
+        return $this->belongsTo(User::class, 'id_users')->withTrashed();
     }
 
     public function buyDetails()

@@ -135,11 +135,8 @@ class ProductsController extends Controller
         $products = Products::query()->findOrFail($productsid);
         $this->authorize('delete', $products);
 
-        $oldPath = $products->imagePathForDeletion();
-        if ($oldPath) {
-            Storage::disk('public')->delete($oldPath);
-        }
-
+        // Soft delete: desaparece del catálogo y del POS, pero las ventas y compras antiguas siguen
+        // mostrándolo (con su imagen, por eso no se borra el archivo).
         $products->delete();
 
         return to_route('products.index');

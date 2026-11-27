@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use Database\Seeders\RolesTableSeeder;
 
 test('profile page is displayed', function () {
     $user = User::factory()->create();
@@ -64,7 +65,23 @@ test('user can delete their account', function () {
         ->assertRedirect(route('home'));
 
     $this->assertGuest();
-    expect($user->fresh())->toBeNull();
+    // Soft delete: la cuenta queda dada de baja pero el historial de pedidos se conserva.
+    expect($user->fresh()->trashed())->toBeTrue()
+        ->and(User::find($user->id))->toBeNull();
+});
+
+test('el personal no puede eliminar su propia cuenta', function () {
+    $this->seed(RolesTableSeeder::class);
+    $cajero = User::factory()->create(['role' => 'cashier', 'branch_id' => null]);
+    $cajero->assignRole('cashier');
+
+    $this->actingAs($cajero)
+        ->from(route('profile.edit'))
+        ->delete(route('profile.destroy'), ['password' => 'password'])
+        ->assertSessionHasErrors('password');
+
+    $this->assertAuthenticatedAs($cajero);
+    expect($cajero->fresh()->trashed())->toBeFalse();
 });
 
 test('correct password must be provided to delete account', function () {

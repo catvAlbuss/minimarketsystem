@@ -95,7 +95,8 @@ class CategoryController extends Controller
 
         // Los productos se borran en cascada con su categoría, y con ellos los detalles de las ventas
         // que los incluyen: se perdería historial de ventas. Primero hay que mover o desactivar los productos.
-        if ($category->products()->exists()) {
+        // Incluye productos eliminados (soft delete): siguen referenciando la categoría en el historial.
+        if ($category->products()->withTrashed()->exists()) {
             return back()->withErrors([
                 'delete' => "No se puede eliminar la categoría «{$category->name}» porque tiene productos. Muévelos a otra categoría o desactívalos.",
             ]);

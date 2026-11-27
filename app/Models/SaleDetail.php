@@ -21,6 +21,6 @@ class SaleDetail extends Model
 
     public function product()
     {
-        return $this->belongsTo(Products::class, 'id_products');
+        return $this->belongsTo(Products::class, 'id_products')->withTrashed();
     }
 }

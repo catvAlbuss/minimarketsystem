@@ -48,6 +48,14 @@ class ProfileController extends Controller
     {
         $user = $request->user();
 
+        // El personal no se elimina a sí mismo: lo da de baja un administrador (S-H10). Con el borrado
+        // (ahora soft delete) desaparecía del panel y antes, en cascada, sus ventas.
+        if ($user->getRoleNames()->diff(['cliente'])->isNotEmpty() || $user->role !== 'cliente') {
+            return back()->withErrors([
+                'password' => 'Las cuentas del personal las da de baja un administrador desde "Personal".',
+            ]);
+        }
+
         Auth::logout();
 
         $user->delete();

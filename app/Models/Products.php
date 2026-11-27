@@ -4,9 +4,13 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Products extends Model
 {
+    // Soft delete: el historial de ventas y compras sigue apuntando a este registro (S-H10).
+    use SoftDeletes;
+
     protected $fillable = [
         'id_categories',
         'code',

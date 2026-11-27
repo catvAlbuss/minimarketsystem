@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
@@ -18,6 +19,9 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     // SE AGREGA HasRoles DENTRO DEL MODELO PARA ACTIVAR LA FUNCIONALIDAD
     use HasFactory, HasRoles, Notifiable, TwoFactorAuthenticatable;
+
+    // Soft delete: el historial de ventas y compras sigue apuntando a este registro (S-H10).
+    use SoftDeletes;
 
     // Roles that have global (cross-branch) access
     // these are the *internal* role identifiers (not the human labels)

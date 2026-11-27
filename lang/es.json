@@ -1,0 +1,20 @@
+{
+    "(and :count more error)": "(y :count error más)",
+    "(and :count more errors)": "(y :count errores más)",
+    "Hello!": "¡Hola!",
+    "Whoops!": "¡Ups!",
+    "Regards,": "Saludos,",
+    "If you're having trouble clicking the \":actionText\" button, copy and paste the URL below\ninto your web browser:": "Si no puedes hacer clic en el botón \":actionText\", copia y pega esta dirección\nen tu navegador:",
+    "All rights reserved.": "Todos los derechos reservados.",
+    "Reset Password": "Restablecer contraseña",
+    "Reset your password": "Restablece tu contraseña",
+    "You are receiving this email because we received a password reset request for your account.": "Recibes este correo porque se pidió restablecer la contraseña de tu cuenta.",
+    "This password reset link will expire in :count minutes.": "Este enlace para restablecer la contraseña vence en :count minutos.",
+    "If you did not request a password reset, no further action is required.": "Si no lo pediste, no tienes que hacer nada.",
+    "Verify Email Address": "Verificar correo",
+    "Verify your email address": "Verifica tu correo",
+    "Please click the button below to verify your email address.": "Haz clic en el botón para verificar tu correo.",
+    "If you did not create an account, no further action is required.": "Si no creaste una cuenta, no tienes que hacer nada.",
+    "Previous": "Anterior",
+    "Next": "Siguiente"
+}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, useForm } from '@inertiajs/vue3';
+import { Head, router, useForm } from '@inertiajs/vue3';
 import axios from 'axios';
 import { computed, ref } from 'vue';
 import SaleController from '@/actions/App/Http/Controllers/SaleController';
@@ -331,6 +331,9 @@ const submitSale = async () => {
         );
     } finally {
         isProcessingSale.value = false;
+        // La tienda online vende del mismo inventario: tras cada venta (o error de stock) se refresca
+        // el stock mostrado en caja, sin recargar la página.
+        router.reload({ only: ['products'] });
     }
 };
 </script>

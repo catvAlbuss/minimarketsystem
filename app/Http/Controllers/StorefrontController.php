@@ -509,8 +509,15 @@ class StorefrontController extends Controller
             return $guest;
         }
 
+        // Ficha existente (incluida una eliminada): se usa sin tocarla; si es de una cuenta registrada
+        // o fue eliminada, el pedido va al invitado.
+        $existing = Customer::withTrashed()->where('dni', $contact['dni'])->first();
+        if ($existing !== null) {
+            return $existing->trashed() || $existing->user_id !== null ? $guest : $existing;
+        }
+
         $email = $contact['email'] ?? null;
-        if ($email === null || Customer::query()->where('email', $email)->exists()) {
+        if ($email === null || Customer::withTrashed()->where('email', $email)->exists()) {
             $email = "{$contact['dni']}@cliente.local";
         }
 

@@ -14,9 +14,11 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class SaleController extends Controller
 {
@@ -71,90 +73,124 @@ class SaleController extends Controller
         // Unused now as POS is in index
     }
 
+    /**
+     * Venta en caja (POS). La tienda física y la online venden del MISMO inventario: ambas bloquean
+     * las filas de producto en el mismo orden y validan el stock dentro de la transacción.
+     *
+     * Precios, totales y tarifa de delivery se calculan aquí; lo que envía el navegador (price_unit,
+     * total, delivery_fee) se ignora (S-H1). Regla de precio actual del POS: precio unitario sin la
+     * promoción online, más IGV si el cajero lo aplica (ver docs/12-fase-0-seguridad.md, bloque 5).
+     */
     public function store(Request $request)
     {
         $validateData = $request->validate([
             'id_customers' => 'required|exists:customers,id',
-            'igv' => 'required|numeric|min:0|max:1',
-            'total' => 'required|numeric|min:0',
+            'igv' => 'required|numeric|in:0,0.18',
             'payment_method' => 'required|in:cash,card,yape,plin',
             'voucher' => 'required|in:ticket,invoice',
-            'document' => 'nullable|string',
-            'items' => 'required|array|min:1',
-            'items.*.id' => 'required|exists:products,id',
-            'items.*.quantity' => 'required|integer|min:1',
-            'items.*.price_unit' => 'required|numeric|min:0',
-            'items.*.total' => 'required|numeric|min:0',
-            // Customer location data
-            'customer_lat' => 'nullable|numeric',
-            'customer_lng' => 'nullable|numeric',
+            'document' => 'nullable|string|max:20',
+            'items' => 'required|array|min:1|max:200',
+            'items.*.id' => 'required|integer',
+            'items.*.quantity' => 'required|integer|min:1|max:10000',
+            'customer_lat' => 'nullable|numeric|between:-90,90',
+            'customer_lng' => 'nullable|numeric|between:-180,180',
             'customer_address' => 'nullable|string|max:255',
             'delivery_type' => 'nullable|in:store,delivery',
-            'delivery_distance' => 'nullable|numeric|min:0',
-            'delivery_fee' => 'nullable|numeric|min:0',
+            'delivery_distance' => 'nullable|required_if:delivery_type,delivery|numeric|min:0|max:'.config('storefront.delivery.max_km'),
         ]);
 
-        // La venta pertenece a la sucursal de sus productos: una sola, y accesible para quien vende (S-H7).
-        $branchIds = Products::query()
-            ->whereIn('products.id', collect($validateData['items'])->pluck('id'))
-            ->join('categories', 'categories.id', '=', 'products.id_categories')
-            ->distinct()
-            ->pluck('categories.id_branches');
+        // Mismo producto escaneado en varias líneas: se suma antes de validar el stock.
+        $quantities = collect($validateData['items'])
+            ->groupBy('id')
+            ->map(fn ($lines) => (int) $lines->sum('quantity'));
 
-        if ($branchIds->count() !== 1) {
-            throw ValidationException::withMessages([
-                'items' => 'Todos los productos de una venta deben ser de la misma sucursal.',
-            ]);
-        }
+        $sale = DB::transaction(function () use ($validateData, $quantities, $request): Sale {
+            $products = Products::query()
+                ->with('category')
+                ->whereIn('id', $quantities->keys())
+                ->orderBy('id') // mismo orden de bloqueo que el checkout online: sin deadlocks
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
 
-        $branchId = (int) $branchIds->first();
-        abort_unless($request->user()->canAccessBranch($branchId), 403, 'No puedes vender productos de otra sucursal.');
+            if ($products->count() !== $quantities->count()) {
+                throw ValidationException::withMessages(['items' => 'Uno de los productos ya no existe.']);
+            }
 
-        $sale = DB::transaction(function () use ($validateData, $branchId) {
-            /** @var Sale $sale */
+            // La venta pertenece a la sucursal de sus productos: una sola, y accesible para quien vende (S-H7).
+            $branchIds = $products->map(fn (Products $product) => (int) $product->category->id_branches)->unique();
+            if ($branchIds->count() !== 1) {
+                throw ValidationException::withMessages([
+                    'items' => 'Todos los productos de una venta deben ser de la misma sucursal.',
+                ]);
+            }
+            $branchId = $branchIds->first();
+            abort_unless($request->user()->canAccessBranch($branchId), 403, 'No puedes vender productos de otra sucursal.');
+
+            $lines = [];
+            $subtotal = 0.0;
+            foreach ($quantities as $productId => $quantity) {
+                $product = $products->get($productId);
+
+                if ($product->state !== 'active') {
+                    throw ValidationException::withMessages(['items' => "«{$product->name}» está desactivado."]);
+                }
+
+                // Antes el stock podía quedar en negativo: dos cajas (o caja y web) vendiendo la última unidad.
+                if ((int) $product->stock < $quantity) {
+                    throw new ConflictHttpException("Stock insuficiente de «{$product->name}»: quedan {$product->stock}.");
+                }
+
+                $lineTotal = round((float) $product->unit_price * $quantity, 2);
+                $lines[] = ['product' => $product, 'quantity' => $quantity, 'sub_total' => $lineTotal];
+                $subtotal += $lineTotal;
+            }
+
+            $deliveryType = $validateData['delivery_type'] ?? 'store';
+            $deliveryDistance = $deliveryType === 'delivery' ? (float) $validateData['delivery_distance'] : null;
+            $deliveryFee = $deliveryDistance === null
+                ? 0.0
+                : round(config('storefront.delivery.base_fee') + $deliveryDistance * config('storefront.delivery.fee_per_km'), 2);
+
+            $igvRate = (float) $validateData['igv'];
+
             $sale = Sale::create([
                 'branch_id' => $branchId,
                 'id_customers' => $validateData['id_customers'],
-                'id_users' => auth()->id() ?? 1,
-                'voucher_number' => 'VNT-'.strtoupper(uniqid()),
-                'igv' => $validateData['igv'],
-                'total' => $validateData['total'],
+                'id_users' => $request->user()->id,
+                'voucher_number' => 'VNT-'.Str::upper(Str::ulid()),
+                'igv' => $igvRate,
+                'total' => round($subtotal * (1 + $igvRate) + $deliveryFee, 2),
                 'payment_method' => $validateData['payment_method'],
                 'voucher' => $validateData['voucher'],
                 'document' => $validateData['document'] ?? null,
                 'date_time' => now(),
                 'status' => 'completed',
-                // Location data
                 'customer_lat' => $validateData['customer_lat'] ?? null,
                 'customer_lng' => $validateData['customer_lng'] ?? null,
                 'customer_address' => $validateData['customer_address'] ?? null,
-                'delivery_type' => $validateData['delivery_type'] ?? 'store',
-                'delivery_distance' => $validateData['delivery_distance'] ?? null,
-                'delivery_fee' => $validateData['delivery_fee'] ?? 0,
+                'delivery_type' => $deliveryType,
+                'delivery_distance' => $deliveryDistance,
+                'delivery_fee' => $deliveryFee,
             ]);
 
-            foreach ($validateData['items'] as $item) {
+            foreach ($lines as $line) {
                 SaleDetail::create([
                     'id_sales' => $sale->id,
-                    'id_products' => $item['id'],
-                    'quantity' => $item['quantity'],
+                    'id_products' => $line['product']->id,
+                    'quantity' => $line['quantity'],
                     'discount' => 0,
-                    'sub_total' => $item['total'],
+                    'sub_total' => $line['sub_total'],
                 ]);
 
-                // Reduce stock
-                $product = Products::find($item['id']);
-                if ($product) {
-                    $product->stock -= $item['quantity'];
-                    $product->save();
-                }
+                $line['product']->decrement('stock', $line['quantity']);
             }
 
             return $sale;
         });
 
         if ($request->wantsJson()) {
-            return response()->json(['success' => true, 'sale_id' => $sale->id]);
+            return response()->json(['success' => true, 'sale_id' => $sale->id, 'total' => (float) $sale->total]);
         }
 
         return to_route('sales.index');
@@ -253,6 +289,11 @@ class SaleController extends Controller
 
     public function edit(Sale $sale) {}
 
+    /**
+     * Corrige datos administrativos de una venta. El total, el IGV y la fecha no se editan: una venta
+     * registrada es un hecho contable (y con facturación electrónica, un comprobante). Antes cualquier
+     * admin podía reescribir el total de cualquier venta.
+     */
     public function update(Request $request, string $saleid)
     {
         $sales = Sale::query()->findOrFail($saleid);
@@ -260,42 +301,32 @@ class SaleController extends Controller
 
         $validateData = $request->validate([
             'id_customers' => 'required|exists:customers,id',
-            'igv' => 'nullable|numeric|min:0|max:1',
-            'total' => 'required|numeric|min:0',
             'payment_method' => 'required|in:cash,card,yape,plin',
             'voucher' => 'required|in:ticket,invoice',
-            'document' => 'nullable|string',
-            'date_time' => 'nullable|date',
+            'document' => 'nullable|string|max:20',
         ]);
 
-        $sales->update([
-            'id_customers' => $validateData['id_customers'],
-            'igv' => $validateData['igv'],
-            'total' => $validateData['total'],
-            'payment_method' => $validateData['payment_method'],
-            'voucher' => $validateData['voucher'],
-            'document' => $validateData['document'] ?? null,
-        ]);
+        $sales->update($validateData);
 
         return to_route('sales.index');
     }
 
     public function destroy(string $saleid)
     {
-        $sales = Sale::query()->findOrFail($saleid);
-        $this->authorize('delete', $sales);
+        $sale = Sale::query()->findOrFail($saleid);
+        $this->authorize('delete', $sale);
 
-        // Return stock before deleting
-        foreach ($sales->saleDetails as $detail) {
-            $product = Products::find($detail->id_products);
-            if ($product) {
-                $product->stock += $detail->quantity;
-                $product->save();
+        DB::transaction(function () use ($sale): void {
+            $locked = Sale::query()->whereKey($sale->id)->lockForUpdate()->firstOrFail();
+
+            // Una venta rechazada o expirada ya devolvió su stock: no se devuelve otra vez (S-M5).
+            if (! in_array($locked->status, Sale::STOCK_RELEASED_STATUSES, true)) {
+                $locked->releaseStock();
             }
-        }
 
-        $sales->saleDetails()->delete();
-        $sales->delete();
+            $locked->saleDetails()->delete();
+            $locked->delete();
+        });
 
         return to_route('sales.index');
     }
@@ -304,119 +335,73 @@ class SaleController extends Controller
     {
         $this->authorize('manage', $sale);
 
-        if ($sale->status !== 'pending_activation') {
+        if (! $sale->transitionTo('completed', ['pending_activation'])) {
             return back()->with('error', 'La venta no se encuentra en estado pendiente de activación.');
         }
-
-        $sale->update([
-            'status' => 'completed',
-        ]);
 
         return back()->with('success', 'Pago validado y venta confirmada exitosamente.');
     }
 
-    /**
-     * Aprobar una venta online (cambiar estado a processing).
-     */
+    /** Aprobar una venta online (pasa a "procesando"). */
     public function approve(Request $request, Sale $sale)
     {
         $this->authorize('manage', $sale);
 
-        if ($sale->status !== 'pending_activation') {
+        if (! $sale->transitionTo('processing', ['pending_activation'], ['approved_at' => now()])) {
             return back()->with('error', 'La venta no se encuentra en estado pendiente.');
         }
-
-        $sale->update([
-            'status' => 'processing',
-            'approved_at' => now(),
-        ]);
 
         return back()->with('success', 'Venta aprobada exitosamente. Se está preparando el pedido.');
     }
 
-    /**
-     * Marcar una venta como enviada (shipped).
-     */
+    /** Marcar una venta como enviada. */
     public function ship(Request $request, Sale $sale)
     {
         $this->authorize('manage', $sale);
-
-        if ($sale->status !== 'processing') {
-            return back()->with('error', 'La venta debe estar en estado "Procesando" para ser enviada.');
-        }
 
         if ($sale->delivery_type !== 'delivery') {
             return back()->with('error', 'Solo las ventas con delivery pueden ser marcadas como enviadas.');
         }
 
-        $sale->update([
-            'status' => 'shipped',
-            'shipped_at' => now(),
-        ]);
+        if (! $sale->transitionTo('shipped', ['processing'], ['shipped_at' => now()])) {
+            return back()->with('error', 'La venta debe estar en estado "Procesando" para ser enviada.');
+        }
 
         return back()->with('success', 'Pedido enviado. El cliente puede seguir el envío en su dashboard.');
     }
 
-    /**
-     * Marcar una venta como en tránsito.
-     */
+    /** Marcar una venta como en tránsito. */
     public function inTransit(Request $request, Sale $sale)
     {
         $this->authorize('manage', $sale);
 
-        if ($sale->status !== 'shipped') {
+        if (! $sale->transitionTo('in_transit', ['shipped'])) {
             return back()->with('error', 'La venta debe estar en estado "Enviado".');
         }
-
-        $sale->update([
-            'status' => 'in_transit',
-        ]);
 
         return back()->with('success', 'Estado actualizado: En tránsito.');
     }
 
-    /**
-     * Marcar una venta como entregada.
-     */
+    /** Marcar una venta como entregada. */
     public function deliver(Request $request, Sale $sale)
     {
         $this->authorize('manage', $sale);
 
-        if (! in_array($sale->status, ['shipped', 'in_transit', 'out_for_delivery'])) {
+        if (! $sale->transitionTo('delivered', ['shipped', 'in_transit', 'out_for_delivery'], ['delivered_at' => now()])) {
             return back()->with('error', 'La venta debe estar en proceso de entrega.');
         }
-
-        $sale->update([
-            'status' => 'delivered',
-            'delivered_at' => now(),
-        ]);
 
         return back()->with('success', 'Pedido entregado exitosamente.');
     }
 
-    /**
-     * Rechazar una venta online.
-     */
+    /** Rechazar una venta online: devuelve su stock una sola vez (S-M5). */
     public function reject(Request $request, Sale $sale)
     {
         $this->authorize('manage', $sale);
 
-        if (! in_array($sale->status, ['pending_activation', 'processing'])) {
+        if (! $sale->transitionTo('rejected', ['pending_activation', 'processing'], [], releaseStock: true)) {
             return back()->with('error', 'No se puede rechazar una venta en este estado.');
         }
-
-        // Return stock
-        foreach ($sale->saleDetails as $detail) {
-            $product = Products::find($detail->id_products);
-            if ($product) {
-                $product->stock += $detail->quantity;
-                $product->save();
-            }
-        }
-
-        $sale->update([
-            'status' => 'rejected',
-        ]);
 
         return back()->with('success', 'Venta rechazada. El stock ha sido restaurado.');
     }
