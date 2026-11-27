@@ -12,6 +12,7 @@ use App\Models\Sale;
 use App\Models\SaleDetail;
 use App\Models\User;
 use App\Reports\ReportPeriod;
+use App\Tenancy\TenantCache;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -50,13 +51,23 @@ class DashboardController extends Controller
         }
 
         // ── Stats ────────────────────────────────────────────────────────
-        // Rangos con >= y < para usar el índice por fecha; sin sumar toda la historia en cada carga.
-        $today = ReportPeriod::today()->apply((clone $salesQ)->whereNotIn('status', Sale::STOCK_RELEASED_STATUSES))
-            ->selectRaw('COUNT(*) as sales_count, COALESCE(SUM(total), 0) as revenue')->first();
-        $monthRevenue = ReportPeriod::currentMonth()->apply((clone $salesQ)->whereNotIn('status', Sale::STOCK_RELEASED_STATUSES))->sum('total');
-        $lowStock = (clone $productsQ)->where('stock', '<=', 5)->count();
-        $totalProds = (clone $productsQ)->count();
-        $withDiscount = (clone $productsQ)->where('promotion_discount', '>', 0)->count();
+        // Cacheados 60 s por alcance (todas las sucursales o una): varias personas abriendo el panel
+        // no repiten las mismas sumas. Las ventas no invalidan: el panel tolera un minuto de atraso.
+        $stats = app(TenantCache::class)->remember('dashboard', 'stats:'.($isGlobal ? 'all' : $branchId), 60, function () use ($salesQ, $productsQ): array {
+            // Rangos con >= y < para usar el índice por fecha; sin sumar toda la historia en cada carga.
+            $today = ReportPeriod::today()->apply((clone $salesQ)->whereNotIn('status', Sale::STOCK_RELEASED_STATUSES))
+                ->selectRaw('COUNT(*) as sales_count, COALESCE(SUM(total), 0) as revenue')->first();
+            $monthRevenue = ReportPeriod::currentMonth()->apply((clone $salesQ)->whereNotIn('status', Sale::STOCK_RELEASED_STATUSES))->sum('total');
+
+            return [
+                'today_sales' => (int) $today->sales_count,
+                'today_revenue' => round((float) $today->revenue, 2),
+                'month_revenue' => round((float) $monthRevenue, 2),
+                'low_stock' => (clone $productsQ)->where('stock', '<=', 5)->count(),
+                'total_products' => (clone $productsQ)->count(),
+                'with_discount' => (clone $productsQ)->where('promotion_discount', '>', 0)->count(),
+            ];
+        });
 
         // ── Role-specific data ───────────────────────────────────────────
         $roleData = [];
@@ -96,14 +107,7 @@ class DashboardController extends Controller
             ?? 'sin rol';
 
         return Inertia::render('Dashboard', [
-            'stats' => [
-                'today_sales' => (int) $today->sales_count,
-                'today_revenue' => round((float) $today->revenue, 2),
-                'month_revenue' => round((float) $monthRevenue, 2),
-                'low_stock' => $lowStock,
-                'total_products' => $totalProds,
-                'with_discount' => $withDiscount,
-            ],
+            'stats' => $stats,
             'roleData' => $roleData,
             'branches' => $branches,
             'userBranch' => $user->branch

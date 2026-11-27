@@ -18,7 +18,8 @@
 | `cola` | misma imagen | `queue:work` / Horizon: colas `sunat`, `mail`, `marketplace`, `default` | ✅ | ✅ |
 | `tareas` | misma imagen | `schedule:work`: suscripciones, Culqi, resúmenes, limpieza | ✅ | ✅ |
 | `postgres` | `postgres:18-alpine` | BD con roles `mini_owner` / `mini_app` / `mini_platform`, `pg_trgm`, `unaccent` | ✅ | ✅ |
-| `redis` | `redis:7-alpine` | caché, sesiones, colas, rate limiting, locks | ✅ | ✅ |
+| `redis` | `redis:7-alpine` | sesiones (BD 2), colas y locks: persistente (AOF), `noeviction` | ✅ | ✅ |
+| `redis-cache` | `redis:7-alpine` | caché por minimarket (`TenantCache`) y contadores de límites: sin persistencia, `allkeys-lru` | ✅ | ✅ |
 | `mailpit` | `axllent/mailpit` | captura de correos | ✅ | ❌ |
 | `vite` | `node:22` | HMR | ✅ | ❌ |
 | `k6` (perfil `carga`) | `grafana/k6` | pruebas de carga ([08](08-rendimiento-y-escala.md)) | opcional | ❌ |
@@ -112,6 +113,42 @@ Internet ──▶ hyper-edge (Caddy, 80/443) ──┬──▶ minimarket-prod
 4. Sin las claves el CAPTCHA queda desactivado (no rompe nada); con ellas el carrito muestra la verificación y el servidor la exige.
 
 **Scheduler obligatorio**: el servicio `tareas` (`schedule:work`) debe correr siempre: hace expirar los pedidos online sin confirmar y devuelve su stock (`storefront:expire-pending`).
+
+**Escala: Redis, caché, cookies y runtime (Fase 2.4)**
+- **Dos Redis**:
+  - `redis`: sesiones, colas y locks. Con `--appendonly yes --appendfsync everysec --maxmemory 256mb --maxmemory-policy noeviction`, porque perder una clave cierra sesiones o pierde jobs.
+  - `redis-cache`: `--save "" --appendonly no --maxmemory 256mb --maxmemory-policy allkeys-lru`. Es descartable: vaciarlo no afecta a ninguna caja.
+  - Variables: `REDIS_CACHE_HOST`, `REDIS_SESSION_DB=2`.
+- **Caché por minimarket**: `App\Tenancy\TenantCache`. Todas las claves son `t{id}:{área}:v{n}:…`; la versión se sube después del COMMIT y, sin minimarket en el contexto, la llamada falla. Qué se cachea:
+  - Catálogo público: 60 s; se invalida al editar productos, categorías o promociones.
+  - Sucursales: 1 h.
+  - Indicadores del panel: 60 s.
+  - Fila del minimarket y aviso de su suscripción: 5 min; se invalidan al guardar.
+  - **Nunca** se cachean el stock al cobrar, los precios ni los totales.
+- **HTTP**: el catálogo público responde con `Cache-Control: public, max-age=60` y ETag (304 si no cambió). En Caddy:
+  - `/build/*` y `/storage/products/*`: `public, max-age=31536000, immutable`, porque los nombres llevan hash.
+  - Compresión con `encode zstd gzip`.
+- **Proxy**: `TRUSTED_PROXIES` = red de `hyper-edge`. Solo se confía en `X-Forwarded-For`, `-Proto` y `-Port`, nunca en `X-Forwarded-Host`, porque el minimarket se resuelve por el host. Sin esto, todos los clientes comparten un solo cupo de peticiones por IP. Los cupos son por minimarket e IP.
+- **Cookie de sesión**:
+  - En producción usa el prefijo `__Host-`, es `Secure` y no lleva `SESSION_DOMAIN`; la app no arranca si falta algo de esto.
+  - La sesión queda atada a su minimarket (`EnsureSessionMatchesTenant`).
+- **PHP** (`php.ini` de producción): `opcache.validate_timestamps=0`, `opcache.memory_consumption=256`, `opcache.max_accelerated_files=20000`, `realpath_cache_ttl=600`. Al arrancar se ejecuta `php artisan optimize`.
+  - El modo worker de FrankenPHP/Octane es compatible (`TenantContext` es *scoped* y se limpia en cada petición), pero se activa solo después de la prueba de carga k6, junto con `register_octane_reset_listener=true` en `config/permission.php`.
+- **Cola**: `queue:work redis --queue=sunat,mail,marketplace,default --timeout=60 --tries=3 --backoff=5,30,120 --max-jobs=500 --max-time=3600 --memory=256`.
+  - `after_commit` está activo: un job nunca lee filas sin confirmar.
+  - Procesos: dos generales más uno dedicado a `sunat`; uno solo para el scheduler.
+- **Límites por contenedor** (punto de partida; se ajustan con k6):
+
+  | Contenedor | CPU | Memoria |
+  |---|---|---|
+  | app | 2 | 1 GB |
+  | cola | 1 | 512 MB |
+  | tareas | 0.25 | 256 MB |
+  | postgres | 2 | 2 GB (`shared_buffers=512MB`) |
+  | redis-cache | 0.5 | 320 MB |
+  | redis | 0.5 | 256 MB |
+- **Health checks**: `/up` en `app`, `pgrep -f queue:work` en la cola y un archivo de latido en el scheduler.
+- **Imágenes** fijadas por digest, no `latest`.
 
 **Observabilidad**: logs JSON a stdout con `tenant_id`, Sentry para errores, Laravel Pulse para métricas y una alerta si la cola `sunat` se acumula.
 

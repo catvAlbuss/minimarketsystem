@@ -135,7 +135,7 @@ test('S-C2: en producción no se puede arrancar con APP_DEBUG=true', function ()
 
 test('A1: en producción no se arranca sin CAPTCHA, salvo que se desactive de forma explícita', function () {
     app()->detectEnvironment(fn () => 'production');
-    config(['app.debug' => false, 'services.turnstile.secret_key' => null]);
+    config(['app.debug' => false, 'session.secure' => true, 'services.turnstile.secret_key' => null]);
 
     expect(fn () => (new AppServiceProvider(app()))->boot())->toThrow(RuntimeException::class);
 
@@ -159,7 +159,7 @@ test('B1: el personal de una sucursal no recibe el catálogo de las demás en Pr
 test('S-L4: en producción la política de contraseñas rechaza claves débiles o filtradas', function () {
     Http::fake(['api.pwnedpasswords.com/*' => Http::response('')]); // ninguna filtrada
     app()->detectEnvironment(fn () => 'production');
-    config(['app.debug' => false, 'services.turnstile.secret_key' => 'secreto']); // requisitos de arranque en producción
+    config(['app.debug' => false, 'session.secure' => true, 'services.turnstile.secret_key' => 'secreto']); // requisitos de arranque en producción
     (new AppServiceProvider(app()))->boot();
 
     $valida = fn (string $clave) => Validator::make(['password' => $clave], ['password' => Password::defaults()])->passes();

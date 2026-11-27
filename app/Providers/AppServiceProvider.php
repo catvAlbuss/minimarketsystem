@@ -8,6 +8,7 @@ use App\Tenancy\RowLevelSecurity;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
@@ -39,9 +40,14 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        RateLimiter::for('api', function (Request $request) {
-            return Limit::perMinute(120)->by($request->ip());
-        });
+        if (config('tenancy.trusted_proxies') !== []) {
+            TrustProxies::at(config('tenancy.trusted_proxies'));
+        }
+        // Sin X-Forwarded-Host: el minimarket se resuelve por el host y ese encabezado permitiría falsificarlo.
+        TrustProxies::withHeaders(Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO | Request::HEADER_X_FORWARDED_PORT);
+
+        // Cupos por minimarket e IP: el tráfico de una tienda no agota el de otra.
+        RateLimiter::for('api', fn (Request $request) => Limit::perMinute(120)->by($this->tenantKey().'|'.$request->ip()));
 
         // Registro de minimarkets: pocas altas por IP (cada una crea una tienda, su dueño y su prueba).
         RateLimiter::for('signup', fn (Request $request) => [
@@ -50,8 +56,8 @@ class AppServiceProvider extends ServiceProvider
 
         // Pedidos online: cada pedido reserva stock, así que el ritmo permitido es bajo (S-H12).
         RateLimiter::for('storefront-checkout', fn (Request $request) => [
-            Limit::perMinute(config('storefront.rate_limit.per_minute'))->by('checkout:min:'.$request->ip()),
-            Limit::perHour(config('storefront.rate_limit.per_hour'))->by('checkout:hour:'.$request->ip()),
+            Limit::perMinute(config('storefront.rate_limit.per_minute'))->by('checkout:min:'.$this->tenantKey().'|'.$request->ip()),
+            Limit::perHour(config('storefront.rate_limit.per_hour'))->by('checkout:hour:'.$this->tenantKey().'|'.$request->ip()),
         ]);
 
         $this->configureDefaults();
@@ -103,8 +109,18 @@ class AppServiceProvider extends ServiceProvider
     /**
      * Configure default behaviors for production-ready applications.
      */
+    private function tenantKey(): string
+    {
+        return 't'.($this->app->make(TenantContext::class)->id() ?? 0);
+    }
+
     protected function configureDefaults(): void
     {
+        // Cada minimarket es un host: una cookie de sesión con Domain se compartiría entre tiendas.
+        if (app()->isProduction() && (config('session.domain') || ! config('session.secure'))) {
+            throw new \RuntimeException('En producción la cookie de sesión debe ser Secure y sin SESSION_DOMAIN.');
+        }
+
         // Con APP_DEBUG=true cualquier error muestra trazas, SQL y datos de la petición (S-C2).
         if (app()->isProduction() && config('app.debug')) {
             throw new \RuntimeException('APP_DEBUG debe ser false en producción.');

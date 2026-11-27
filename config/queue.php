@@ -69,8 +69,10 @@ return [
             'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
             'queue' => env('REDIS_QUEUE', 'default'),
             'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 90),
-            'block_for' => null,
-            'after_commit' => false,
+            // Espera bloqueante en Redis en lugar de consultar en bucle.
+            'block_for' => 5,
+            // Un job despachado dentro de una transacción sale al confirmarla: nunca lee filas sin confirmar.
+            'after_commit' => true,
         ],
 
         'deferred' => [

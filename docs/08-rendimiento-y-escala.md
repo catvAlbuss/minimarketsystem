@@ -90,4 +90,30 @@ Las metas de §3 se cumplen con 200 000 productos, y los tiempos con 10 y con 20
   2. Columna `search_vector` (`tsvector`) con índice GIN y `@@`, verificando primero si su operador es `LEAKPROOF`.
   3. Catálogo local en IndexedDB en la caja (§4, Frontend): la búsqueda deja de ir al servidor.
 
-**Pendiente de 2.4:** los selectores que cargan todos los productos (`PromotionController@index`, la página de proveedores) y los listados sin paginar de clientes y proveedores deben pasar a búsqueda remota o paginación. También quedan las miniaturas WebP, la caché por tenant, k6 y el job nocturno de CI.
+### Segunda ronda (2026-11-27): volumen de ventas, clientes y cajas simultáneas
+
+La revisaron los agentes `dba-postgresql` y `sre-monitoreo`. Volumen de referencia por minimarket: 50k productos, 20 sucursales, 100k clientes, 2 M de ventas, 10 M de líneas y 20 cajas a la vez.
+
+| Área | Antes | Ahora |
+|---|---|---|
+| Promociones y proveedores | Recibían el catálogo completo | `products.lookup` + `ProductPicker`: 20 resultados de la sucursal |
+| Clientes | `Customer::all()` con todas las columnas | `cursorPaginate(50)`, búsqueda por DNI exacto o nombre sin tildes, totales contados en la base |
+| Personal y responsables | Incluían a los clientes del storefront | `User::staff()` |
+| Panel | Sumaba toda la historia en cada carga | Hoy y el mes, por rango indexado, cacheado 60 s |
+| Reportes | Sin rango; `whereMonth` sumaba el mismo mes de todos los años | `ReportPeriod`: 30 días por defecto, un año como máximo, JOIN desde las ventas del período |
+| Historial de ventas | `paginate` con `count(*)`, `like` con `orWhereHas` y sin filtros en pantalla | `simplePaginate`, rango de fechas y búsqueda por comprobante, DNI o cliente |
+| Kardex y compras | `paginate` o `get()` completos | `simplePaginate`, búsqueda en dos pasos por índice |
+| Venta en caja de N líneas | Unas 5 consultas por línea con las filas bloqueadas, y `FOR UPDATE` | 3 consultas en total (`moveMany`), `FOR NO KEY UPDATE` |
+| Pedidos pendientes | Recorrían el historial de cada producto | Parten del índice parcial de pendientes |
+| Índices | — | Por fecha con `INCLUDE`, parciales de pendientes y del kardex; se quitaron 10 redundantes |
+| Caché, sesión y HTTP | Un solo Redis sin tope; nada cacheado | Ver [05 §5](05-infraestructura-docker.md#5-producción-en-el-vps): `TenantCache`, dos Redis, ETag, proxy de confianza, `__Host-` |
+
+**Pendiente:**
+- `sales_daily` (resumen diario por sucursal, llenado por un job) para reportes de más de un año.
+- Correlativo SUNAT con `voucher_series` (lo tomará la Fase 4).
+- Ticket PDF en cola.
+- Miniaturas WebP.
+- Prueba k6 de 20 cajas y job nocturno de CI.
+- Mover los contadores de límites a un Redis sin desalojo.
+
+**Pendiente de la primera ronda:** resuelto en la segunda.

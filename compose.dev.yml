@@ -26,6 +26,9 @@ x-php: &php
         DB_PORT: '5432'
         REDIS_HOST: redis
         REDIS_PORT: '6379'
+        # Caché en su propio Redis (se puede vaciar o desalojar sin tocar sesiones ni colas), como en producción.
+        REDIS_CACHE_HOST: redis-cache
+        REDIS_CACHE_PORT: '6379'
         MAIL_HOST: mailpit
         MAIL_PORT: '1025'
         # Vite anuncia la URL publicada en el host (public/hot) para que el navegador cargue assets y HMR.
@@ -40,6 +43,8 @@ x-php: &php
         postgres:
             condition: service_healthy
         redis:
+            condition: service_healthy
+        redis-cache:
             condition: service_healthy
 
 services:
@@ -103,7 +108,9 @@ services:
                 'redis',
                 '--queue=sunat,mail,marketplace,default',
                 '--tries=3',
-                '--timeout=0',
+                # Un job colgado no bloquea el worker para siempre; menor que retry_after (90 s) para
+                # que no se ejecute dos veces.
+                '--timeout=60',
             ]
 
     scheduler:
@@ -133,11 +140,45 @@ services:
     redis:
         image: redis:7-alpine
         restart: unless-stopped
-        command: ['redis-server', '--appendonly', 'yes']
+        # Sesiones, colas y locks: persistente y sin desalojo (perder una clave aquí cierra sesiones o pierde jobs).
+        command:
+            [
+                'redis-server',
+                '--appendonly',
+                'yes',
+                '--appendfsync',
+                'everysec',
+                '--maxmemory',
+                '256mb',
+                '--maxmemory-policy',
+                'noeviction',
+            ]
         ports:
             - '127.0.0.1:${FORWARD_REDIS_PORT:-6382}:6379'
         volumes:
             - redis-data:/data
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'ping']
+            interval: 5s
+            timeout: 5s
+            retries: 10
+
+    # Caché: descartable, con tope de memoria y desalojo LRU (nunca crece hasta tumbar el VPS).
+    redis-cache:
+        image: redis:7-alpine
+        restart: unless-stopped
+        command:
+            [
+                'redis-server',
+                '--save',
+                '',
+                '--appendonly',
+                'no',
+                '--maxmemory',
+                '128mb',
+                '--maxmemory-policy',
+                'allkeys-lru',
+            ]
         healthcheck:
             test: ['CMD', 'redis-cli', 'ping']
             interval: 5s

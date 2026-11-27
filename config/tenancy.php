@@ -35,4 +35,11 @@ return [
 
     // Segundos que se cachea la resolución host → tenant (se invalida al cambiar dominios).
     'domain_cache_seconds' => (int) env('TENANCY_DOMAIN_CACHE_SECONDS', 300),
+
+    /*
+     * Proxies de confianza (el proxy de borde del VPS): sin esto, detrás de Caddy todas las peticiones
+     * parecen venir de la misma IP y los límites por IP pasan a ser un único cupo para todos los clientes.
+     * Lista separada por comas de IPs o CIDR; vacío = no se confía en ningún proxy.
+     */
+    'trusted_proxies' => array_values(array_filter(array_map('trim', explode(',', (string) env('TRUSTED_PROXIES', ''))))),
 ];

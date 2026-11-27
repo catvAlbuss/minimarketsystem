@@ -61,7 +61,45 @@ class Tenant extends Model
             return (int) (self::query()->where('slug', $slug)->value('id') ?? 0) ?: false;
         });
 
-        return $id === false ? null : self::query()->find($id);
+        return $id === false ? null : self::cachedById($id);
+    }
+
+    /**
+     * El minimarket por id, desde la caché (se lee en cada petición de su dominio). Se cachean sus
+     * atributos, no el modelo; se invalida al guardarlo o borrarlo.
+     */
+    public static function cachedById(int $id): ?self
+    {
+        $attributes = Cache::remember(self::modelCacheKey($id), config('tenancy.domain_cache_seconds'), fn (): ?array => self::query()->find($id)?->getAttributes());
+
+        return $attributes === null ? null : (new self)->newFromBuilder($attributes);
+    }
+
+    /**
+     * Estado de la suscripción que ven las páginas del panel (aviso de prueba, gracia o solo lectura).
+     * Cacheado 5 minutos e invalidado al guardar la suscripción. Para autorizar escrituras se usa
+     * Entitlements, que lee la base.
+     *
+     * @return array{status: string, current_period_end: mixed, grace_ends_at: mixed}|null
+     */
+    public function subscriptionSummary(): ?array
+    {
+        return Cache::remember(self::subscriptionCacheKey($this->id), 300, fn (): ?array => $this->subscription()->first()?->only(['status', 'current_period_end', 'grace_ends_at']));
+    }
+
+    public static function forgetSubscriptionSummary(int $tenantId): void
+    {
+        Cache::forget(self::subscriptionCacheKey($tenantId));
+    }
+
+    private static function modelCacheKey(int $id): string
+    {
+        return "tenancy:tenant:{$id}";
+    }
+
+    private static function subscriptionCacheKey(int $id): string
+    {
+        return "tenancy:subscription:{$id}";
     }
 
     public static function forgetHost(string $host): void
@@ -77,7 +115,9 @@ class Tenant extends Model
     protected static function booted(): void
     {
         // Cambiar el slug o el estado invalida la resolución cacheada de sus hosts.
+        static::deleted(fn (self $tenant) => Cache::forget(self::modelCacheKey($tenant->id)));
         static::saved(function (self $tenant): void {
+            Cache::forget(self::modelCacheKey($tenant->id));
             self::forgetHost($tenant->slug.'.'.config('tenancy.base_domain'));
             if ($tenant->wasChanged('slug')) {
                 self::forgetHost($tenant->getOriginal('slug').'.'.config('tenancy.base_domain'));

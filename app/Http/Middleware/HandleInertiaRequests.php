@@ -49,7 +49,7 @@ class HandleInertiaRequests extends Middleware
             'impersonatedBy' => $request->hasSession() ? $request->session()->get('impersonated_by.name') : null,
             // Estado de la suscripción de la tienda (aviso de prueba, gracia o solo lectura) para el personal.
             'subscription' => $tenant && $request->user()
-                ? $tenant->subscription?->only(['status', 'current_period_end', 'grace_ends_at'])
+                ? $tenant->subscriptionSummary()
                 : null,
             'flash' => ['success' => $request->session()->get('success'), 'error' => $request->session()->get('error')],
             'auth' => [

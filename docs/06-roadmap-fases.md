@@ -58,8 +58,10 @@
 - [x] Índices de claves foráneas y `products(tenant_id, name)`; tope en la lista de reposición de compras.
 - [x] `catalog:generate` (5k/50k/200k, con kardex) y tests de consultas constantes.
 - [x] **ADR-009:** sin índices de trigramas mientras RLS los impida; revisar al pasar de ~20 000 productos por tenant.
-- [ ] Selectores de productos con búsqueda remota (promociones, proveedores) y paginación de clientes y proveedores.
-- [ ] Miniaturas WebP, caché por tenant, k6 y job nocturno.
+- [x] Selectores de productos con búsqueda remota (promociones, proveedores) y paginación de clientes, compras, kardex e historial.
+- [x] Reportes y panel con rango de fechas; índices para 2 M de ventas; venta de N líneas en 3 consultas (`moveMany`).
+- [x] Caché por tenant (`TenantCache`), Redis separado para la caché, ETag en el catálogo, proxy de confianza y cookie `__Host-`.
+- [ ] `sales_daily`, ticket PDF en cola, miniaturas WebP, k6 de 20 cajas y job nocturno.
 
 **Pendiente de la Fase 2**
 - [x] Refactor a Actions + FormRequests + Policies: ventas, productos, compras (2.3).

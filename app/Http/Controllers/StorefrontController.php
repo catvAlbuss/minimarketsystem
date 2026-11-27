@@ -10,6 +10,8 @@ use App\Models\Products;
 use App\Models\Promotion;
 use App\Models\SaleDetail;
 use App\Support\Pricing;
+use App\Tenancy\TenantCache;
+use Closure;
 use Illuminate\Http\Request;
 
 class StorefrontController extends Controller
@@ -19,23 +21,25 @@ class StorefrontController extends Controller
      */
     public function branches()
     {
-        $branches = Branch::where('state', 'active')
-            ->orderBy('name')
-            ->get(['id', 'name', 'address', 'opening_time', 'closing_time', 'lat', 'lng']);
+        return response()->json($this->cached('branches', 'list', 3600, function (): array {
+            $branches = Branch::where('state', 'active')
+                ->orderBy('name')
+                ->get(['id', 'name', 'address', 'opening_time', 'closing_time', 'lat', 'lng']);
 
-        return response()->json([
-            'data' => $branches->map(fn (Branch $branch) => [
-                'id' => $branch->id,
-                'name' => $branch->name,
-                'address' => $branch->address,
-                'opening_time' => $branch->opening_time,
-                'closing_time' => $branch->closing_time,
-                'lat' => $branch->lat,
-                'lng' => $branch->lng,
-            ])->values(),
-            // Tarifa vigente: el carrito estima el total con los mismos valores que cobra el servidor.
-            'meta' => ['delivery' => config('storefront.delivery')],
-        ]);
+            return [
+                'data' => $branches->map(fn (Branch $branch) => [
+                    'id' => $branch->id,
+                    'name' => $branch->name,
+                    'address' => $branch->address,
+                    'opening_time' => $branch->opening_time,
+                    'closing_time' => $branch->closing_time,
+                    'lat' => $branch->lat,
+                    'lng' => $branch->lng,
+                ])->values(),
+                // Tarifa vigente: el carrito estima el total con los mismos valores que cobra el servidor.
+                'meta' => ['delivery' => config('storefront.delivery')],
+            ];
+        }));
     }
 
     public function categories(Request $request)
@@ -44,29 +48,31 @@ class StorefrontController extends Controller
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
         ]);
 
-        $categories = Category::query()
-            ->with(['branch:id,name'])
-            ->whereHas('products', function ($query) {
-                $query->where('state', 'active')
-                    ->where('stock', '>', 0);
-            })
-            ->when(isset($validated['branch_id']), function ($query) use ($validated) {
-                $query->where('id_branches', $validated['branch_id']);
-            })
-            ->orderBy('name')
-            ->get(['id', 'id_branches', 'name', 'description']);
+        return response()->json($this->cached('catalog', 'categories:'.md5((string) json_encode($validated)), 60, function () use ($validated): array {
+            $categories = Category::query()
+                ->with(['branch:id,name'])
+                ->whereHas('products', function ($query) {
+                    $query->where('state', 'active')
+                        ->where('stock', '>', 0);
+                })
+                ->when(isset($validated['branch_id']), function ($query) use ($validated) {
+                    $query->where('id_branches', $validated['branch_id']);
+                })
+                ->orderBy('name')
+                ->get(['id', 'id_branches', 'name', 'description']);
 
-        return response()->json([
-            'data' => $categories->map(fn (Category $category) => [
-                'id' => $category->id,
-                'name' => $category->name,
-                'description' => $category->description,
-                'branch' => [
-                    'id' => $category->branch?->id,
-                    'name' => $category->branch?->name,
-                ],
-            ])->values(),
-        ]);
+            return [
+                'data' => $categories->map(fn (Category $category) => [
+                    'id' => $category->id,
+                    'name' => $category->name,
+                    'description' => $category->description,
+                    'branch' => [
+                        'id' => $category->branch?->id,
+                        'name' => $category->branch?->name,
+                    ],
+                ])->values(),
+            ];
+        }));
     }
 
     public function products(Request $request)
@@ -80,36 +86,40 @@ class StorefrontController extends Controller
         ]);
 
         $perPage = $validated['per_page'] ?? 12;
+        $cacheKey = 'products:'.md5((string) json_encode([$validated, $request->boolean('only_offers'), $request->integer('page', 1)]));
 
-        $products = Products::query()
-            ->with(['category:id,id_branches,name', 'category.branch:id,name'])
-            ->where('state', 'active')
-            ->where('stock', '>', 0)
-            ->when(isset($validated['branch_id']), function ($query) use ($validated) {
-                $query->whereHas('category', function ($categoryQuery) use ($validated) {
-                    $categoryQuery->where('id_branches', $validated['branch_id']);
-                });
-            })
-            ->when(isset($validated['category_id']), function ($query) use ($validated) {
-                $query->where('id_categories', $validated['category_id']);
-            })
-            ->when(! empty($validated['search']), fn ($query) => $query->search($validated['search']))
-            ->when($request->boolean('only_offers'), function ($query) {
-                $query->where('promotion_discount', '>', 0);
-            })
-            ->orderBy('name')
-            ->paginate($perPage)
-            ->withQueryString();
+        return response()->json($this->cached('catalog', $cacheKey, 60, function () use ($validated, $perPage, $request): array {
 
-        return response()->json([
-            'data' => $products->getCollection()->map(fn (Products $product) => $this->productPayload($product))->values(),
-            'meta' => [
-                'current_page' => $products->currentPage(),
-                'last_page' => $products->lastPage(),
-                'per_page' => $products->perPage(),
-                'total' => $products->total(),
-            ],
-        ]);
+            $products = Products::query()
+                ->with(['category:id,id_branches,name', 'category.branch:id,name'])
+                ->where('state', 'active')
+                ->where('stock', '>', 0)
+                ->when(isset($validated['branch_id']), function ($query) use ($validated) {
+                    $query->whereHas('category', function ($categoryQuery) use ($validated) {
+                        $categoryQuery->where('id_branches', $validated['branch_id']);
+                    });
+                })
+                ->when(isset($validated['category_id']), function ($query) use ($validated) {
+                    $query->where('id_categories', $validated['category_id']);
+                })
+                ->when(! empty($validated['search']), fn ($query) => $query->search($validated['search']))
+                ->when($request->boolean('only_offers'), function ($query) {
+                    $query->where('promotion_discount', '>', 0);
+                })
+                ->orderBy('name')
+                ->paginate($perPage)
+                ->withQueryString();
+
+            return [
+                'data' => $products->getCollection()->map(fn (Products $product) => $this->productPayload($product))->values(),
+                'meta' => [
+                    'current_page' => $products->currentPage(),
+                    'last_page' => $products->lastPage(),
+                    'per_page' => $products->perPage(),
+                    'total' => $products->total(),
+                ],
+            ];
+        }));
     }
 
     public function promotions(Request $request)
@@ -118,46 +128,59 @@ class StorefrontController extends Controller
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
         ]);
 
-        $promotions = Promotion::query()
-            ->with([
-                'product:id,id_categories,name,image,state,stock',
-                'product.category:id,id_branches,name',
-            ])
-            ->where('state', 'active')
-            ->when(isset($validated['branch_id']), function ($query) use ($validated) {
-                $query->whereHas('product.category', function ($categoryQuery) use ($validated) {
-                    $categoryQuery->where('id_branches', $validated['branch_id']);
-                });
-            })
-            ->get();
+        return response()->json($this->cached('catalog', 'promotions:'.md5((string) json_encode($validated)), 60, function () use ($validated): array {
+            $promotions = Promotion::query()
+                ->with([
+                    'product:id,id_categories,name,image,state,stock',
+                    'product.category:id,id_branches,name',
+                ])
+                ->where('state', 'active')
+                ->when(isset($validated['branch_id']), function ($query) use ($validated) {
+                    $query->whereHas('product.category', function ($categoryQuery) use ($validated) {
+                        $categoryQuery->where('id_branches', $validated['branch_id']);
+                    });
+                })
+                ->get();
 
-        $grouped = $promotions
-            ->groupBy('name_promotion')
-            ->map(function ($group, $namePromotion) {
-                $first = $group->first();
+            $grouped = $promotions
+                ->groupBy('name_promotion')
+                ->map(function ($group, $namePromotion) {
+                    $first = $group->first();
 
-                $items = $group
-                    ->filter(fn (Promotion $promotion) => $promotion->product && $promotion->product->state === 'active' && $promotion->product->stock > 0)
-                    ->map(fn (Promotion $promotion) => [
-                        'id' => $promotion->product->id,
-                        'name' => $promotion->product->name,
-                        'image' => $promotion->product->image,
-                    ])
-                    ->values();
+                    $items = $group
+                        ->filter(fn (Promotion $promotion) => $promotion->product && $promotion->product->state === 'active' && $promotion->product->stock > 0)
+                        ->map(fn (Promotion $promotion) => [
+                            'id' => $promotion->product->id,
+                            'name' => $promotion->product->name,
+                            'image' => $promotion->product->image,
+                        ])
+                        ->values();
 
-                return [
-                    'name_promotion' => $namePromotion,
-                    'price' => (float) $first->price,
-                    'image' => $group->firstWhere('image', '!=', null)?->image,
-                    'items_count' => $items->count(),
-                    'items' => $items,
-                ];
-            })
-            ->values();
+                    return [
+                        'name_promotion' => $namePromotion,
+                        'price' => (float) $first->price,
+                        'image' => $group->firstWhere('image', '!=', null)?->image,
+                        'items_count' => $items->count(),
+                        'items' => $items,
+                    ];
+                })
+                ->values();
 
-        return response()->json([
-            'data' => $grouped,
-        ]);
+            return ['data' => $grouped->all()];
+        }));
+    }
+
+    /**
+     * Respuestas públicas del catálogo cacheadas por minimarket (TenantCache). El catálogo se invalida al
+     * editar productos, categorías o promociones; el stock cambia con cada venta sin invalidar, por eso
+     * el TTL es corto: un producto agotado puede verse hasta un minuto, y el checkout lo revalida.
+     *
+     * @param  Closure(): array<string, mixed>  $build
+     * @return array<string, mixed>
+     */
+    private function cached(string $area, string $key, int $seconds, Closure $build): array
+    {
+        return app(TenantCache::class)->remember($area, 'storefront:'.$key, $seconds, $build);
     }
 
     /**

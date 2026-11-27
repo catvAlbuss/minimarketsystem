@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Tenancy\BelongsToTenant;
+use App\Tenancy\FlushesTenantCache;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,6 +13,13 @@ class Branch extends Model
 {
     // Pertenece a un minimarket: scope por tenant + tenant_id desde el contexto (RLS en la base).
     use BelongsToTenant;
+
+    // Lo cacheado con TenantCache de estas áreas se invalida al cambiar un registro (Fase 2.4).
+    use FlushesTenantCache;
+
+    /** @var list<string> */
+    public const TENANT_CACHE_AREAS = ['branches', 'catalog', 'dashboard'];
+
     use HasFactory;
 
     protected $fillable = [

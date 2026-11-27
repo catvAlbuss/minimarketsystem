@@ -31,6 +31,8 @@ class ResolveTenantFromHost
         // Registro de minimarkets: sin tienda ni sesión de usuario; solo sus propias rutas.
         if ($host === strtolower(config('tenancy.signup_host'))) {
             abort_unless($isSignupRoute, 404);
+            // La conexión puede venir reutilizada (worker, conexión persistente): sin minimarket heredado.
+            $this->context->clear();
 
             return $next($request);
         }
@@ -40,6 +42,7 @@ class ResolveTenantFromHost
         if ($host === strtolower(config('tenancy.platform_host'))) {
             abort_unless($isPlatformRoute, 404);
             Auth::shouldUse('platform'); // $request->user() es el administrador de plataforma
+            $this->context->clear();
 
             return $next($request);
         }

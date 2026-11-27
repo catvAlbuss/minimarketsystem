@@ -25,6 +25,23 @@ abstract class TestCase extends BaseTestCase
     }
 
     /**
+     * Cada petición resuelve su propio minimarket (o ninguno, en admin.* y negocios.*) sobre la misma
+     * conexión. El código del test que sigue a la petición vuelve a correr en el minimarket que tenía.
+     */
+    public function call($method, $uri, $parameters = [], $cookies = [], $files = [], $server = [], $content = null)
+    {
+        $tenant = app(TenantContext::class)->get();
+
+        try {
+            return parent::call($method, $uri, $parameters, $cookies, $files, $server, $content);
+        } finally {
+            if ($tenant !== null) {
+                app(TenantContext::class)->set($tenant);
+            }
+        }
+    }
+
+    /**
      * Crea un minimarket con dominios (sin datos de sistema: los tests los siembran con SystemSeeder).
      *
      * @param  list<string>  $domains

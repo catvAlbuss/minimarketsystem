@@ -65,4 +65,11 @@ class Subscription extends Model
             'features' => $plan->features,
         ]);
     }
+
+    protected static function booted(): void
+    {
+        // El aviso de suscripción de las páginas del panel se cachea (Tenant::subscriptionSummary).
+        static::saved(fn (self $subscription) => Tenant::forgetSubscriptionSummary($subscription->tenant_id));
+        static::deleted(fn (self $subscription) => Tenant::forgetSubscriptionSummary($subscription->tenant_id));
+    }
 }
