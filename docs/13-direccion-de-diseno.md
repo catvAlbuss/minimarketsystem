@@ -62,7 +62,9 @@ Se toman **patrones de experiencia** que los clientes peruanos ya conocen de esa
 - Al confirmar: **código del pedido + enlace de seguimiento** (`/pedido/{token}`, 40 caracteres aleatorios, solo dentro de su minimarket por RLS, sin datos de pago). Si dejó correo, le llega el detalle (`OrderPlaced`, cola `mail`).
 - **Quién compró y a quién se contacta:** el pedido guarda `contact_name`, `contact_phone` y `contact_email`. El personal ve en el pedido los botones **WhatsApp** (con el mensaje listo) y **Llamar**.
 - **El cliente se queda en la tienda.** Al iniciar sesión, el rol `cliente` vuelve a la portada (`App\Http\Responses\LoginResponse`); el personal entra al panel. Tener cuenta es opcional y solo sirve para "Mis pedidos" y para no repetir sus datos.
-- Siguiente: ofrecer "crea tu cuenta con estos datos" después de comprar y avisos por WhatsApp cuando cambie el estado.
+- Hecho en el carrito: la sede se elige en el paso 2 (tarjetas con dirección y horario); los datos de contacto se recuerdan en el equipo (sin DNI/RUC); los errores del servidor aparecen junto a su campo; pantalla "Pedido recibido" con el código, el enlace (Copiar / Ver mi pedido) y WhatsApp a la tienda. "Mis pedidos" y el seguimiento usan el marco de la tienda (`StorePage`).
+- Con RUC (factura) no se crea ficha de cliente: el RUC queda en `contact_document`. El `tracking_token` está oculto en el modelo y solo se envía en el checkout y en "Mis pedidos".
+- Siguiente: el checkout es API sin sesión, así que un cliente logueado que compra sin DNI queda como invitado y su pedido no aparece en "Mis pedidos". Hay que pasar el checkout por la sesión (con CSRF) para ligarlo a su cuenta. También: "crea tu cuenta con estos datos" después de comprar, avisos por WhatsApp al cambiar el estado y el logo oscuro sobre fondo oscuro en `StoreHeader`.
 
 ## 3. Marketplace Hyper (`hyper.pe`)
 

@@ -1,7 +1,9 @@
 <?php
 
 use App\Mail\OrderPlaced;
+use App\Models\Customer;
 use App\Models\Sale;
+use App\Models\User;
 use App\Tenancy\TenantContext;
 use Database\Seeders\SystemSeeder;
 use Illuminate\Support\Facades\Mail;
@@ -74,4 +76,33 @@ test('si deja su correo le llega el detalle en cola; si no, no se envía nada', 
 
     pedirSinCuenta($this, ['email' => 'carmen@example.com'])->assertCreated()->assertJsonPath('data.emailed', true);
     Mail::assertQueued(OrderPlaced::class, fn (OrderPlaced $mail) => $mail->hasTo('carmen@example.com') && $mail->queue === 'mail');
+});
+
+test('una factura con RUC nuevo se registra sin crear ficha de cliente con el RUC como DNI', function () {
+    $antes = Customer::count();
+
+    $this->postJson('/api/storefront/checkout', [
+        'branch_id' => $this->branch->id,
+        'items' => [['product_id' => $this->producto->id, 'quantity' => 1]],
+        'voucher' => 'invoice',
+        ...contacto(['dni' => '20123456789']),
+    ])->assertCreated();
+
+    expect(Customer::count())->toBe($antes)
+        ->and(Sale::sole()->contact_document)->toBe('20123456789');
+});
+
+test('el token de seguimiento no sale en el modelo; solo en Mis pedidos del dueño del pedido', function () {
+    pedirSinCuenta($this)->assertCreated();
+    $sale = Sale::sole();
+
+    expect($sale->toArray())->not->toHaveKey('tracking_token');
+
+    $cliente = User::factory()->create();
+    $propio = Customer::create(['dni' => '41234567', 'name' => 'Carmen', 'last_name' => 'Rojas', 'birthday' => '1990-01-01',
+        'email' => $cliente->email, 'phone' => '987654321', 'address' => 'Lima', 'user_id' => $cliente->id]);
+    $sale->update(['id_customers' => $propio->id]);
+
+    $this->actingAs($cliente)->get(route('sales.my-orders'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('orders.data.0.tracking_token', $sale->tracking_token));
 });

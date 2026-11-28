@@ -7,6 +7,7 @@ import {
     LoaderCircle,
     Mail,
     MapPin,
+    MessageCircle,
     Phone,
     Plus,
     ReceiptText,
@@ -34,6 +35,7 @@ import {
 } from '@/components/people/saleStatus';
 import SaleStatusBadge from '@/components/people/SaleStatusBadge.vue';
 import SimplePager from '@/components/SimplePager.vue';
+import { whatsappLink } from '@/components/storefront/format';
 import {
     Sheet,
     SheetContent,
@@ -111,10 +113,28 @@ const props = defineProps<{
 }>();
 
 const salesList = computed(() => props.sales.data);
+
 const alerts = useAlerts();
 
 // Sin permiso, la acción no se muestra (el servidor igual la rechaza).
 const page = usePage();
+
+// Contacto del pedido web: WhatsApp con el mensaje listo y llamada directa.
+const storeName = computed(
+    () => (page.props.tenant as { name?: string } | null)?.name ?? 'la tienda',
+);
+const formatPhone = (phone: string) =>
+    phone.replace(/^(\d{3})(\d{3})(\d{3})$/, '$1 $2 $3');
+const contactWhatsapp = (sale: Sale) => {
+    const firstName = sale.contact_name?.trim().split(' ')[0];
+    const greeting = firstName ? `Hola ${firstName}` : 'Hola';
+
+    return whatsappLink(
+        sale.contact_phone,
+        `${greeting}, te escribimos de ${storeName.value} por tu pedido ${sale.voucher_number}.`,
+    );
+};
+
 const permissions = computed<string[]>(
     () =>
         ((page.props.auth as { user?: { permissions?: string[] } } | undefined)
@@ -726,17 +746,47 @@ const breakdown = computed(() => {
                                         }}</span
                                     >
                                 </li>
-                                <li v-if="selectedSale.contact_phone">
-                                    <a
-                                        :href="`tel:${selectedSale.contact_phone}`"
-                                        class="inline-flex min-h-11 items-center gap-2 font-semibold text-foreground tabular-nums underline"
+                                <li
+                                    v-if="selectedSale.contact_phone"
+                                    class="grid gap-2 py-1"
+                                >
+                                    <span
+                                        class="font-semibold text-foreground tabular-nums"
+                                        >{{
+                                            formatPhone(
+                                                selectedSale.contact_phone,
+                                            )
+                                        }}</span
                                     >
-                                        <Phone
-                                            class="size-4"
-                                            aria-hidden="true"
-                                        />
-                                        {{ selectedSale.contact_phone }}
-                                    </a>
+                                    <div class="flex flex-wrap gap-2">
+                                        <a
+                                            v-if="contactWhatsapp(selectedSale)"
+                                            :href="
+                                                contactWhatsapp(selectedSale)!
+                                            "
+                                            target="_blank"
+                                            rel="noopener"
+                                            :class="secondaryButtonClass"
+                                            :aria-label="`Escribir por WhatsApp a ${selectedSale.contact_name ?? 'el cliente'}`"
+                                        >
+                                            <MessageCircle
+                                                class="size-4 text-success"
+                                                aria-hidden="true"
+                                            />
+                                            WhatsApp
+                                        </a>
+                                        <a
+                                            :href="`tel:+51${selectedSale.contact_phone}`"
+                                            :class="secondaryButtonClass"
+                                            :aria-label="`Llamar a ${selectedSale.contact_name ?? 'el cliente'}`"
+                                        >
+                                            <Phone
+                                                class="size-4"
+                                                aria-hidden="true"
+                                            />
+                                            Llamar
+                                        </a>
+                                    </div>
                                 </li>
                                 <li
                                     v-if="selectedSale.contact_email"

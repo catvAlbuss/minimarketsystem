@@ -24,6 +24,8 @@ export type CustomerOrder = {
     delivery_fee?: number | string | null;
     sale_details?: CustomerOrderItem[];
     user?: { name: string } | null;
+    /** Pedidos online: enlace de seguimiento sin cuenta (/pedido/{token}). */
+    tracking_token?: string | null;
 };
 
 /** Paginación del servidor (paginate de Laravel); los campos que no lleguen quedan en null. */

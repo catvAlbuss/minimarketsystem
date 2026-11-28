@@ -14,6 +14,9 @@ class Sale extends Model
     // Pertenece a un minimarket: scope por tenant + tenant_id desde el contexto (RLS en la base).
     use BelongsToTenant;
 
+    /** El enlace de seguimiento solo sale cuando se pide explícitamente (Mis pedidos, respuesta del checkout). */
+    protected $hidden = ['tracking_token'];
+
     protected $fillable = [
         'branch_id',
         'cash_session_id',

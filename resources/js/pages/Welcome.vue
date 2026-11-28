@@ -2,6 +2,8 @@
 import { Head, usePage } from '@inertiajs/vue3';
 import { MessageCircle } from 'lucide-vue-next';
 import { computed, nextTick, ref } from 'vue';
+import SaleController from '@/actions/App/Http/Controllers/SaleController';
+import { isCustomer } from '@/components/storefront/account';
 import AnnouncementBar from '@/components/storefront/AnnouncementBar.vue';
 import BenefitsStrip from '@/components/storefront/BenefitsStrip.vue';
 import BranchButton from '@/components/storefront/BranchButton.vue';
@@ -56,20 +58,30 @@ const branding = computed<StoreBranding>(
         },
 );
 const isLoggedIn = computed(() => !!page.props.auth?.user);
+/** El cliente ve sus pedidos dentro de la tienda; el personal vuelve a su panel. */
 const account = computed(() => {
-    const firstName = page.props.auth?.user?.name?.split(' ')[0];
+    const user = page.props.auth?.user as
+        | { name?: string; role?: string; roles?: string[] }
+        | null
+        | undefined;
+    const firstName = user?.name?.trim().split(' ')[0];
+    const greeting = firstName ? `Hola, ${firstName}` : 'Hola';
 
-    return isLoggedIn.value
+    if (!user) {
+        return {
+            href: login().url,
+            greeting: 'Hola, inicia sesión',
+            label: 'Mi cuenta',
+        };
+    }
+
+    return isCustomer(user)
         ? {
-              href: dashboard().url,
-              greeting: firstName ? `Hola, ${firstName}` : 'Hola',
-              label: 'Mi cuenta',
+              href: SaleController.myOrders.url(),
+              greeting,
+              label: 'Mis pedidos',
           }
-        : {
-              href: login().url,
-              greeting: 'Hola, inicia sesión',
-              label: 'Mi cuenta',
-          };
+        : { href: dashboard().url, greeting, label: 'Mi panel' };
 });
 const whatsappHref = computed(() =>
     whatsappLink(
@@ -98,15 +110,18 @@ const {
     reloadStorefront,
     quantityOf,
     checkoutLoading,
-    checkoutMessage,
+    placedOrder,
+    clearPlacedOrder,
     checkoutError,
+    checkoutErrors,
+    checkoutBranchId,
+    rememberContact,
     cartItems,
     cartTotal,
     cartCount,
     paymentMethod,
     onlinePayments,
     voucher,
-    document,
     customerDni,
     customerName,
     customerLastName,
@@ -476,7 +491,13 @@ const goOffers = () => {
             v-model:payment-method="paymentMethod"
             :online-payments="onlinePayments"
             v-model:voucher="voucher"
-            v-model:document="document"
+            v-model:checkout-branch-id="checkoutBranchId"
+            v-model:remember-contact="rememberContact"
+            :branches="branches"
+            :store-name="storeName"
+            :store-whatsapp="branding.whatsapp"
+            :placed-order="placedOrder"
+            :checkout-errors="checkoutErrors"
             v-model:customer-dni="customerDni"
             v-model:customer-name="customerName"
             v-model:customer-last-name="customerLastName"
@@ -493,7 +514,6 @@ const goOffers = () => {
             :cart-total="cartTotal"
             :cart-count="cartCount"
             :checkout-loading="checkoutLoading"
-            :checkout-message="checkoutMessage"
             :checkout-error="checkoutError"
             :captcha-reset-key="captchaResetKey"
             :turnstile-site-key="turnstileSiteKey ?? null"
@@ -510,6 +530,7 @@ const goOffers = () => {
             @remove="removeFromCart"
             @locate="locateCustomer"
             @checkout="checkout"
+            @finish="clearPlacedOrder"
             @close="cartOpen = false"
         />
     </div>

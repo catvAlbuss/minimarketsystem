@@ -1,6 +1,9 @@
 import { usePage } from '@inertiajs/vue3';
 import type { Ref } from 'vue';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import StorefrontController from '@/actions/App/Http/Controllers/StorefrontController';
+import type { StoreUser } from '@/components/storefront/account';
+import { isCustomer } from '@/components/storefront/account';
 
 // ────────────────── Types ──────────────────
 export type Branch = {
@@ -97,6 +100,47 @@ export type CartEntry = {
     quantity: number;
 };
 
+/** Pedido recién registrado (201 de /api/storefront/checkout): lo que necesita la pantalla de gracias. */
+export type PlacedOrder = {
+    code: string;
+    trackingUrl: string;
+    emailed: boolean;
+    total: number;
+    deliveryType: 'store' | 'delivery';
+    branchName: string | null;
+    phone: string;
+};
+
+/**
+ * Errores del servidor por campo, con las claves que devuelve Laravel (customer.phone, branch_id…).
+ * `stock` agrupa el 409 de stock insuficiente y `payment` el 402 de la pasarela.
+ */
+export type CheckoutErrors = Record<string, string>;
+
+/** Datos de contacto que se recuerdan en este equipo para la próxima compra (nunca el DNI/RUC). */
+type RememberedContact = {
+    name?: string;
+    lastName?: string;
+    phone?: string;
+    email?: string;
+    address?: string;
+};
+
+/** Celular peruano: 9 dígitos que empiezan con 9 (mismo criterio que CheckoutRequest). */
+export const PHONE_PATTERN = /^9\d{8}$/;
+export const DNI_PATTERN = /^\d{8}$/;
+export const RUC_PATTERN = /^(10|15|17|20)\d{9}$/;
+export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Deja solo los 9 dígitos del celular aunque peguen "+51 987 654 321". */
+export const normalizePhone = (raw: string): string => {
+    const digits = raw.replace(/\D/g, '');
+
+    return (
+        digits.length > 9 && digits.startsWith('51') ? digits.slice(2) : digits
+    ).slice(0, 9);
+};
+
 // ────────────────── Helper Functions ──────────────────
 const buildUrl = (
     path: string,
@@ -142,8 +186,11 @@ export function useStorefront() {
     /** Falló la carga del catálogo (red o servidor): la portada ofrece reintentar. */
     const catalogError = ref(false);
     const checkoutLoading = ref(false);
-    const checkoutMessage = ref('');
+    /** Pedido registrado: el carrito muestra el código y el enlace de seguimiento. */
+    const placedOrder = ref<PlacedOrder | null>(null);
+    /** Error general (sin campo al que pegarlo): conexión, sesión vencida, sistema. */
     const checkoutError = ref('');
+    const checkoutErrors = ref<CheckoutErrors>({});
 
     const cart = ref<Record<number, CartEntry>>({});
     // 'online' = pagar ahora con tarjeta o Yape a través de Culqi (docs/14).
@@ -158,7 +205,6 @@ export function useStorefront() {
         checkout_js: '',
     });
     const voucher = ref<'ticket' | 'invoice'>('ticket');
-    const document = ref('');
 
     const customerDni = ref('');
     const customerName = ref('');
@@ -166,6 +212,10 @@ export function useStorefront() {
     const customerEmail = ref('');
     const customerAddress = ref('');
     const customerPhone = ref('');
+    /** Recordar nombre, celular, correo y dirección en este equipo (localStorage). */
+    const rememberContact = ref(true);
+    /** Sede del pedido: se elige en el carrito (paso de entrega); arranca con la de la cabecera. */
+    const checkoutBranchId = ref<number | null>(null);
 
     const deliveryType = ref<'store' | 'delivery'>('store');
     const deliveryDistance = ref<number | ''>('');
@@ -199,11 +249,15 @@ export function useStorefront() {
         () =>
             branches.value.find((b) => b.id === selectedBranchId.value) ?? null,
     );
+    const checkoutBranch = computed(
+        () =>
+            branches.value.find((b) => b.id === checkoutBranchId.value) ?? null,
+    );
     /** La tienda registra su ubicación: el servidor calculará la distancia con la del cliente. */
     const canLocate = computed(
         () =>
-            selectedBranch.value?.lat != null &&
-            selectedBranch.value?.lng != null,
+            checkoutBranch.value?.lat != null &&
+            checkoutBranch.value?.lng != null,
     );
     const customerLocated = computed(
         () => customerLat.value !== null && customerLng.value !== null,
@@ -211,7 +265,7 @@ export function useStorefront() {
 
     /** Distancia estimada en km: por ubicación si la hay, si no la indicada por el cliente. */
     const estimatedDistance = computed<number | null>(() => {
-        const branch = selectedBranch.value;
+        const branch = checkoutBranch.value;
         if (
             customerLocated.value &&
             branch?.lat != null &&
@@ -291,8 +345,8 @@ export function useStorefront() {
 
     // ── CSRF helper ──
     const getCsrfToken = (): string =>
-        (document as unknown as Document)
-            .querySelector?.('meta[name="csrf-token"]')
+        window.document
+            .querySelector('meta[name="csrf-token"]')
             ?.getAttribute('content') ?? '';
 
     // ── Fetchers ──
@@ -427,6 +481,7 @@ export function useStorefront() {
 
     // ── Cart ──
     const addToCart = (product: Product) => {
+        placedOrder.value = null;
         const existing = cart.value[product.id];
         if (existing) {
             // Máximo por pedido online (lo informa el servidor; él vuelve a validarlo).
@@ -520,10 +575,141 @@ export function useStorefront() {
         });
     };
 
+    // ── Datos de contacto: los de la cuenta del cliente y los recordados en este equipo ──
+    const tenantSlug =
+        (page.props.tenant as { slug?: string } | null)?.slug ?? 'tienda';
+    const contactKey = `hyper:contacto:${tenantSlug}`;
+
+    const readRememberedContact = (): RememberedContact => {
+        try {
+            const raw = window.localStorage.getItem(contactKey);
+            const parsed: unknown = raw ? JSON.parse(raw) : null;
+
+            return parsed && typeof parsed === 'object'
+                ? (parsed as RememberedContact)
+                : {};
+        } catch {
+            return {};
+        }
+    };
+
+    const saveContact = () => {
+        try {
+            if (!rememberContact.value) {
+                window.localStorage.removeItem(contactKey);
+                return;
+            }
+            const contact: RememberedContact = {
+                name: customerName.value.trim(),
+                lastName: customerLastName.value.trim(),
+                phone: customerPhone.value,
+                email: customerEmail.value.trim(),
+                address: customerAddress.value.trim(),
+            };
+            window.localStorage.setItem(contactKey, JSON.stringify(contact));
+        } catch {
+            // Modo privado o almacenamiento lleno: la compra no depende de esto.
+        }
+    };
+
+    /** Rellena solo lo que está vacío: primero la cuenta del cliente, luego lo recordado. */
+    const prefillContact = () => {
+        const user = page.props.auth?.user as StoreUser | null | undefined;
+        const customer = isCustomer(user);
+        const remembered = readRememberedContact();
+        const fill = (
+            target: Ref<string>,
+            ...values: (string | undefined | null)[]
+        ) => {
+            if (target.value.trim() !== '') return;
+            target.value =
+                values.find((v) => v && v.trim() !== '')?.trim() ?? '';
+        };
+
+        fill(customerName, customer ? user?.name : null, remembered.name);
+        fill(
+            customerLastName,
+            customer ? user?.lastname : null,
+            remembered.lastName,
+        );
+        fill(customerEmail, customer ? user?.email : null, remembered.email);
+        fill(customerPhone, remembered.phone);
+        fill(customerAddress, remembered.address);
+    };
+
+    // ── Errores por campo: se borran en cuanto la persona corrige ese dato ──
+    const clearErrors = (...keys: string[]) => {
+        if (!keys.some((key) => key in checkoutErrors.value)) return;
+        const next = { ...checkoutErrors.value };
+        keys.forEach((key) => delete next[key]);
+        checkoutErrors.value = next;
+    };
+    const clearOnChange = (source: Ref<unknown>, ...keys: string[]) =>
+        watch(source, () => clearErrors(...keys));
+
+    clearOnChange(customerName, 'customer.name', 'customer');
+    clearOnChange(customerLastName, 'customer.last_name', 'customer');
+    clearOnChange(customerPhone, 'customer.phone', 'customer');
+    clearOnChange(customerEmail, 'customer.email', 'payer_email');
+    clearOnChange(customerAddress, 'customer.address');
+    clearOnChange(customerDni, 'customer.dni', 'document');
+    clearOnChange(voucher, 'customer.dni', 'document', 'voucher');
+    clearOnChange(checkoutBranchId, 'branch_id', 'stock');
+    clearOnChange(
+        deliveryType,
+        'delivery_type',
+        'delivery_distance',
+        'customer.address',
+    );
+    clearOnChange(deliveryDistance, 'delivery_distance');
+    clearOnChange(
+        customerLat,
+        'delivery_distance',
+        'customer_lat',
+        'customer_lng',
+    );
+    clearOnChange(operationNumber, 'operation_number');
+    clearOnChange(paymentCapture, 'payment_capture');
+    clearOnChange(paymentMethod, 'payment', 'payer_email');
+    watch(cart, () => clearErrors('items', 'stock', 'branch_id'), {
+        deep: true,
+    });
+
+    // Sede del pedido: la de la cabecera si la eligieron; si la tienda tiene una sola, esa.
+    watch(selectedBranchId, (id) => {
+        if (id !== null) checkoutBranchId.value = id;
+    });
+    watch(branches, (list) => {
+        if (list.length === 1) {
+            checkoutBranchId.value = list[0].id;
+        } else if (
+            checkoutBranchId.value !== null &&
+            !list.some((b) => b.id === checkoutBranchId.value)
+        ) {
+            checkoutBranchId.value = selectedBranchId.value;
+        }
+    });
+
+    /** Primer mensaje de cada campo en un 422 de Laravel. */
+    const firstMessages = (errors: unknown): CheckoutErrors => {
+        if (!errors || typeof errors !== 'object') return {};
+
+        return Object.fromEntries(
+            Object.entries(errors as Record<string, unknown>)
+                .map(([key, messages]) => [
+                    key,
+                    Array.isArray(messages)
+                        ? String(messages[0] ?? '')
+                        : String(messages ?? ''),
+                ])
+                .filter(([, message]) => message !== ''),
+        );
+    };
+
     // ── Checkout ──
     const checkout = async () => {
         checkoutError.value = '';
-        checkoutMessage.value = '';
+        checkoutErrors.value = {};
 
         if (cartItems.value.length === 0) {
             checkoutError.value = 'Tu carrito está vacío.';
@@ -533,8 +719,8 @@ export function useStorefront() {
         checkoutLoading.value = true;
         try {
             const formData = new FormData();
-            if (selectedBranchId.value)
-                formData.append('branch_id', String(selectedBranchId.value));
+            if (checkoutBranchId.value !== null)
+                formData.append('branch_id', String(checkoutBranchId.value));
             formData.append(
                 'items',
                 JSON.stringify(
@@ -545,9 +731,11 @@ export function useStorefront() {
                 ),
             );
             if (paymentMethod.value === 'online') {
-                if (!customerEmail.value) {
-                    checkoutError.value =
-                        'Escribe tu correo para pagar en línea: ahí te llega la constancia.';
+                if (!customerEmail.value.trim()) {
+                    checkoutErrors.value = {
+                        payer_email:
+                            'Para pagar en línea escribe tu correo: ahí te llega la constancia del pago.',
+                    };
                     return;
                 }
                 try {
@@ -555,9 +743,11 @@ export function useStorefront() {
                     const token = await requestPaymentToken(cartTotal.value);
                     formData.append('payment_method', 'card');
                     formData.append('payment_token', token);
-                    formData.append('payer_email', customerEmail.value);
+                    formData.append('payer_email', customerEmail.value.trim());
                 } catch (error) {
-                    checkoutError.value = (error as Error).message;
+                    checkoutErrors.value = {
+                        payment: (error as Error).message,
+                    };
                     return;
                 }
             } else {
@@ -566,7 +756,9 @@ export function useStorefront() {
             if (captchaToken.value)
                 formData.append('captcha_token', captchaToken.value);
             formData.append('voucher', voucher.value);
-            if (document.value) formData.append('document', document.value);
+            // DNI (boleta, opcional) o RUC (factura): va al comprobante y al contacto del pedido.
+            if (customerDni.value)
+                formData.append('document', customerDni.value);
 
             formData.append('delivery_type', deliveryType.value);
             if (deliveryType.value === 'delivery' && customerLocated.value) {
@@ -590,21 +782,23 @@ export function useStorefront() {
                     formData.append('payment_capture', paymentCapture.value);
             }
 
-            if (customerDni.value || customerName.value) {
-                formData.append(
-                    'customer',
-                    JSON.stringify({
-                        dni: customerDni.value,
-                        name: customerName.value,
-                        last_name: customerLastName.value,
-                        email: customerEmail.value,
-                        address: customerAddress.value,
-                        phone: customerPhone.value,
-                    }),
-                );
-            }
+            formData.append(
+                'customer',
+                JSON.stringify({
+                    name: customerName.value.trim(),
+                    last_name: customerLastName.value.trim(),
+                    phone: customerPhone.value,
+                    ...(customerDni.value ? { dni: customerDni.value } : {}),
+                    ...(customerEmail.value.trim()
+                        ? { email: customerEmail.value.trim() }
+                        : {}),
+                    ...(deliveryType.value === 'delivery'
+                        ? { address: customerAddress.value.trim() }
+                        : {}),
+                }),
+            );
 
-            const response = await fetch('/api/storefront/checkout', {
+            const response = await fetch(StorefrontController.checkout.url(), {
                 method: 'POST',
                 headers: {
                     Accept: 'application/json',
@@ -621,18 +815,43 @@ export function useStorefront() {
                 : null;
 
             if (!response.ok) {
+                const message: string =
+                    result?.message ?? 'No pudimos registrar tu pedido.';
                 if (response.status === 419) {
                     checkoutError.value =
-                        'La sesión expiró. Recarga la página e inténtalo otra vez.';
-                    return;
+                        'La página estuvo abierta mucho tiempo. Recárgala e inténtalo otra vez: tu carrito se mantiene si no cierras la pestaña.';
+                } else if (response.status === 422) {
+                    checkoutErrors.value = firstMessages(result?.errors);
+                    if (Object.keys(checkoutErrors.value).length === 0)
+                        checkoutError.value = message;
+                } else if (response.status === 409) {
+                    // Stock insuficiente en la sede elegida: se muestra junto a la sede.
+                    checkoutErrors.value = { stock: message };
+                } else if (response.status === 402) {
+                    checkoutErrors.value = { payment: message };
+                } else if (response.status === 429) {
+                    checkoutError.value =
+                        'Hiciste muchos intentos seguidos. Espera un minuto y vuelve a intentarlo.';
+                } else {
+                    checkoutError.value = message;
                 }
-                checkoutError.value =
-                    result?.message ?? 'No se pudo completar la compra.';
                 return;
             }
 
-            checkoutMessage.value = `Compra registrada. Venta #${result?.data?.sale_id}.`;
+            const data = result?.data ?? {};
+            placedOrder.value = {
+                code: String(data.voucher_number ?? `#${data.sale_id ?? ''}`),
+                trackingUrl: String(data.tracking_url ?? ''),
+                emailed: data.emailed === true,
+                total: Number(data.total ?? 0),
+                deliveryType: deliveryType.value,
+                branchName: checkoutBranch.value?.name ?? null,
+                phone: customerPhone.value,
+            };
+            saveContact();
             cart.value = {};
+            operationNumber.value = '';
+            paymentCapture.value = null;
             await refreshStorefrontData();
         } catch {
             checkoutError.value =
@@ -642,6 +861,11 @@ export function useStorefront() {
             captchaToken.value = null;
             captchaResetKey.value++;
         }
+    };
+
+    /** Cierra la pantalla de "pedido recibido" (al seguir comprando o agregar algo nuevo). */
+    const clearPlacedOrder = () => {
+        placedOrder.value = null;
     };
 
     // ── Filters ──
@@ -692,6 +916,7 @@ export function useStorefront() {
     });
 
     onMounted(async () => {
+        prefillContact();
         await fetchBranches();
         await refreshStorefrontData();
     });
@@ -718,8 +943,13 @@ export function useStorefront() {
         reloadStorefront: refreshStorefrontData,
         quantityOf,
         checkoutLoading,
-        checkoutMessage,
+        placedOrder,
+        clearPlacedOrder,
         checkoutError,
+        checkoutErrors,
+        checkoutBranchId,
+        checkoutBranch,
+        rememberContact,
         cart,
         cartItems,
         cartTotal,
@@ -727,7 +957,6 @@ export function useStorefront() {
         paymentMethod,
         onlinePayments,
         voucher,
-        document,
         customerDni,
         customerName,
         customerLastName,

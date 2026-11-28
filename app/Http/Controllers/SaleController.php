@@ -436,7 +436,8 @@ class SaleController extends Controller
         $orders = Sale::where('id_customers', $customer->id)
             ->with(['saleDetails.product', 'user:id,name'])
             ->latest()
-            ->paginate(10);
+            ->paginate(10)
+            ->through(fn (Sale $sale) => $sale->makeVisible('tracking_token'));
 
         return Inertia::render('MyOrders', [
             'orders' => $orders,

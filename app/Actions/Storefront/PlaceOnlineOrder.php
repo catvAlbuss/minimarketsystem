@@ -307,7 +307,8 @@ final class PlaceOnlineOrder
             ?? throw ValidationException::withMessages(['system' => ['Falta el cliente invitado. Ejecuta los seeders.']]);
 
         // Sin documento: el pedido va al invitado y el contacto (nombre, celular, correo) queda en el pedido.
-        if ($contact === null || blank($contact['dni'] ?? null)) {
+        // Con RUC (factura) tampoco se crea ficha: la ficha de cliente es por DNI; el RUC queda en el pedido.
+        if ($contact === null || preg_match('/^\d{8}$/', (string) ($contact['dni'] ?? '')) !== 1) {
             return $guest;
         }
 

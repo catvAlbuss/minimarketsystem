@@ -1,11 +1,18 @@
 <script setup lang="ts">
+import { Link } from '@inertiajs/vue3';
 import {
     ArrowRight,
+    Check,
     ChevronLeft,
     CircleCheck,
+    Clock,
+    Copy,
     ImageOff,
     LoaderCircle,
     LocateFixed,
+    Mail,
+    MapPin,
+    MessageCircle,
     Minus,
     Plus,
     ShoppingBag,
@@ -24,14 +31,24 @@ import {
     DialogRoot,
     DialogTitle,
 } from 'reka-ui';
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import type {
+    Branch,
     CartEntry,
+    CheckoutErrors,
     DeliveryConfig,
     OnlinePayments,
+    PlacedOrder,
     Product,
 } from '@/composables/useStorefront';
-import { soles } from './format';
+import {
+    DNI_PATTERN,
+    EMAIL_PATTERN,
+    normalizePhone,
+    PHONE_PATTERN,
+    RUC_PATTERN,
+} from '@/composables/useStorefront';
+import { soles, whatsappLink } from './format';
 import TurnstileWidget from './TurnstileWidget.vue';
 
 type PaymentMethod = 'cash' | 'card' | 'yape' | 'plin' | 'online';
@@ -41,17 +58,25 @@ const props = defineProps<{
     cartTotal: number;
     cartCount: number;
     checkoutLoading: boolean;
-    checkoutMessage: string;
+    /** Error general, sin campo al que pegarlo (conexión, sesión vencida). */
     checkoutError: string;
+    /** Errores del servidor por campo (claves de Laravel: customer.phone, branch_id, stock…). */
+    checkoutErrors: CheckoutErrors;
+    /** Pedido recién registrado: se muestra la pantalla con su código y enlace. */
+    placedOrder: PlacedOrder | null;
+    storeName: string;
+    storeWhatsapp: string | null;
+    branches: Branch[];
+    checkoutBranchId: number | null;
     paymentMethod: PaymentMethod;
     voucher: 'ticket' | 'invoice';
-    document: string;
     customerDni: string;
     customerName: string;
     customerLastName: string;
     customerEmail: string;
     customerAddress: string;
     customerPhone: string;
+    rememberContact: boolean;
     deliveryType: 'store' | 'delivery';
     deliveryDistance: number | '';
     operationNumber: string;
@@ -77,15 +102,18 @@ const emit = defineEmits<{
     decrease: [productId: number];
     remove: [productId: number];
     checkout: [];
+    /** Sale de la pantalla de "pedido recibido". */
+    finish: [];
+    'update:checkoutBranchId': [v: number | null];
     'update:paymentMethod': [v: PaymentMethod];
     'update:voucher': [v: 'ticket' | 'invoice'];
-    'update:document': [v: string];
     'update:customerDni': [v: string];
     'update:customerName': [v: string];
     'update:customerLastName': [v: string];
     'update:customerEmail': [v: string];
     'update:customerAddress': [v: string];
     'update:customerPhone': [v: string];
+    'update:rememberContact': [v: boolean];
     'update:deliveryType': [v: 'store' | 'delivery'];
     'update:deliveryDistance': [v: number | ''];
     'update:operationNumber': [v: string];
@@ -104,10 +132,17 @@ type Step = (typeof steps)[number]['id'];
 
 const step = ref<Step>(1);
 const showErrors = ref(false);
+const body = ref<HTMLElement | null>(null);
 const isEmpty = computed(() => props.cartItems.length === 0);
-const isDone = computed(() => !!props.checkoutMessage && isEmpty.value);
+const isDone = computed(() => !!props.placedOrder && isEmpty.value);
 const requiresPaymentDetails = computed(() =>
     ['yape', 'plin'].includes(props.paymentMethod),
+);
+const isInvoice = computed(() => props.voucher === 'invoice');
+/** Con varias sedes el cliente elige; con una sola ya está elegida. */
+const choosesBranch = computed(() => props.branches.length > 1);
+const chosenBranch = computed(
+    () => props.branches.find((b) => b.id === props.checkoutBranchId) ?? null,
 );
 
 const subtotal = computed(() =>
@@ -130,19 +165,26 @@ const savings = computed(() =>
     ),
 );
 
+/** Validación en el navegador con los mismos criterios que CheckoutRequest. */
 const fieldErrors = computed(() => ({
-    dni:
-        props.customerDni.trim().length === 8
-            ? ''
-            : 'Escribe los 8 dígitos de tu DNI.',
-    name: props.customerName.trim().length >= 2 ? '' : 'Escribe tus nombres.',
-    lastName:
-        props.customerLastName.trim().length >= 2
-            ? ''
-            : 'Escribe tus apellidos.',
-    email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(props.customerEmail.trim())
+    branch:
+        choosesBranch.value && !chosenBranch.value
+            ? props.deliveryType === 'store'
+                ? 'Elige en qué tienda recoges tu pedido.'
+                : 'Elige desde qué tienda te lo enviamos.'
+            : '',
+    name: props.customerName.trim() ? '' : 'Escribe tu nombre.',
+    lastName: props.customerLastName.trim() ? '' : 'Escribe tu apellido.',
+    phone: PHONE_PATTERN.test(props.customerPhone)
         ? ''
-        : 'Escribe un correo válido. Ahí te llega tu comprobante.',
+        : props.customerPhone
+          ? 'El celular tiene 9 dígitos y empieza con 9.'
+          : 'Escribe tu celular: ahí te avisamos de tu pedido.',
+    email:
+        props.customerEmail.trim() === '' ||
+        EMAIL_PATTERN.test(props.customerEmail.trim())
+            ? ''
+            : 'Revisa tu correo, parece incompleto. Ej.: nombre@correo.com',
     address:
         props.deliveryType === 'delivery' &&
         props.customerAddress.trim().length < 5
@@ -153,6 +195,15 @@ const fieldErrors = computed(() => ({
         (props.estimatedDistance === null || props.estimatedDistance <= 0)
             ? 'Usa tu ubicación o indica la distancia.'
             : '',
+    dni: isInvoice.value
+        ? RUC_PATTERN.test(props.customerDni)
+            ? ''
+            : props.customerDni
+              ? 'El RUC tiene 11 dígitos (empieza con 10, 15, 17 o 20).'
+              : 'Para factura escribe el RUC de la empresa.'
+        : props.customerDni === '' || DNI_PATTERN.test(props.customerDni)
+          ? ''
+          : 'El DNI tiene 8 dígitos.',
     operation:
         requiresPaymentDetails.value && props.operationNumber.trim().length < 4
             ? 'Escribe el número de operación.'
@@ -162,13 +213,78 @@ const fieldErrors = computed(() => ({
             ? 'Sube la captura del pago.'
             : '',
 }));
+type ClientField = keyof typeof fieldErrors.value;
+
+/** Qué errores del servidor se muestran junto a cada campo. */
+const serverKeys: Record<
+    ClientField | 'delivery' | 'captcha' | 'payment',
+    string[]
+> = {
+    branch: ['branch_id', 'stock'],
+    name: ['customer.name', 'customer'],
+    lastName: ['customer.last_name'],
+    phone: ['customer.phone'],
+    email: ['customer.email', 'payer_email'],
+    address: ['customer.address'],
+    distance: ['delivery_distance', 'customer_lat', 'customer_lng'],
+    delivery: ['delivery_type'],
+    dni: ['customer.dni', 'document', 'voucher'],
+    operation: ['operation_number'],
+    capture: ['payment_capture'],
+    captcha: ['captcha_token'],
+    payment: ['payment', 'payment_method'],
+};
+const step1Keys = (key: string) => key === 'items' || key.startsWith('items.');
+const step2Keys = new Set([
+    ...serverKeys.branch,
+    ...serverKeys.name,
+    ...serverKeys.lastName,
+    ...serverKeys.phone,
+    ...serverKeys.email,
+    ...serverKeys.address,
+    ...serverKeys.distance,
+    ...serverKeys.delivery,
+]);
+const fieldKeys = new Set(Object.values(serverKeys).flat());
+
+const serverError = (field: keyof typeof serverKeys): string =>
+    serverKeys[field]
+        .map((key) => props.checkoutErrors[key])
+        .find((message) => !!message) ?? '';
+
+const itemsError = computed(
+    () =>
+        Object.entries(props.checkoutErrors).find(([key]) =>
+            step1Keys(key),
+        )?.[1] ?? '',
+);
+
+/** Lo que no tiene campo propio en pantalla va al aviso general del pie. */
+const generalError = computed(() => {
+    if (props.checkoutError) return props.checkoutError;
+    const loose = Object.entries(props.checkoutErrors).find(
+        ([key]) =>
+            !step1Keys(key) &&
+            (!fieldKeys.has(key) ||
+                (serverKeys.branch.includes(key) &&
+                    props.branches.length === 0)),
+    );
+
+    return loose?.[1] ?? '';
+});
+
+const errorFor = (field: keyof typeof serverKeys): string =>
+    (showErrors.value && field in fieldErrors.value
+        ? fieldErrors.value[field as ClientField]
+        : '') || serverError(field);
 
 const hasDeliveryAndCustomer = computed(() => {
     const e = fieldErrors.value;
     return (
-        !e.dni &&
+        !e.branch &&
         !e.name &&
         !e.lastName &&
+        !e.phone &&
         !e.email &&
         !e.address &&
         !e.distance &&
@@ -176,7 +292,10 @@ const hasDeliveryAndCustomer = computed(() => {
     );
 });
 const hasPaymentInfo = computed(
-    () => !fieldErrors.value.operation && !fieldErrors.value.capture,
+    () =>
+        !fieldErrors.value.operation &&
+        !fieldErrors.value.capture &&
+        !fieldErrors.value.dni,
 );
 const captchaReady = computed(
     () => !props.turnstileSiteKey || !!props.captchaToken,
@@ -188,24 +307,54 @@ const canReach = (target: Step): boolean => {
     return !isEmpty.value && hasDeliveryAndCustomer.value;
 };
 
+/** Lleva el foco al primer campo con error para que se vea y se pueda corregir de inmediato. */
+const focusFirstError = () =>
+    nextTick(() => {
+        const target = body.value?.querySelector<HTMLElement>(
+            '[aria-invalid="true"], [data-error-anchor]',
+        );
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
+
 const goTo = (target: Step) => {
     if (target > step.value) {
         showErrors.value = true;
-        if (!canReach(target)) return;
+        if (!canReach(target)) {
+            focusFirstError();
+            return;
+        }
     }
     showErrors.value = false;
     step.value = target;
+    body.value?.scrollTo({ top: 0 });
 };
 
 const confirm = () => {
     showErrors.value = true;
-    if (!hasPaymentInfo.value || !captchaReady.value || props.checkoutLoading)
+    if (!hasPaymentInfo.value || !captchaReady.value) {
+        focusFirstError();
         return;
+    }
+    if (props.checkoutLoading) return;
     emit('checkout');
 };
 
-const errorFor = (key: keyof typeof fieldErrors.value) =>
-    showErrors.value ? fieldErrors.value[key] : '';
+// El servidor rechazó algún dato: se vuelve al paso donde está ese campo y se señala.
+watch(
+    () => props.checkoutErrors,
+    (errors) => {
+        const keys = Object.keys(errors);
+        if (keys.length === 0 || !props.open) return;
+        const target: Step = keys.some(step1Keys)
+            ? 1
+            : keys.some((key) => step2Keys.has(key))
+              ? 2
+              : 3;
+        step.value = target;
+        focusFirstError();
+    },
+);
 
 /** El carrito se abre desde varios botones: al cerrar, el foco vuelve al que lo abrió. */
 let opener: HTMLElement | null = null;
@@ -227,6 +376,7 @@ watch(
                     : null;
             step.value = 1;
             showErrors.value = false;
+            copyState.value = 'idle';
         }
     },
 );
@@ -236,6 +386,12 @@ const digits = (event: Event, max: number) =>
     value(event).replace(/\D/g, '').slice(0, max);
 
 const captureName = computed(() => props.paymentCapture?.name ?? '');
+const hours = (branch: Branch) =>
+    branch.opening_time
+        ? `${branch.opening_time.slice(0, 5)} a ${branch.closing_time?.slice(0, 5)}`
+        : '';
+const formattedPhone = (phone: string) =>
+    phone.replace(/^(\d{3})(\d{3})(\d{3})$/, '$1 $2 $3');
 
 const paymentOptions = computed<
     { id: PaymentMethod; label: string; hint: string }[]
@@ -257,11 +413,43 @@ const paymentOptions = computed<
     { id: 'card', label: 'Tarjeta', hint: 'Al recibir o recoger' },
 ]);
 
+// ── Pedido recibido ──
+const linkInput = ref<HTMLInputElement | null>(null);
+const copyState = ref<'idle' | 'copied' | 'manual'>('idle');
+let copyTimer: ReturnType<typeof setTimeout> | null = null;
+const copyLink = async () => {
+    const url = props.placedOrder?.trackingUrl;
+    if (!url) return;
+    try {
+        await navigator.clipboard.writeText(url);
+        copyState.value = 'copied';
+    } catch {
+        // Sin permiso para el portapapeles: se deja el enlace seleccionado para copiarlo a mano.
+        linkInput.value?.select();
+        copyState.value = 'manual';
+    }
+    if (copyTimer) clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => (copyState.value = 'idle'), 4000);
+};
+const orderWhatsapp = computed(() =>
+    props.placedOrder
+        ? whatsappLink(
+              props.storeWhatsapp,
+              `Hola, mi pedido es ${props.placedOrder.code}`,
+          )
+        : null,
+);
+const finish = () => {
+    emit('finish');
+    emit('close');
+};
+
 const field =
     'h-12 w-full rounded-md border border-input bg-background px-3 text-base text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 aria-invalid:border-destructive';
 const label = 'mb-1.5 block text-sm font-medium';
+const hint = 'mt-1 text-sm text-muted-foreground';
 const errorText =
-    'mt-1 text-sm text-destructive dark:text-[color-mix(in_oklch,var(--destructive)_55%,white)]';
+    'mt-1 text-sm font-medium text-destructive dark:text-[color-mix(in_oklch,var(--destructive)_55%,white)]';
 const choice =
     'flex min-h-14 items-center gap-3 rounded-md border px-3 py-2 text-left transition-colors';
 const choiceOn = 'border-brand ring-1 ring-brand bg-card';
@@ -286,7 +474,7 @@ const primaryButton =
                 <header class="border-b border-border px-4 pt-3 pb-3">
                     <div class="flex items-center justify-between gap-3">
                         <DialogTitle class="plate-title text-2xl">
-                            {{ isDone ? 'Pedido listo' : 'Tu carrito' }}
+                            {{ isDone ? 'Pedido recibido' : 'Tu carrito' }}
                         </DialogTitle>
                         <DialogClose
                             class="-mr-2 flex size-11 items-center justify-center rounded-md hover:bg-secondary"
@@ -334,24 +522,147 @@ const primaryButton =
 
                 <!-- Pedido registrado -->
                 <section
-                    v-if="isDone"
-                    class="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center"
-                    role="status"
+                    v-if="isDone && placedOrder"
+                    class="flex-1 overflow-y-auto overscroll-contain px-4 py-6"
+                    aria-labelledby="order-done-title"
                 >
-                    <CircleCheck
-                        class="size-14 text-success"
-                        aria-hidden="true"
-                    />
-                    <p class="text-xl font-semibold">¡Gracias por tu compra!</p>
-                    <p class="max-w-xs text-muted-foreground">
-                        {{ checkoutMessage }} Te escribiremos si hace falta
-                        confirmar algo.
+                    <div class="flex items-center gap-2 text-success">
+                        <CircleCheck
+                            class="size-6 shrink-0"
+                            aria-hidden="true"
+                        />
+                        <h2
+                            id="order-done-title"
+                            class="text-lg font-semibold text-foreground"
+                            role="status"
+                        >
+                            ¡Listo! Recibimos tu pedido
+                        </h2>
+                    </div>
+
+                    <p class="mt-5 text-sm font-medium text-muted-foreground">
+                        Tu código de pedido
                     </p>
-                    <DialogClose
-                        class="mt-2 inline-flex h-12 items-center rounded-md bg-brand px-6 font-semibold text-brand-foreground hover:brightness-95"
+                    <p
+                        class="figure-poster mt-1 text-3xl text-foreground sm:text-4xl"
                     >
-                        Seguir comprando
-                    </DialogClose>
+                        {{ placedOrder.code }}
+                    </p>
+                    <p class="mt-3 text-pretty text-muted-foreground">
+                        {{
+                            placedOrder.deliveryType === 'delivery'
+                                ? 'La tienda lo prepara y te lo envía.'
+                                : `Te avisamos cuando esté listo para recoger${placedOrder.branchName ? ` en ${placedOrder.branchName}` : ''}.`
+                        }}
+                        Si hace falta confirmar algo, te escribimos al
+                        <span
+                            class="font-semibold text-foreground tabular-nums"
+                            >{{ formattedPhone(placedOrder.phone) }}</span
+                        >.
+                    </p>
+                    <p
+                        v-if="placedOrder.emailed"
+                        class="mt-3 flex items-start gap-2 text-sm"
+                    >
+                        <Mail
+                            class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                        />
+                        Te enviamos el detalle a tu correo.
+                    </p>
+
+                    <div
+                        v-if="placedOrder.trackingUrl"
+                        class="mt-6 rounded-lg border border-border bg-card p-4"
+                    >
+                        <h3 class="plate-title text-lg">Guarda este enlace</h3>
+                        <p class="mt-1 text-sm text-muted-foreground">
+                            Con él ves cómo va tu pedido, sin crear cuenta.
+                        </p>
+                        <div class="mt-3 flex gap-2">
+                            <label for="tracking-url" class="sr-only"
+                                >Enlace de tu pedido</label
+                            >
+                            <input
+                                id="tracking-url"
+                                ref="linkInput"
+                                :value="placedOrder.trackingUrl"
+                                readonly
+                                class="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0"
+                                @focus="
+                                    ($event.target as HTMLInputElement).select()
+                                "
+                            />
+                            <button
+                                type="button"
+                                class="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-md border border-border px-3 text-sm font-semibold hover:bg-secondary"
+                                @click="copyLink"
+                            >
+                                <Check
+                                    v-if="copyState === 'copied'"
+                                    class="size-4 text-success"
+                                    aria-hidden="true"
+                                />
+                                <Copy
+                                    v-else
+                                    class="size-4"
+                                    aria-hidden="true"
+                                />
+                                {{
+                                    copyState === 'copied'
+                                        ? 'Copiado'
+                                        : 'Copiar'
+                                }}
+                            </button>
+                        </div>
+                        <p class="sr-only" aria-live="polite">
+                            {{
+                                copyState === 'copied'
+                                    ? 'Enlace copiado.'
+                                    : copyState === 'manual'
+                                      ? 'Enlace seleccionado. Cópialo con tu teclado.'
+                                      : ''
+                            }}
+                        </p>
+                        <p
+                            v-if="copyState === 'manual'"
+                            class="mt-2 text-sm text-muted-foreground"
+                        >
+                            No pudimos copiarlo solo. Ya está seleccionado:
+                            cópialo y guárdalo.
+                        </p>
+                    </div>
+
+                    <div class="mt-6 grid gap-2">
+                        <Link
+                            v-if="placedOrder.trackingUrl"
+                            :href="placedOrder.trackingUrl"
+                            :class="primaryButton"
+                        >
+                            Ver mi pedido
+                            <ArrowRight class="size-4" aria-hidden="true" />
+                        </Link>
+                        <a
+                            v-if="orderWhatsapp"
+                            :href="orderWhatsapp"
+                            target="_blank"
+                            rel="noopener"
+                            class="inline-flex h-12 items-center justify-center gap-2 rounded-md border border-border bg-card px-5 font-semibold hover:bg-secondary"
+                        >
+                            <MessageCircle
+                                class="size-5 text-success"
+                                aria-hidden="true"
+                            />
+                            Escribir a la tienda por WhatsApp
+                        </a>
+                        <button
+                            type="button"
+                            class="inline-flex h-12 items-center justify-center rounded-md border border-border px-5 font-semibold hover:bg-secondary"
+                            @click="finish"
+                        >
+                            Seguir comprando
+                        </button>
+                    </div>
                 </section>
 
                 <!-- Carrito vacío -->
@@ -375,7 +686,22 @@ const primaryButton =
                 </section>
 
                 <template v-else>
-                    <div class="flex-1 overflow-y-auto overscroll-contain">
+                    <div
+                        ref="body"
+                        class="flex-1 overflow-y-auto overscroll-contain"
+                    >
+                        <p
+                            v-if="step === 1 && itemsError"
+                            role="alert"
+                            tabindex="-1"
+                            data-error-anchor
+                            :class="[
+                                errorText,
+                                'mx-4 mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2',
+                            ]"
+                        >
+                            {{ itemsError }}
+                        </p>
                         <!-- Paso 1: carrito -->
                         <ul
                             v-if="step === 1"
@@ -566,195 +892,314 @@ const primaryButton =
                                         </span>
                                     </button>
                                 </div>
-
-                                <div
-                                    v-if="deliveryType === 'delivery'"
-                                    class="mt-3 space-y-3 rounded-md bg-secondary p-3"
+                                <p
+                                    v-if="errorFor('delivery')"
+                                    :class="errorText"
+                                    role="alert"
                                 >
-                                    <button
-                                        v-if="canLocate"
-                                        type="button"
-                                        class="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md border border-border bg-card text-sm font-semibold hover:bg-background disabled:opacity-60"
-                                        :disabled="locatingCustomer"
-                                        @click="emit('locate')"
-                                    >
-                                        <LoaderCircle
-                                            v-if="locatingCustomer"
-                                            class="size-4 animate-spin"
-                                            aria-hidden="true"
-                                        />
-                                        <LocateFixed
-                                            v-else
-                                            class="size-4"
-                                            aria-hidden="true"
-                                        />
-                                        {{
-                                            locatingCustomer
-                                                ? 'Buscando tu ubicación…'
-                                                : customerLocated
-                                                  ? 'Actualizar mi ubicación'
-                                                  : 'Usar mi ubicación'
-                                        }}
-                                    </button>
-
-                                    <div v-if="!customerLocated">
-                                        <label
-                                            for="delivery-distance"
-                                            :class="label"
-                                            >{{
-                                                canLocate
-                                                    ? 'O escribe la distancia en km'
-                                                    : 'Distancia aproximada en km'
-                                            }}</label
-                                        >
-                                        <input
-                                            id="delivery-distance"
-                                            :value="deliveryDistance"
-                                            type="number"
-                                            inputmode="decimal"
-                                            step="0.1"
-                                            :min="deliveryConfig.min_km"
-                                            :max="deliveryConfig.max_km"
-                                            placeholder="Ej.: 1.5"
-                                            :class="field"
-                                            :aria-invalid="
-                                                !!errorFor('distance')
-                                            "
-                                            aria-describedby="distance-help"
-                                            @input="
-                                                emit(
-                                                    'update:deliveryDistance',
-                                                    value($event)
-                                                        ? Number(value($event))
-                                                        : '',
-                                                )
-                                            "
-                                        />
-                                    </div>
-
-                                    <p
-                                        v-if="locationError"
-                                        role="alert"
-                                        class="text-sm"
-                                    >
-                                        {{ locationError }}
-                                    </p>
-                                    <p
-                                        v-if="outOfDeliveryZone"
-                                        role="alert"
-                                        class="text-sm font-medium text-destructive dark:text-[color-mix(in_oklch,var(--destructive)_55%,white)]"
-                                    >
-                                        Estás a unos {{ estimatedDistance }} km
-                                        y esta tienda reparte hasta
-                                        {{ deliveryConfig.max_km }} km. Puedes
-                                        elegir recojo.
-                                    </p>
-                                    <p
-                                        v-else-if="estimatedDistance !== null"
-                                        id="distance-help"
-                                        class="text-sm tabular-nums"
-                                    >
-                                        A unos {{ estimatedDistance }} km ·
-                                        delivery
-                                        <strong>{{
-                                            soles(deliveryFee)
-                                        }}</strong>
-                                    </p>
-                                    <p
-                                        v-else
-                                        id="distance-help"
-                                        class="text-sm text-muted-foreground tabular-nums"
-                                    >
-                                        {{ soles(deliveryConfig.fee_per_km) }}
-                                        por km, de
-                                        {{ deliveryConfig.min_km }} a
-                                        {{ deliveryConfig.max_km }} km.
-                                    </p>
-                                    <p
-                                        v-if="errorFor('distance')"
-                                        :class="errorText"
-                                    >
-                                        {{ errorFor('distance') }}
-                                    </p>
-
-                                    <div>
-                                        <label
-                                            for="customer-address"
-                                            :class="label"
-                                            >Dirección de entrega</label
-                                        >
-                                        <input
-                                            id="customer-address"
-                                            :value="customerAddress"
-                                            type="text"
-                                            autocomplete="street-address"
-                                            placeholder="Calle, número y referencia"
-                                            :class="field"
-                                            :aria-invalid="
-                                                !!errorFor('address')
-                                            "
-                                            @input="
-                                                emit(
-                                                    'update:customerAddress',
-                                                    value($event),
-                                                )
-                                            "
-                                        />
-                                        <p
-                                            v-if="errorFor('address')"
-                                            :class="errorText"
-                                        >
-                                            {{ errorFor('address') }}
-                                        </p>
-                                    </div>
-                                </div>
+                                    {{ errorFor('delivery') }}
+                                </p>
                             </fieldset>
 
-                            <fieldset class="space-y-3">
+                            <!-- Sede: dónde recoge o desde dónde sale el delivery -->
+                            <fieldset
+                                v-if="choosesBranch"
+                                aria-describedby="branch-error"
+                            >
                                 <legend class="mb-2 font-semibold">
-                                    Tus datos
+                                    {{
+                                        deliveryType === 'store'
+                                            ? '¿En qué tienda recoges?'
+                                            : '¿Desde qué tienda te lo enviamos?'
+                                    }}
                                 </legend>
-                                <div>
-                                    <label for="customer-dni" :class="label"
-                                        >DNI</label
+                                <div class="space-y-2">
+                                    <label
+                                        v-for="branch in branches"
+                                        :key="branch.id"
+                                        class="flex min-h-14 cursor-pointer items-start gap-3 rounded-md border bg-card px-3 py-3 transition-colors has-focus-visible:outline-2 has-focus-visible:outline-ring"
+                                        :class="
+                                            checkoutBranchId === branch.id
+                                                ? 'border-brand ring-1 ring-brand'
+                                                : errorFor('branch') &&
+                                                    checkoutBranchId === null
+                                                  ? 'border-destructive'
+                                                  : 'border-border hover:bg-secondary'
+                                        "
+                                    >
+                                        <input
+                                            type="radio"
+                                            name="checkout-branch"
+                                            class="sr-only"
+                                            :value="branch.id"
+                                            :checked="
+                                                checkoutBranchId === branch.id
+                                            "
+                                            :aria-invalid="
+                                                !!errorFor('branch') &&
+                                                checkoutBranchId === null
+                                            "
+                                            @change="
+                                                emit(
+                                                    'update:checkoutBranchId',
+                                                    branch.id,
+                                                )
+                                            "
+                                        />
+                                        <span
+                                            class="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2"
+                                            :class="
+                                                checkoutBranchId === branch.id
+                                                    ? 'border-brand bg-brand text-brand-foreground'
+                                                    : 'border-input'
+                                            "
+                                            aria-hidden="true"
+                                        >
+                                            <Check
+                                                v-if="
+                                                    checkoutBranchId ===
+                                                    branch.id
+                                                "
+                                                class="size-3"
+                                                stroke-width="3"
+                                            />
+                                        </span>
+                                        <span class="min-w-0 flex-1 text-sm">
+                                            <span
+                                                class="block text-base font-semibold"
+                                                >{{ branch.name }}</span
+                                            >
+                                            <span
+                                                v-if="branch.address"
+                                                class="mt-0.5 block text-muted-foreground"
+                                                >{{ branch.address }}</span
+                                            >
+                                            <span
+                                                v-if="hours(branch)"
+                                                class="mt-0.5 block text-muted-foreground tabular-nums"
+                                                >Atiende de
+                                                {{ hours(branch) }}</span
+                                            >
+                                        </span>
+                                    </label>
+                                </div>
+                                <p
+                                    v-if="errorFor('branch')"
+                                    id="branch-error"
+                                    :class="errorText"
+                                    role="alert"
+                                >
+                                    {{ errorFor('branch') }}
+                                    <template v-if="checkoutErrors.stock">
+                                        Baja la cantidad en el paso 1 o elige
+                                        otra tienda.
+                                    </template>
+                                </p>
+                            </fieldset>
+
+                            <div
+                                v-else-if="chosenBranch"
+                                class="rounded-md border border-border bg-card p-3 text-sm"
+                            >
+                                <p class="font-semibold">
+                                    {{
+                                        deliveryType === 'store'
+                                            ? 'Recoges en'
+                                            : 'Sale de'
+                                    }}
+                                    {{ chosenBranch.name }}
+                                </p>
+                                <p
+                                    v-if="chosenBranch.address"
+                                    class="mt-1 flex items-start gap-1.5 text-muted-foreground"
+                                >
+                                    <MapPin
+                                        class="mt-0.5 size-4 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    {{ chosenBranch.address }}
+                                </p>
+                                <p
+                                    v-if="hours(chosenBranch)"
+                                    class="mt-1 flex items-center gap-1.5 text-muted-foreground tabular-nums"
+                                >
+                                    <Clock
+                                        class="size-4 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    Atiende de {{ hours(chosenBranch) }}
+                                </p>
+                                <p
+                                    v-if="errorFor('branch')"
+                                    :class="errorText"
+                                    role="alert"
+                                    tabindex="-1"
+                                    data-error-anchor
+                                >
+                                    {{ errorFor('branch') }}
+                                    <template v-if="checkoutErrors.stock">
+                                        Baja la cantidad en el paso 1.
+                                    </template>
+                                </p>
+                            </div>
+
+                            <div
+                                v-if="deliveryType === 'delivery'"
+                                class="space-y-3 rounded-md bg-secondary p-3"
+                            >
+                                <button
+                                    v-if="canLocate"
+                                    type="button"
+                                    class="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md border border-border bg-card text-sm font-semibold hover:bg-background disabled:opacity-60"
+                                    :disabled="locatingCustomer"
+                                    @click="emit('locate')"
+                                >
+                                    <LoaderCircle
+                                        v-if="locatingCustomer"
+                                        class="size-4 animate-spin"
+                                        aria-hidden="true"
+                                    />
+                                    <LocateFixed
+                                        v-else
+                                        class="size-4"
+                                        aria-hidden="true"
+                                    />
+                                    {{
+                                        locatingCustomer
+                                            ? 'Buscando tu ubicación…'
+                                            : customerLocated
+                                              ? 'Actualizar mi ubicación'
+                                              : 'Usar mi ubicación'
+                                    }}
+                                </button>
+
+                                <div v-if="!customerLocated">
+                                    <label
+                                        for="delivery-distance"
+                                        :class="label"
+                                        >{{
+                                            canLocate
+                                                ? 'O escribe la distancia en km'
+                                                : 'Distancia aproximada en km'
+                                        }}</label
                                     >
                                     <input
-                                        id="customer-dni"
-                                        :value="customerDni"
-                                        type="text"
-                                        inputmode="numeric"
-                                        maxlength="8"
-                                        placeholder="8 dígitos"
+                                        id="delivery-distance"
+                                        :value="deliveryDistance"
+                                        type="number"
+                                        inputmode="decimal"
+                                        step="0.1"
+                                        :min="deliveryConfig.min_km"
+                                        :max="deliveryConfig.max_km"
+                                        placeholder="Ej.: 1.5"
                                         :class="field"
-                                        :aria-invalid="!!errorFor('dni')"
+                                        :aria-invalid="!!errorFor('distance')"
+                                        aria-describedby="distance-help"
                                         @input="
                                             emit(
-                                                'update:customerDni',
-                                                digits($event, 8),
+                                                'update:deliveryDistance',
+                                                value($event)
+                                                    ? Number(value($event))
+                                                    : '',
+                                            )
+                                        "
+                                    />
+                                </div>
+
+                                <p
+                                    v-if="locationError"
+                                    role="alert"
+                                    class="text-sm"
+                                >
+                                    {{ locationError }}
+                                </p>
+                                <p
+                                    v-if="outOfDeliveryZone"
+                                    role="alert"
+                                    class="text-sm font-medium text-destructive dark:text-[color-mix(in_oklch,var(--destructive)_55%,white)]"
+                                >
+                                    Estás a unos {{ estimatedDistance }} km y
+                                    esta tienda reparte hasta
+                                    {{ deliveryConfig.max_km }} km. Puedes
+                                    elegir recojo.
+                                </p>
+                                <p
+                                    v-else-if="estimatedDistance !== null"
+                                    id="distance-help"
+                                    class="text-sm tabular-nums"
+                                >
+                                    A unos {{ estimatedDistance }} km · delivery
+                                    <strong>{{ soles(deliveryFee) }}</strong>
+                                </p>
+                                <p
+                                    v-else
+                                    id="distance-help"
+                                    class="text-sm text-muted-foreground tabular-nums"
+                                >
+                                    {{ soles(deliveryConfig.fee_per_km) }}
+                                    por km, de
+                                    {{ deliveryConfig.min_km }} a
+                                    {{ deliveryConfig.max_km }} km.
+                                </p>
+                                <p
+                                    v-if="errorFor('distance')"
+                                    :class="errorText"
+                                >
+                                    {{ errorFor('distance') }}
+                                </p>
+
+                                <div>
+                                    <label for="customer-address" :class="label"
+                                        >Dirección de entrega</label
+                                    >
+                                    <input
+                                        id="customer-address"
+                                        :value="customerAddress"
+                                        type="text"
+                                        autocomplete="street-address"
+                                        placeholder="Calle, número y referencia"
+                                        :class="field"
+                                        :aria-invalid="!!errorFor('address')"
+                                        @input="
+                                            emit(
+                                                'update:customerAddress',
+                                                value($event),
                                             )
                                         "
                                     />
                                     <p
-                                        v-if="errorFor('dni')"
+                                        v-if="errorFor('address')"
                                         :class="errorText"
                                     >
-                                        {{ errorFor('dni') }}
+                                        {{ errorFor('address') }}
                                     </p>
                                 </div>
+                            </div>
+
+                            <fieldset class="space-y-3">
+                                <legend class="mb-2 font-semibold">
+                                    ¿A quién avisamos?
+                                </legend>
                                 <div class="grid gap-3 sm:grid-cols-2">
                                     <div>
                                         <label
                                             for="customer-name"
                                             :class="label"
-                                            >Nombres</label
+                                            >Nombre</label
                                         >
                                         <input
                                             id="customer-name"
                                             :value="customerName"
                                             type="text"
                                             autocomplete="given-name"
+                                            maxlength="100"
                                             :class="field"
                                             :aria-invalid="!!errorFor('name')"
+                                            :aria-describedby="
+                                                errorFor('name')
+                                                    ? 'customer-name-error'
+                                                    : undefined
+                                            "
                                             @input="
                                                 emit(
                                                     'update:customerName',
@@ -764,6 +1209,7 @@ const primaryButton =
                                         />
                                         <p
                                             v-if="errorFor('name')"
+                                            id="customer-name-error"
                                             :class="errorText"
                                         >
                                             {{ errorFor('name') }}
@@ -773,16 +1219,22 @@ const primaryButton =
                                         <label
                                             for="customer-last-name"
                                             :class="label"
-                                            >Apellidos</label
+                                            >Apellido</label
                                         >
                                         <input
                                             id="customer-last-name"
                                             :value="customerLastName"
                                             type="text"
                                             autocomplete="family-name"
+                                            maxlength="100"
                                             :class="field"
                                             :aria-invalid="
                                                 !!errorFor('lastName')
+                                            "
+                                            :aria-describedby="
+                                                errorFor('lastName')
+                                                    ? 'customer-last-name-error'
+                                                    : undefined
                                             "
                                             @input="
                                                 emit(
@@ -793,6 +1245,7 @@ const primaryButton =
                                         />
                                         <p
                                             v-if="errorFor('lastName')"
+                                            id="customer-last-name-error"
                                             :class="errorText"
                                         >
                                             {{ errorFor('lastName') }}
@@ -800,8 +1253,53 @@ const primaryButton =
                                     </div>
                                 </div>
                                 <div>
+                                    <label for="customer-phone" :class="label"
+                                        >Celular</label
+                                    >
+                                    <input
+                                        id="customer-phone"
+                                        :value="customerPhone"
+                                        type="tel"
+                                        inputmode="tel"
+                                        autocomplete="tel-national"
+                                        maxlength="15"
+                                        placeholder="987 654 321"
+                                        :class="[field, 'tabular-nums']"
+                                        :aria-invalid="!!errorFor('phone')"
+                                        :aria-describedby="
+                                            errorFor('phone')
+                                                ? 'customer-phone-error'
+                                                : 'customer-phone-help'
+                                        "
+                                        @input="
+                                            emit(
+                                                'update:customerPhone',
+                                                normalizePhone(value($event)),
+                                            )
+                                        "
+                                    />
+                                    <p
+                                        v-if="errorFor('phone')"
+                                        id="customer-phone-error"
+                                        :class="errorText"
+                                    >
+                                        {{ errorFor('phone') }}
+                                    </p>
+                                    <p
+                                        v-else
+                                        id="customer-phone-help"
+                                        :class="hint"
+                                    >
+                                        Te avisamos por aquí cómo va tu pedido.
+                                    </p>
+                                </div>
+                                <div>
                                     <label for="customer-email" :class="label"
-                                        >Correo</label
+                                        >Correo
+                                        <span
+                                            class="font-normal text-muted-foreground"
+                                            >(recomendado)</span
+                                        ></label
                                     >
                                     <input
                                         id="customer-email"
@@ -809,9 +1307,15 @@ const primaryButton =
                                         type="email"
                                         inputmode="email"
                                         autocomplete="email"
+                                        maxlength="255"
                                         placeholder="nombre@correo.com"
                                         :class="field"
                                         :aria-invalid="!!errorFor('email')"
+                                        :aria-describedby="
+                                            errorFor('email')
+                                                ? 'customer-email-error'
+                                                : 'customer-email-help'
+                                        "
                                         @input="
                                             emit(
                                                 'update:customerEmail',
@@ -821,36 +1325,38 @@ const primaryButton =
                                     />
                                     <p
                                         v-if="errorFor('email')"
+                                        id="customer-email-error"
                                         :class="errorText"
                                     >
                                         {{ errorFor('email') }}
                                     </p>
-                                </div>
-                                <div>
-                                    <label for="customer-phone" :class="label"
-                                        >Celular
-                                        <span
-                                            class="font-normal text-muted-foreground"
-                                            >(opcional)</span
-                                        ></label
+                                    <p
+                                        v-else
+                                        id="customer-email-help"
+                                        :class="hint"
                                     >
+                                        Te enviamos el detalle y el enlace de tu
+                                        pedido.
+                                    </p>
+                                </div>
+                                <label
+                                    class="flex min-h-11 cursor-pointer items-center gap-3 text-sm"
+                                >
                                     <input
-                                        id="customer-phone"
-                                        :value="customerPhone"
-                                        type="tel"
-                                        inputmode="numeric"
-                                        autocomplete="tel-national"
-                                        maxlength="9"
-                                        placeholder="9 dígitos"
-                                        :class="field"
-                                        @input="
+                                        type="checkbox"
+                                        class="size-5 shrink-0 accent-brand"
+                                        :checked="rememberContact"
+                                        @change="
                                             emit(
-                                                'update:customerPhone',
-                                                digits($event, 9),
+                                                'update:rememberContact',
+                                                (
+                                                    $event.target as HTMLInputElement
+                                                ).checked,
                                             )
                                         "
                                     />
-                                </div>
+                                    Recordar mis datos en este equipo
+                                </label>
                             </fieldset>
                         </div>
 
@@ -988,6 +1494,15 @@ const primaryButton =
                                         </p>
                                     </div>
                                 </div>
+                                <p
+                                    v-if="errorFor('payment')"
+                                    :class="errorText"
+                                    role="alert"
+                                    tabindex="-1"
+                                    data-error-anchor
+                                >
+                                    {{ errorFor('payment') }}
+                                </p>
                             </fieldset>
 
                             <fieldset>
@@ -1021,33 +1536,56 @@ const primaryButton =
                                     </button>
                                 </div>
                                 <label
-                                    for="voucher-document"
+                                    for="customer-dni"
                                     :class="[label, 'mt-3']"
                                     >{{
-                                        voucher === 'invoice'
-                                            ? 'RUC de la empresa'
-                                            : 'DNI o RUC'
+                                        isInvoice ? 'RUC de la empresa' : 'DNI'
                                     }}
                                     <span
-                                        v-if="voucher === 'ticket'"
+                                        v-if="!isInvoice"
                                         class="font-normal text-muted-foreground"
                                         >(opcional)</span
                                     ></label
                                 >
                                 <input
-                                    id="voucher-document"
-                                    :value="document"
+                                    id="customer-dni"
+                                    :key="voucher"
+                                    :value="customerDni"
                                     type="text"
                                     inputmode="numeric"
-                                    maxlength="11"
-                                    :class="field"
+                                    autocomplete="off"
+                                    :maxlength="isInvoice ? 11 : 8"
+                                    :placeholder="
+                                        isInvoice ? '11 dígitos' : '8 dígitos'
+                                    "
+                                    :class="[field, 'tabular-nums']"
+                                    :aria-invalid="!!errorFor('dni')"
+                                    :aria-describedby="
+                                        errorFor('dni')
+                                            ? 'customer-dni-error'
+                                            : 'customer-dni-help'
+                                    "
                                     @input="
                                         emit(
-                                            'update:document',
-                                            digits($event, 11),
+                                            'update:customerDni',
+                                            digits($event, isInvoice ? 11 : 8),
                                         )
                                     "
                                 />
+                                <p
+                                    v-if="errorFor('dni')"
+                                    id="customer-dni-error"
+                                    :class="errorText"
+                                >
+                                    {{ errorFor('dni') }}
+                                </p>
+                                <p v-else id="customer-dni-help" :class="hint">
+                                    {{
+                                        isInvoice
+                                            ? 'Empieza con 10, 15, 17 o 20.'
+                                            : 'Si lo escribes, sale en tu boleta.'
+                                    }}
+                                </p>
                             </fieldset>
 
                             <TurnstileWidget
@@ -1065,6 +1603,13 @@ const primaryButton =
                                 :class="errorText"
                             >
                                 Completa la verificación para confirmar.
+                            </p>
+                            <p
+                                v-else-if="errorFor('captcha')"
+                                :class="errorText"
+                                role="alert"
+                            >
+                                {{ errorFor('captcha') }}
                             </p>
                         </div>
                     </div>
@@ -1110,11 +1655,11 @@ const primaryButton =
                         </dl>
 
                         <p
-                            v-if="checkoutError"
+                            v-if="generalError"
                             role="alert"
                             class="mb-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-foreground"
                         >
-                            {{ checkoutError }}
+                            {{ generalError }}
                         </p>
 
                         <div class="flex gap-2">
