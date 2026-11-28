@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\BrandingController;
+use App\Http\Controllers\DocumentLookupSettingsController;
 use App\Http\Controllers\PaymentSettingsController;
 use App\Http\Controllers\Settings\PasswordController;
 use App\Http\Controllers\Settings\ProfileController;
@@ -38,4 +39,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Pagos en línea con las llaves de Culqi del minimarket (docs/14).
     Route::get('settings/payments', [PaymentSettingsController::class, 'edit'])->name('payments.edit');
     Route::put('settings/payments', [PaymentSettingsController::class, 'update'])->name('payments.update');
+
+    // Consultas de DNI con la cuenta del minimarket en json.pe o apisperu (docs/11 §3).
+    Route::get('settings/document-lookup', [DocumentLookupSettingsController::class, 'edit'])->name('document-lookup.edit');
+    Route::put('settings/document-lookup', [DocumentLookupSettingsController::class, 'update'])
+        ->middleware('throttle:10,1')
+        ->name('document-lookup.update');
 });

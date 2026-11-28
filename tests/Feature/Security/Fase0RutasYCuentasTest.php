@@ -61,7 +61,7 @@ test('S-M8: el documento debe ser un DNI de 8 dígitos o un RUC de 11', function
 })->with(['123', '123456789', '2012345678X', '../../etc']);
 
 test('S-M8: un RUC se registra completo, con dominio de correo no enrutable', function () {
-    config(['services.jsonpe.token' => 'token']);
+    conectarConsultas();
     Http::fake(['api.json.pe/api/ruc' => Http::response(['success' => true, 'message' => 'exito', 'data' => [
         'ruc' => '20123456786', 'nombre_o_razon_social' => 'BODEGA ROSITA S.A.C.', 'estado' => 'ACTIVO',
         'condicion' => 'HABIDO', 'direccion_completa' => 'AV. LIMA 123', 'ubigeo_sunat' => '150101',
@@ -80,7 +80,7 @@ test('S-M8: un RUC se registra completo, con dominio de correo no enrutable', fu
 });
 
 test('S-M8: si la consulta externa no responde, no se crea nada y se pide registro manual', function () {
-    config(['services.jsonpe.token' => 'token']);
+    conectarConsultas();
     Http::fake(['api.json.pe/*' => Http::failedConnection()]);
     $cajero = staffUser('cashier', ['branch_id' => $this->branch->id]);
 

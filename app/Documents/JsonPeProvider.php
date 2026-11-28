@@ -17,6 +17,11 @@ final class JsonPeProvider implements DocumentProvider
 {
     public function __construct(private readonly ?string $token, private readonly string $baseUrl) {}
 
+    public function name(): string
+    {
+        return 'jsonpe';
+    }
+
     public function person(string $dni): ?PersonRecord
     {
         $data = $this->post('dni', ['dni' => $dni]);

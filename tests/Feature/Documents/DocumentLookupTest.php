@@ -4,6 +4,7 @@ use App\Documents\DocumentLookup;
 use App\Documents\PadronImporter;
 use App\Documents\Ruc;
 use App\Models\Customer;
+use App\Models\DocumentLookupSetting;
 use App\Models\SunatTaxpayer;
 use Database\Seeders\SystemSeeder;
 use Illuminate\Support\Facades\Cache;
@@ -100,7 +101,7 @@ test('en caja, un RUC mal escrito no gasta consulta', function () {
 });
 
 test('en caja, el DNI se consulta en json.pe con su token y se registra al cliente', function () {
-    config(['services.jsonpe.token' => 'tkn-prueba']);
+    conectarConsultas();
     Http::fake(['api.json.pe/api/dni' => Http::response(['success' => true, 'message' => 'exito', 'data' => [
         'numero' => '27427864', 'nombres' => 'ROSA MARIA', 'apellido_paterno' => 'QUISPE', 'apellido_materno' => 'MAMANI',
         'nombre_completo' => 'QUISPE MAMANI, ROSA MARIA', 'codigo_verificacion' => '7',
@@ -111,12 +112,12 @@ test('en caja, el DNI se consulta en json.pe con su token y se registra al clien
 
     Http::assertSent(fn ($request) => $request->url() === 'https://api.json.pe/api/dni'
         && $request->method() === 'POST'
-        && $request->hasHeader('Authorization', 'Bearer tkn-prueba')
+        && $request->hasHeader('Authorization', 'Bearer tkn-prueba-0123456789abcdef')
         && $request['dni'] === '27427864');
 });
 
 test('un mismo DNI se paga una sola vez: la respuesta queda en caché', function () {
-    config(['services.jsonpe.token' => 'tkn-prueba']);
+    conectarConsultas();
     Http::fake(['api.json.pe/api/dni' => Http::response(['success' => true, 'data' => [
         'nombres' => 'ROSA', 'apellido_paterno' => 'QUISPE', 'apellido_materno' => 'MAMANI',
     ]])]);
@@ -129,7 +130,7 @@ test('un mismo DNI se paga una sola vez: la respuesta queda en caché', function
 });
 
 test('json.pe sin el DNI responde "no encontrado"; sin token o caído, se pide registro manual', function () {
-    config(['services.jsonpe.token' => 'tkn-prueba']);
+    conectarConsultas();
     Http::fake([
         'api.json.pe/api/dni' => Http::sequence()
             ->push(['success' => false, 'message' => 'No se encontró DNI'], 404)
@@ -141,9 +142,9 @@ test('json.pe sin el DNI responde "no encontrado"; sin token o caído, se pide r
     $this->actingAs($this->cajero)->postJson(route('customers.lookup'), ['document' => '22222222'])
         ->assertJsonPath('success', false)->assertJsonPath('message', 'La consulta de DNI/RUC no está disponible. Registra al cliente manualmente.');
 
-    config(['services.jsonpe.token' => null]);
+    DocumentLookupSetting::query()->delete();
     $this->actingAs($this->cajero)->postJson(route('customers.lookup'), ['document' => '33333333'])
-        ->assertJsonPath('message', 'La consulta de DNI/RUC no está configurada. Registra al cliente manualmente.');
+        ->assertJsonPath('message', 'La consulta de DNI no está conectada (Ajustes → Consultas DNI). Registra al cliente manualmente.');
 
     expect(Customer::whereIn('dni', ['11111111', '22222222', '33333333'])->exists())->toBeFalse();
 });

@@ -37,20 +37,32 @@ Venta confirmada (POS / storefront / marketplace)
 
 ## 3. Consultas de DNI y RUC ✅ (2026-11-28)
 
-**Decisión:** el RUC sale de una copia propia del padrón de SUNAT (gratis); el DNI, de [json.pe](https://docs.json.pe) (de pago por consulta). Se descartaron las librerías que leen las páginas de SUNAT/RENIEC (p. ej. `giansalex/peru-consult`, archivada en 2025): se rompen cuando cambia la web y el DNI son datos personales (Ley 29733). El repositorio `jsonperu/api-consulta` solo trae ejemplos de cliente; seguimos su contrato.
+**Decisión:** el RUC sale de una copia propia del padrón de SUNAT (gratis, incluido en todos los planes). El DNI, de la **cuenta propia de cada minimarket** en APIsPERU o json.pe. Se descartaron las librerías que leen las páginas de SUNAT/RENIEC (p. ej. `giansalex/peru-consult`, archivada en 2025), porque se rompen cuando cambia la web, y el DNI son datos personales (Ley 29733).
 
-| | Fuente | Costo | Dónde |
+**Por qué cada empresa con su cuenta (y no una de Hyper repartida):**
+- Los términos de json.pe ("transferir sus credenciales o acceso a terceros", licencia "personal, intransferible") y de APIsPERU (§8, "compartir o revender tus credenciales") prohíben usar un token para varios clientes.
+- Ninguno tiene API para crear subcuentas ni comprar créditos: no se puede comprar desde Hyper al vender un plan.
+- Para una bodega sale **gratis**: el RUC no gasta, y el DNI solo se busca en boletas de más de S/ 700 o si el cliente lo pide. El plan gratuito cubre ese uso: APIsPERU da 1000 consultas al mes y json.pe 100.
+- Si más adelante conviene incluir el DNI en un plan de Hyper, hay que firmar un acuerdo de socio con el proveedor (APIsPERU anuncia "planes reducidos para socios" y "multiempresa"). Recién entonces se agrega un token de plataforma.
+
+| Proveedor | Gratis | Pago | Cómo se llama |
 |---|---|---|---|
-| RUC | Padrón reducido de SUNAT (`padron_reducido_ruc.zip`, ~400 MB, ~1,6 GB en texto, actualizado a diario) cargado en `sunat_taxpayers` | Gratis | `App\Documents\PadronImporter`, `sunat:padron-import` |
-| DNI | json.pe `POST /api/dni` con `Authorization: Bearer` | 1 crédito por consulta (100 gratis/30 días; desde S/ 15 al mes por 20 000) | `App\Documents\JsonPeProvider` |
-| RUC sin padrón cargado | json.pe `POST /api/ruc` (respaldo) | 1 crédito | igual |
+| APIsPERU | 1000 consultas al mes | S/ 30 al mes, sin límite (+IGV) | `GET dniruc.apisperu.com/api/v1/dni/{dni}?token=` |
+| json.pe | 100 consultas cada 30 días | S/ 15 al mes por 20 000 (+IGV) | `POST api.json.pe/api/dni` con `Authorization: Bearer` |
+| Padrón SUNAT (RUC) | ilimitado | — | `sunat_taxpayers`, carga nocturna |
 
-- **Módulo `App\Documents`:** `DocumentLookup` (servicio), `DocumentProvider` (contrato) con `JsonPeProvider` y `FakeProvider` (`DOCUMENTS_DRIVER=fake`, solo fuera de producción), `Ruc::isValid` (dígito verificador módulo 11), `PersonRecord` y `CompanyRecord` (`canBeInvoiced`, `warning`).
-- **Padrón:** tabla de plataforma, sin `tenant_id` ni RLS (son datos públicos). `sunat:padron-import` descarga solo si cambió el `Last-Modified`, lee el ZIP como flujo y procesa bloques de 20 000 filas: COPY a una tabla temporal y upsert que **solo reescribe lo que cambió**. No usa DDL, así que corre con `mini_app` desde el scheduler (04:30 hora Lima, con `SUNAT_PADRON_SCHEDULE=true`). Cada carga queda en `sunat_padron_imports`. En local: `./mini artisan sunat:padron-import` (o `--file=` con un ZIP ya descargado).
-- **DNI:** json.pe con caché global de 30 días (el "no existe", 1 día) bajo un hash del número, para no pagar dos veces. Un 404 es "no existe"; cualquier otro error (token, créditos, caída) pide registrar a mano y queda en el log sin el token.
-- **Caja** (`customers.lookup`, POST con CSRF y permiso): base del minimarket → padrón/json.pe → registra al cliente. Un RUC trae `sunat.warning` si está de baja o no habido. Límite `document-lookup`: 20 por minuto por usuario y 500 al día por minimarket.
-- **Tienda online:** `GET /api/storefront/ruc/{ruc}` muestra la razón social al escribir el RUC de la factura, **solo desde el padrón** (nunca json.pe, nunca DNI), con un límite de 15 por minuto. El checkout rechaza una factura a un RUC inválido, inexistente o de baja si el padrón está cargado.
-- **Pendiente:** registrar el consumo de json.pe por minimarket en `usage_counters` si se cobra en los planes; tabla de ubigeos para mostrar el distrito.
+- **Módulo `App\Documents`:** `DocumentLookup` (servicio) y `DocumentProviders::forCurrentTenant()`, que elige el proveedor de la tienda (`JsonPeProvider`, `ApisPeruProvider`, `UnconfiguredProvider`, o `FakeProvider` con `DOCUMENTS_DRIVER=fake` fuera de producción). Además, `Ruc::isValid` (dígito verificador módulo 11), `PersonRecord` y `CompanyRecord` (`canBeInvoiced`, `warning`).
+- **Cuenta de la tienda:** Ajustes → Consultas DNI (solo la administración general). El token va cifrado en `document_lookup_settings` (con RLS) y se prueba antes de guardarlo con el RUC de SUNAT, en una sola consulta. Nunca vuelve al navegador; solo se muestra una pista del tipo `abcd••••wxyz`.
+- **Consumo contable:** `document_lookup_usage` cuenta por tienda, mes y proveedor las consultas pagadas (`queries`) y las que salieron del caché (`cache_hits`). Ajustes muestra cuánto queda del plan gratis.
+- **Caché por tienda:** un DNI se guarda 30 días en el caché de ESA tienda (un "no existe", 1 día). Un dato que pagó una tienda no se reparte a otra.
+- **Padrón:** tabla de plataforma, sin `tenant_id` ni RLS (son datos públicos). `sunat:padron-import` descarga solo si cambió el `Last-Modified`, lee el ZIP como flujo y procesa bloques de 20 000 filas: COPY a una tabla temporal y un upsert que **solo reescribe lo que cambió**. No usa DDL, así que corre con `mini_app` desde el scheduler (04:30 hora Lima, con `SUNAT_PADRON_SCHEDULE=true`). Primera carga real: 18,56 millones de filas en 23 minutos, 2,5 GB, 0,08 ms por consulta. Cada carga queda en `sunat_padron_imports`.
+- **Caja** (`customers.lookup`, POST con CSRF y permiso): primero la base del minimarket, luego el padrón o el proveedor de la tienda, y registra al cliente. Un RUC trae `sunat.warning` si está de baja o no habido. Límite `document-lookup`: 20 por minuto por usuario y 500 al día por minimarket.
+- **Tienda online:** `GET /api/storefront/ruc/{ruc}` muestra la razón social al escribir el RUC de la factura, **solo desde el padrón** (nunca el proveedor, nunca DNI), con un límite de 15 por minuto. El checkout rechaza una factura a un RUC inválido, inexistente o de baja si el padrón está cargado.
+- **Pendiente:**
+  - mostrar el consumo por tienda en el panel de la plataforma;
+  - avisar al dueño cuando pase el 90 % del plan gratis;
+  - agregar Factiliza o Decolecta si alguna tienda lo pide;
+  - una tabla de ubigeos para mostrar el distrito.
 
 ## 4. Pendiente de tu lado (para cerrar la integración)
 

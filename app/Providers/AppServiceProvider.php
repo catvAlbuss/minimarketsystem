@@ -3,8 +3,7 @@
 namespace App\Providers;
 
 use App\Documents\DocumentProvider;
-use App\Documents\FakeProvider;
-use App\Documents\JsonPeProvider;
+use App\Documents\DocumentProviders;
 use App\Models\Tenant;
 use App\Payments\CulqiGateway;
 use App\Payments\FakeGateway;
@@ -40,10 +39,8 @@ class AppServiceProvider extends ServiceProvider
             },
         ));
 
-        // Consultas de DNI/RUC: la simulada solo fuera de producción (docs/11 §3).
-        $this->app->bind(DocumentProvider::class, fn (): DocumentProvider => config('services.documents_driver') === 'fake' && ! $this->app->isProduction()
-            ? new FakeProvider
-            : new JsonPeProvider(config('services.jsonpe.token'), (string) config('services.jsonpe.base_url')));
+        // Consultas de DNI/RUC con la cuenta del minimarket; la simulada solo fuera de producción (docs/11 §3).
+        $this->app->bind(DocumentProvider::class, fn (): DocumentProvider => DocumentProviders::forCurrentTenant());
 
         // Pasarela de pago: la simulada solo fuera de producción (docs/14).
         $this->app->bind(PaymentGateway::class, fn (): PaymentGateway => config('services.payments_driver') === 'fake' && ! $this->app->isProduction()

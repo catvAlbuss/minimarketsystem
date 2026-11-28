@@ -4,6 +4,7 @@ use App\Inventory\StockLedger;
 use App\Models\Branch;
 use App\Models\Category;
 use App\Models\Customer;
+use App\Models\DocumentLookupSetting;
 use App\Models\InventoryStock;
 use App\Models\Products;
 use App\Models\Sale;
@@ -179,4 +180,10 @@ function makeSale(Branch $branch, array $attributes = []): Sale
 function contacto(array $customer = []): array
 {
     return ['customer' => ['name' => 'Carmen', 'last_name' => 'Rojas', 'phone' => '987654321', ...$customer]];
+}
+
+/** Conecta la cuenta de consultas de DNI del minimarket actual (json.pe por defecto). */
+function conectarConsultas(string $provider = 'jsonpe', string $token = 'tkn-prueba-0123456789abcdef'): DocumentLookupSetting
+{
+    return DocumentLookupSetting::query()->create(['provider' => $provider, 'token' => $token, 'enabled' => true]);
 }

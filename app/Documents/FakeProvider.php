@@ -8,6 +8,11 @@ namespace App\Documents;
  */
 final class FakeProvider implements DocumentProvider
 {
+    public function name(): string
+    {
+        return 'fake';
+    }
+
     public function person(string $dni): ?PersonRecord
     {
         return $dni === '00000000' ? null : new PersonRecord($dni, 'CLIENTE', "PRUEBA {$dni}");

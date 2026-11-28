@@ -44,6 +44,7 @@ const sidebarNavItems = computed<NavItem[]>(() => [
         ? [
               { title: 'Marca de la tienda', href: '/settings/branding' },
               { title: 'Pagos en línea', href: '/settings/payments' },
+              { title: 'Consultas DNI', href: '/settings/document-lookup' },
           ]
         : []),
 ]);

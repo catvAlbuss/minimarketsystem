@@ -41,13 +41,17 @@ return [
         'secret_key' => env('TURNSTILE_SECRET_KEY'),
     ],
 
-    // Consultas de DNI/RUC (docs/11 §3): json.pe para DNI (y RUC si el padrón aún no se cargó);
-    // 'fake' simula en local y tests. El RUC sale del padrón de SUNAT cargado cada noche.
-    'documents_driver' => env('DOCUMENTS_DRIVER', 'jsonpe'),
+    // Consultas de DNI/RUC (docs/11 §3): cada minimarket conecta SU cuenta de json.pe o apisperu en
+    // Ajustes (el token va cifrado en la base). 'fake' simula en local y tests. El RUC sale del padrón
+    // de SUNAT cargado cada noche.
+    'documents_driver' => env('DOCUMENTS_DRIVER', 'tenant'),
 
     'jsonpe' => [
-        'token' => env('JSONPE_TOKEN'),
         'base_url' => env('JSONPE_BASE_URL', 'https://api.json.pe/api'),
+    ],
+
+    'apisperu' => [
+        'base_url' => env('APISPERU_BASE_URL', 'https://dniruc.apisperu.com/api/v1'),
     ],
 
     'sunat' => [
