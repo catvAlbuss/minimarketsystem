@@ -122,7 +122,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
 
         // Búsqueda de cliente por DNI/RUC en caja: POST (con CSRF) porque puede registrar al cliente.
         Route::post('customers/lookup', [CustomerController::class, 'lookup'])
-            ->middleware('permission:create customers')
+            ->middleware(['permission:create customers', 'throttle:document-lookup'])
             ->name('customers.lookup');
 
         foreach ($modules as $name => [$controller, $permission]) {

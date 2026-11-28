@@ -18,6 +18,7 @@ import {
     ShoppingBag,
     Store,
     Trash2,
+    TriangleAlert,
     Truck,
     Upload,
     X,
@@ -32,6 +33,7 @@ import {
     DialogTitle,
 } from 'reka-ui';
 import { computed, nextTick, ref, watch } from 'vue';
+import StorefrontController from '@/actions/App/Http/Controllers/StorefrontController';
 import type {
     Branch,
     CartEntry,
@@ -139,6 +141,62 @@ const requiresPaymentDetails = computed(() =>
     ['yape', 'plin'].includes(props.paymentMethod),
 );
 const isInvoice = computed(() => props.voucher === 'invoice');
+
+/**
+ * Factura: al completar los 11 dígitos se muestra la razón social desde el padrón de SUNAT de la tienda
+ * (sin costo). Así la persona confirma que escribió bien el RUC antes de pedir.
+ */
+type RucInfo =
+    | { state: 'loading' }
+    | {
+          state: 'found';
+          name: string;
+          address: string | null;
+          warning: string | null;
+      }
+    | { state: 'missing'; message: string };
+const rucInfo = ref<RucInfo | null>(null);
+let rucRequest = 0;
+
+watch(
+    () => [isInvoice.value, props.customerDni] as const,
+    async ([invoice, ruc]) => {
+        const request = ++rucRequest;
+        if (!invoice || !RUC_PATTERN.test(ruc)) {
+            rucInfo.value = null;
+
+            return;
+        }
+        rucInfo.value = { state: 'loading' };
+        try {
+            const response = await fetch(StorefrontController.ruc.url(ruc), {
+                headers: { Accept: 'application/json' },
+            });
+            const data = await response.json();
+            if (request !== rucRequest) return;
+            if (data.found === null) {
+                rucInfo.value = null;
+
+                return;
+            }
+            rucInfo.value = data.found
+                ? {
+                      state: 'found',
+                      name: data.name,
+                      address: data.address,
+                      warning:
+                          // De baja o suspendido: el servidor no acepta la factura (CheckoutRequest).
+                          data.status !== 'ACTIVO'
+                              ? `Este RUC figura en SUNAT como «${data.status}»: no se le puede emitir factura. Elige boleta.`
+                              : data.warning,
+                  }
+                : { state: 'missing', message: data.message };
+        } catch {
+            // Sin respuesta no se bloquea nada: el servidor valida el RUC al confirmar.
+            if (request === rucRequest) rucInfo.value = null;
+        }
+    },
+);
 /** Con varias sedes el cliente elige; con una sola ya está elegida. */
 const choosesBranch = computed(() => props.branches.length > 1);
 const chosenBranch = computed(
@@ -1578,6 +1636,64 @@ const primaryButton =
                                     :class="errorText"
                                 >
                                     {{ errorFor('dni') }}
+                                </p>
+                                <p
+                                    v-else-if="rucInfo?.state === 'loading'"
+                                    id="customer-dni-help"
+                                    :class="[hint, 'flex items-center gap-2']"
+                                >
+                                    <LoaderCircle
+                                        class="size-4 animate-spin"
+                                        aria-hidden="true"
+                                    />
+                                    Buscando en SUNAT…
+                                </p>
+                                <div
+                                    v-else-if="rucInfo?.state === 'found'"
+                                    id="customer-dni-help"
+                                    role="status"
+                                    class="mt-2 rounded-md border p-3 text-sm"
+                                    :class="
+                                        rucInfo.warning
+                                            ? 'border-destructive/40 bg-destructive/5'
+                                            : 'border-border bg-muted/50'
+                                    "
+                                >
+                                    <p
+                                        class="flex items-start gap-2 font-semibold"
+                                    >
+                                        <TriangleAlert
+                                            v-if="rucInfo.warning"
+                                            class="mt-0.5 size-4 shrink-0 text-destructive"
+                                            aria-hidden="true"
+                                        />
+                                        <CircleCheck
+                                            v-else
+                                            class="mt-0.5 size-4 shrink-0 text-success"
+                                            aria-hidden="true"
+                                        />
+                                        {{ rucInfo.name }}
+                                    </p>
+                                    <p
+                                        v-if="rucInfo.address"
+                                        class="mt-1 pl-6 text-muted-foreground"
+                                    >
+                                        {{ rucInfo.address }}
+                                    </p>
+                                    <p
+                                        v-if="rucInfo.warning"
+                                        class="mt-2 pl-6 font-medium text-destructive"
+                                    >
+                                        {{ rucInfo.warning }}
+                                    </p>
+                                </div>
+                                <p
+                                    v-else-if="rucInfo?.state === 'missing'"
+                                    id="customer-dni-help"
+                                    role="status"
+                                    :class="errorText"
+                                >
+                                    {{ rucInfo.message }}
                                 </p>
                                 <p v-else id="customer-dni-help" :class="hint">
                                     {{

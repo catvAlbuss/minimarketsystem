@@ -2,11 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Documents\DocumentLookup;
+use App\Documents\LookupUnavailable;
+use App\Documents\Ruc;
 use App\Models\Customer;
-use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
 use Inertia\Inertia;
 
 class CustomerController extends Controller
@@ -42,58 +43,55 @@ class CustomerController extends Controller
     }
 
     /**
-     * Busca un cliente por DNI (8 dígitos) o RUC (11) para la caja: primero en la base, si no en la API
-     * de consultas, y lo registra. Es POST con CSRF porque crea registros: antes un GET sin validar
-     * podía crearlos desde otra página y un RUC rompía la columna de 8 caracteres (S-M8).
+     * Busca un cliente por DNI (8 dígitos) o RUC (11) para la caja: primero en la base; si no está, el RUC
+     * sale del padrón de SUNAT y el DNI de json.pe (docs/11 §3), y se registra. Es POST con CSRF porque
+     * crea registros (S-M8). Un RUC trae su estado en SUNAT para avisar antes de facturar.
      */
-    public function lookup(Request $request): JsonResponse
+    public function lookup(Request $request, DocumentLookup $lookup): JsonResponse
     {
         $document = $request->validate([
-            'document' => ['required', 'string', 'regex:/^(\d{8}|\d{11})$/'],
+            'document' => ['required', 'string', 'regex:/^(\d{8}|\d{11})$/', function (string $attribute, string $value, \Closure $fail): void {
+                if (strlen($value) === 11 && ! Ruc::isValid($value)) {
+                    $fail('Ese RUC no es válido: revisa los 11 dígitos.');
+                }
+            }],
         ], [
             'document.regex' => 'Escribe un DNI de 8 dígitos o un RUC de 11.',
         ])['document'];
 
+        $isRuc = strlen($document) === 11;
         $fields = ['id', 'dni', 'document_type', 'name', 'last_name', 'address'];
 
-        $customer = Customer::query()->where('dni', $document)->first($fields);
-        if ($customer !== null) {
-            return response()->json(['success' => true, ...$customer->toArray()]);
-        }
-
-        $token = config('services.apis_peru.token');
-        if (! $token) {
-            return response()->json(['success' => false, 'message' => 'La consulta de DNI/RUC no está configurada. Registra al cliente manualmente.']);
-        }
-
-        $isRuc = strlen($document) === 11;
-
         try {
-            $response = Http::timeout(5)->connectTimeout(3)
-                ->get('https://dniruc.apisperu.com/api/v1/'.($isRuc ? 'ruc' : 'dni')."/{$document}", ['token' => $token]);
-        } catch (ConnectionException) {
-            return response()->json(['success' => false, 'message' => 'La consulta de DNI/RUC no responde. Registra al cliente manualmente.']);
+            $company = $isRuc ? $lookup->company($document) : null;
+            $customer = Customer::query()->where('dni', $document)->first($fields);
+            if ($customer !== null) {
+                return response()->json(['success' => true, ...$customer->toArray(), 'sunat' => $company?->toArray()]);
+            }
+
+            $person = $isRuc ? null : $lookup->person($document);
+        } catch (LookupUnavailable $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage().' Registra al cliente manualmente.']);
         }
 
-        if (! $response->successful() || $response->json('success') === false) {
+        if ($company === null && $person === null) {
             return response()->json(['success' => false, 'message' => 'No se encontró el documento. Verifica el número o registra al cliente manualmente.']);
         }
 
-        $data = $response->json();
         $customer = Customer::query()->createOrFirst(['dni' => $document], [
             'document_type' => $isRuc ? 'ruc' : 'dni',
-            'name' => $isRuc ? ($data['razonSocial'] ?? $document) : ($data['nombres'] ?? $document),
-            'last_name' => $isRuc ? '-' : trim(($data['apellidoPaterno'] ?? '').' '.($data['apellidoMaterno'] ?? '')),
+            'name' => $company !== null ? $company->name : ($person->names ?: $document),
+            'last_name' => $company !== null ? '-' : ($person->lastNames ?: '-'),
             'birthday' => '2000-01-01',
             // Dominio no enrutable: antes era "@cliente.com", un dominio real que recibiría esos correos.
             'email' => "{$document}@cliente.local",
             'phone' => '000000000',
-            'address' => $isRuc ? ($data['direccion'] ?? 'S/N') : 'S/N',
+            'address' => mb_substr($company?->address ?? 'S/N', 0, 255),
             'score' => 0,
             'state' => 'active',
         ]);
 
-        return response()->json(['success' => true, ...$customer->only($fields)]);
+        return response()->json(['success' => true, ...$customer->only($fields), 'sunat' => $company?->toArray()]);
     }
 
     /**

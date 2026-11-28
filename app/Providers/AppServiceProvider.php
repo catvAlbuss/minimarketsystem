@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use App\Documents\DocumentProvider;
+use App\Documents\FakeProvider;
+use App\Documents\JsonPeProvider;
 use App\Models\Tenant;
 use App\Payments\CulqiGateway;
 use App\Payments\FakeGateway;
@@ -37,6 +40,11 @@ class AppServiceProvider extends ServiceProvider
             },
         ));
 
+        // Consultas de DNI/RUC: la simulada solo fuera de producción (docs/11 §3).
+        $this->app->bind(DocumentProvider::class, fn (): DocumentProvider => config('services.documents_driver') === 'fake' && ! $this->app->isProduction()
+            ? new FakeProvider
+            : new JsonPeProvider(config('services.jsonpe.token'), (string) config('services.jsonpe.base_url')));
+
         // Pasarela de pago: la simulada solo fuera de producción (docs/14).
         $this->app->bind(PaymentGateway::class, fn (): PaymentGateway => config('services.payments_driver') === 'fake' && ! $this->app->isProduction()
             ? new FakeGateway
@@ -67,6 +75,15 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(config('storefront.rate_limit.per_minute'))->by('checkout:min:'.$this->tenantKey().'|'.$request->ip()),
             Limit::perHour(config('storefront.rate_limit.per_hour'))->by('checkout:hour:'.$this->tenantKey().'|'.$request->ip()),
         ]);
+
+        // Consultas de DNI/RUC: cada DNI cuesta un crédito de json.pe; tope por persona y por minimarket al día.
+        RateLimiter::for('document-lookup', fn (Request $request) => [
+            Limit::perMinute(20)->by('lookup:min:'.$request->user()?->id),
+            Limit::perDay(500)->by('lookup:day:'.$this->tenantKey()),
+        ]);
+
+        // RUC en la tienda online: solo el padrón local (sin costo), con un ritmo de persona escribiendo.
+        RateLimiter::for('storefront-ruc', fn (Request $request) => Limit::perMinute(15)->by('ruc:'.$this->tenantKey().'|'.$request->ip()));
 
         $this->configureDefaults();
         $this->configureTenancy();

@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Actions\Storefront\PayOnlineOrder;
 use App\Actions\Storefront\PlaceOnlineOrder;
+use App\Documents\DocumentLookup;
+use App\Documents\Ruc;
 use App\Http\Requests\Storefront\CheckoutRequest;
 use App\Mail\OrderPlaced;
 use App\Models\Branch;
@@ -18,12 +20,36 @@ use App\Support\Pricing;
 use App\Tenancy\TenantCache;
 use App\Tenancy\TenantContext;
 use Closure;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
 
 class StorefrontController extends Controller
 {
+    /**
+     * Razón social y estado de un RUC para la factura del carrito, desde el padrón de SUNAT cargado en la
+     * base (sin costo y sin datos personales). No consulta servicios externos.
+     */
+    public function ruc(string $ruc, DocumentLookup $lookup): JsonResponse
+    {
+        // Sin padrón cargado no se puede decir que el RUC no existe: no se muestra nada.
+        if (Ruc::isValid($ruc) && ! $lookup->padronLoaded()) {
+            return response()->json(['found' => null]);
+        }
+
+        $company = Ruc::isValid($ruc) ? $lookup->fromPadron($ruc) : null;
+        if ($company === null) {
+            return response()->json([
+                'found' => false,
+                'message' => Ruc::isValid($ruc) ? 'No encontramos ese RUC en SUNAT. Revisa el número.' : 'Ese RUC no es válido: revisa los 11 dígitos.',
+            ], 404);
+        }
+
+        return response()->json(['found' => true, ...Arr::only($company->toArray(), ['ruc', 'name', 'address', 'status', 'can_be_invoiced', 'warning'])]);
+    }
+
     /**
      * Return all active branches for the storefront branch selector.
      */

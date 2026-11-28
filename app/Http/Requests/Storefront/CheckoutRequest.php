@@ -3,7 +3,10 @@
 namespace App\Http\Requests\Storefront;
 
 use App\Billing\Entitlements;
+use App\Documents\DocumentLookup;
+use App\Documents\Ruc;
 use App\Rules\Turnstile;
+use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -80,10 +83,39 @@ final class CheckoutRequest extends FormRequest
             'customer.name' => ['required', 'string', 'max:100'],
             'customer.last_name' => ['required', 'string', 'max:100'],
             'customer.phone' => ['required', 'regex:/^9\d{8}$/'],
-            'customer.dni' => ['nullable', Rule::requiredIf(fn () => $this->input('voucher') === 'invoice'), $this->input('voucher') === 'invoice' ? 'regex:/^(10|15|17|20)\d{9}$/' : 'regex:/^\d{8}$/'],
+            'customer.dni' => ['nullable', Rule::requiredIf(fn () => $this->input('voucher') === 'invoice'), $this->input('voucher') === 'invoice' ? 'regex:/^(10|15|17|20)\d{9}$/' : 'regex:/^\d{8}$/', $this->invoiceRuc(...)],
             'customer.email' => ['nullable', 'email', 'max:255'],
             'customer.address' => ['nullable', 'required_if:delivery_type,delivery', 'string', 'max:255'],
         ];
+    }
+
+    /**
+     * Factura: el RUC debe ser válido (dígito verificador) y, si el padrón de SUNAT está cargado, existir y
+     * no estar de baja. Así la tienda no recibe un pedido cuya factura SUNAT va a rechazar.
+     */
+    private function invoiceRuc(string $attribute, mixed $value, Closure $fail): void
+    {
+        if ($this->input('voucher') !== 'invoice' || ! is_string($value) || preg_match('/^\d{11}$/', $value) !== 1) {
+            return;
+        }
+
+        if (! Ruc::isValid($value)) {
+            $fail('Ese RUC no es válido: revisa los 11 dígitos.');
+
+            return;
+        }
+
+        $lookup = app(DocumentLookup::class);
+        if (! $lookup->padronLoaded()) {
+            return;
+        }
+
+        $company = $lookup->fromPadron($value);
+        if ($company === null) {
+            $fail('No encontramos ese RUC en SUNAT. Revisa el número.');
+        } elseif ($company->status !== 'ACTIVO') {
+            $fail("Ese RUC figura en SUNAT como «{$company->status}»: no se le puede emitir factura. Elige boleta.");
+        }
     }
 
     /**

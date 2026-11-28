@@ -15,6 +15,11 @@ Route::prefix('storefront')
             Route::get('/products', [StorefrontController::class, 'products'])->name('products');
             Route::get('/promotions', [StorefrontController::class, 'promotions'])->name('promotions');
         });
+        // RUC para la factura del carrito: solo el padrón público de SUNAT (sin datos personales ni costo).
+        Route::get('/ruc/{ruc}', [StorefrontController::class, 'ruc'])
+            ->where('ruc', '[0-9]{11}')
+            ->middleware('throttle:storefront-ruc')
+            ->name('ruc');
         Route::post('/checkout', [StorefrontController::class, 'checkout'])
             ->middleware('throttle:storefront-checkout')
             ->name('checkout');

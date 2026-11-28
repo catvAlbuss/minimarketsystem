@@ -85,11 +85,11 @@ test('una factura con RUC nuevo se registra sin crear ficha de cliente con el RU
         'branch_id' => $this->branch->id,
         'items' => [['product_id' => $this->producto->id, 'quantity' => 1]],
         'voucher' => 'invoice',
-        ...contacto(['dni' => '20123456789']),
+        ...contacto(['dni' => '20123456786']),
     ])->assertCreated();
 
     expect(Customer::count())->toBe($antes)
-        ->and(Sale::sole()->contact_document)->toBe('20123456789');
+        ->and(Sale::sole()->contact_document)->toBe('20123456786');
 });
 
 test('el token de seguimiento no sale en el modelo; solo en Mis pedidos del dueño del pedido', function () {

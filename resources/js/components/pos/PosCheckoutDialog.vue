@@ -77,6 +77,8 @@ const customerDni = ref('');
 const selectedCustomer = ref<PosCustomer | null>(null);
 const isSearchingCustomer = ref(false);
 const customerError = ref('');
+/** Aviso de SUNAT del RUC buscado (de baja, no habido…): se puede vender, pero la factura no conviene. */
+const sunatWarning = ref<string | null>(null);
 const isManualCustomer = ref(false);
 const isSavingCustomer = ref(false);
 const manualCustomerData = ref({ name: '', last_name: '', address: '' });
@@ -131,6 +133,7 @@ const resetCheckout = () => {
     selectedCustomer.value = null;
     customerDni.value = '';
     customerError.value = '';
+    sunatWarning.value = null;
     isManualCustomer.value = false;
     manualCustomerData.value = { name: '', last_name: '', address: '' };
 };
@@ -180,6 +183,7 @@ const searchCustomer = async () => {
     if (!customerDni.value) return;
 
     customerError.value = '';
+    sunatWarning.value = null;
     isManualCustomer.value = false;
 
     const known = customerList.value.find((c) => c.dni === customerDni.value);
@@ -200,6 +204,7 @@ const searchCustomer = async () => {
 
         if (response.data.success) {
             selectedCustomer.value = response.data;
+            sunatWarning.value = response.data.sunat?.warning ?? null;
             if (!customerList.value.find((c) => c.dni === response.data.dni)) {
                 customerList.value.push(response.data);
             }
@@ -211,11 +216,15 @@ const searchCustomer = async () => {
             selectedCustomer.value = null;
         }
     } catch (e: unknown) {
+        const status = axios.isAxiosError(e) ? e.response?.status : undefined;
         const message = axios.isAxiosError(e)
             ? e.response?.data?.message
             : undefined;
         customerError.value =
-            message || 'Sin conexión con RENIEC/SUNAT. Escribe los datos.';
+            status === 429
+                ? 'Muchas búsquedas seguidas. Espera un minuto o escribe los datos.'
+                : message ||
+                  'Sin conexión con RENIEC/SUNAT. Escribe los datos.';
         isManualCustomer.value = true;
         selectedCustomer.value = null;
     } finally {
@@ -653,6 +662,19 @@ const fieldClass =
                             {{ isSearchingCustomer ? 'Buscando…' : 'Buscar' }}
                         </button>
                     </div>
+
+                    <p
+                        v-if="selectedCustomer && sunatWarning"
+                        role="status"
+                        class="flex items-start gap-2 text-sm font-medium"
+                        :class="toneText.warning"
+                    >
+                        <TriangleAlert
+                            aria-hidden="true"
+                            class="mt-0.5 size-4 shrink-0"
+                        />
+                        {{ sunatWarning }}
+                    </p>
 
                     <p
                         v-if="customerError"

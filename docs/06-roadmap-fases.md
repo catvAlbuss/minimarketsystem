@@ -104,7 +104,7 @@
 - [x] Turnos de caja: apertura con fondo, ventas asociadas al turno, cierre con arqueo por medio de pago y diferencia; un turno abierto por cajero; cierra el cajero o el admin de la sucursal ✅ (2026-11-27). Pendiente: hacer obligatorio el turno por configuración del minimarket, ticket de cierre.
 - [ ] Series y correlativos por sucursal (`document_series`): van con la facturación electrónica.
 - [ ] Facturación electrónica con tu API: contrato, cliente, ficha fiscal y cola `sunat` portados de MultiFarma ([11](11-facturacion-electronica.md)).
-- [ ] Consulta de DNI/RUC en caja (reemplaza el endpoint público inseguro).
+- [x] Consulta de DNI/RUC: padrón de SUNAT propio para RUC (gratis, carga nocturna) y json.pe para DNI con caché; aviso de RUC de baja en caja y razón social en el carrito ✅ (2026-11-28, [11 §3](11-facturacion-electronica.md)).
 - [ ] Catálogo maestro por EAN (`global_products`) para el alta rápida de productos.
 
 ## Fase 5 — Branding y storefront por minimarket

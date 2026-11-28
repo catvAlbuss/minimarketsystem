@@ -41,8 +41,18 @@ return [
         'secret_key' => env('TURNSTILE_SECRET_KEY'),
     ],
 
-    'apis_peru' => [
-        'token' => env('APIS_PERU_TOKEN'),
+    // Consultas de DNI/RUC (docs/11 §3): json.pe para DNI (y RUC si el padrón aún no se cargó);
+    // 'fake' simula en local y tests. El RUC sale del padrón de SUNAT cargado cada noche.
+    'documents_driver' => env('DOCUMENTS_DRIVER', 'jsonpe'),
+
+    'jsonpe' => [
+        'token' => env('JSONPE_TOKEN'),
+        'base_url' => env('JSONPE_BASE_URL', 'https://api.json.pe/api'),
+    ],
+
+    'sunat' => [
+        'padron_url' => env('SUNAT_PADRON_URL', 'http://www2.sunat.gob.pe/padron_reducido_ruc.zip'),
+        'padron_schedule' => (bool) env('SUNAT_PADRON_SCHEDULE', false),
     ],
 
     // Pasarela de cada minimarket (docs/14): "culqi" usa sus llaves; "fake" simula pagos para probar en
