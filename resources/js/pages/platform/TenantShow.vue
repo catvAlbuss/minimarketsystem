@@ -26,7 +26,11 @@ const props = defineProps<{
             status: string;
             plan_id: number;
             price_cents: number;
-            limits: { branches: number | null; users: number | null };
+            limits: {
+                branches: number | null;
+                users: number | null;
+                dni_lookups?: number | null;
+            };
             current_period_end: string;
             grace_ends_at: string | null;
             plan: { name: string };
@@ -38,6 +42,7 @@ const props = defineProps<{
             products: number;
             sales_30d: number;
             revenue_30d: number;
+            dni_lookups_month: number;
         };
     };
     plans: { id: number; name: string; price_cents: number }[];
@@ -81,13 +86,14 @@ const card =
 
 <template>
     <PlatformLayout :title="tenant.name">
-        <section class="grid gap-4 sm:grid-cols-4">
+        <section class="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
             <div
                 v-for="(value, label) in {
                     Sucursales: tenant.metrics.branches,
                     Usuarios: tenant.metrics.users,
                     Productos: tenant.metrics.products,
                     'Ventas 30 días': tenant.metrics.sales_30d,
+                    'DNI este mes': tenant.metrics.dni_lookups_month,
                 }"
                 :key="label"
                 :class="card"

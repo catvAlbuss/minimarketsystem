@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Platform;
 
 use App\Actions\Tenancy\CreateTenant;
 use App\Billing\SubscriptionService;
+use App\Documents\IncludedLookupProvider;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\ImpersonationController;
 use App\Models\Branch;
@@ -185,6 +186,8 @@ class TenantController extends Controller
                 'products' => Products::query()->count(),
                 'sales_30d' => Sale::query()->where('created_at', '>=', $since)->whereNotIn('status', ['rejected', 'expired'])->count(),
                 'revenue_30d' => round((float) Sale::query()->where('created_at', '>=', $since)->whereNotIn('status', ['rejected', 'expired'])->sum('total'), 2),
+                // Consultas DNI del mes con la cuenta de Hyper (las que cuestan a la plataforma).
+                'dni_lookups_month' => IncludedLookupProvider::usedThisMonth(),
             ];
         });
     }

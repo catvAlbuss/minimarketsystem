@@ -144,7 +144,7 @@ test('json.pe sin el DNI responde "no encontrado"; sin token o caído, se pide r
 
     DocumentLookupSetting::query()->delete();
     $this->actingAs($this->cajero)->postJson(route('customers.lookup'), ['document' => '33333333'])
-        ->assertJsonPath('message', 'La consulta de DNI no está conectada (Ajustes → Consultas DNI). Registra al cliente manualmente.');
+        ->assertJsonPath('message', 'Tu plan no incluye consultas DNI (Ajustes → Consultas DNI). Registra al cliente manualmente.');
 
     expect(Customer::whereIn('dni', ['11111111', '22222222', '33333333'])->exists())->toBeFalse();
 });

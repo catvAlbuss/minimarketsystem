@@ -11,6 +11,8 @@
 | Sucursales | 1 | 1 | hasta 5 (+ sede adicional) | ilimitadas |
 | Usuarios del personal | 2 | 5 | 15 | ilimitados |
 | POS + escáner + inventario | ✅ | ✅ | ✅ | ✅ |
+| Consultas RUC (padrón SUNAT) | ilimitadas | ilimitadas | ilimitadas | ilimitadas |
+| Consultas DNI al mes (`dni_lookups`) | 100 | 300 | 1 000 | 3 000 |
 | Productos | ilimitados | ilimitados | ilimitados | ilimitados |
 | Storefront (`tienda.hyper.pe`) | catálogo y pedido para recoger | ✅ completo | ✅ | ✅ |
 | Delivery (zonas, seguimiento) | add-on | ✅ | ✅ | ✅ |
@@ -30,6 +32,7 @@
 | Add-on | Modelo |
 |--------|--------|
 | **Facturación electrónica SUNAT** (tu API) | Paquetes de comprobantes/mes: 300, 1 000, ilimitado. Es el ingreso recurrente más claro: es obligatorio para el negocio |
+| Consultas DNI adicionales | paquete mensual, o la tienda conecta su propia cuenta de APIsPERU/json.pe sin tope (Ajustes → Consultas DNI) |
 | Sede adicional | precio por sede/mes |
 | Usuario adicional | precio por usuario/mes |
 | Dominio propio | mensual |
@@ -72,3 +75,11 @@
 1. Validar precios y límites con bodegueros reales.
 2. Precio de los paquetes de facturación electrónica: depende del costo de tu API por comprobante.
 3. Comisión del marketplace: ¿porcentaje o monto fijo por pedido?
+
+## Consultas DNI incluidas en el plan (2026-11-28)
+
+- Hyper contrata **una** cuenta de APIsPERU (Premium: S/ 30 al mes + IGV, consultas sin límite) y la usa **en su servidor** para las consultas que incluye cada plan. El token nunca se entrega a las tiendas. Los términos de APIsPERU prohíben revender o compartir las credenciales para que un tercero monte su propio servicio, pero anuncian planes "multiempresa" y "para socios". **Pendiente: confirmar este uso por escrito con APIsPERU, o pasar a su plan de socios.**
+- Costo para Hyper: fijo, unos S/ 35,40 al mes con IGV. Con 50 tiendas son unos S/ 0,71 por tienda al mes. El RUC no cuesta: sale del padrón de SUNAT.
+- **Contrato:** el cupo va en `limits.dni_lookups` del plan. La suscripción lo copia al contratar, y eso es lo que el cliente ve en el registro ("300 consultas DNI al mes · RUC gratis"). Un contrato sin la clave = 0 (`Entitlements::monthlyQuota`), nunca "sin tope".
+- **Conteo:** `document_lookup_usage` por tienda, mes y proveedor (`hyper` = cuenta de la plataforma). Lo que sale del caché no descuenta. El panel de plataforma muestra "DNI este mes" por tienda, y Ajustes → Consultas DNI muestra el cupo usado y lo que queda.
+- **Si se agota el cupo:** la caja sigue y el nombre se escribe a mano. La tienda puede subir de plan o conectar su propia cuenta, que reemplaza a la de Hyper y no tiene tope.

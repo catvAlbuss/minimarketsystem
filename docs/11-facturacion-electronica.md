@@ -37,13 +37,24 @@ Venta confirmada (POS / storefront / marketplace)
 
 ## 3. Consultas de DNI y RUC ✅ (2026-11-28)
 
-**Decisión:** el RUC sale de una copia propia del padrón de SUNAT (gratis, incluido en todos los planes). El DNI, de la **cuenta propia de cada minimarket** en APIsPERU o json.pe. Se descartaron las librerías que leen las páginas de SUNAT/RENIEC (p. ej. `giansalex/peru-consult`, archivada en 2025), porque se rompen cuando cambia la web, y el DNI son datos personales (Ley 29733).
+**Decisión (actualizada):**
+- El RUC sale de una copia propia del padrón de SUNAT (gratis, ilimitado en todos los planes).
+- El DNI va **incluido en el plan** con la cuenta de Hyper en APIsPERU, con un cupo mensual por plan ([09](09-planes-y-monetizacion.md)).
+- Opcionalmente, la tienda conecta su propia cuenta de APIsPERU o json.pe y deja de usar el cupo.
+- Se descartaron:
+  - **las librerías que leen las páginas de SUNAT o RENIEC** (p. ej. `giansalex/peru-consult`, archivada en 2025): se rompen cuando cambia la web, y el DNI son datos personales (Ley 29733);
+  - **json.pe como cuenta de la plataforma:** su licencia es "personal, intransferible" y prohíbe transferir el acceso a terceros.
+- **Pendiente:** confirmar por escrito con APIsPERU el uso multiempresa desde el servidor de Hyper, o pasar a su plan de socios.
 
-**Por qué cada empresa con su cuenta (y no una de Hyper repartida):**
-- Los términos de json.pe ("transferir sus credenciales o acceso a terceros", licencia "personal, intransferible") y de APIsPERU (§8, "compartir o revender tus credenciales") prohíben usar un token para varios clientes.
-- Ninguno tiene API para crear subcuentas ni comprar créditos: no se puede comprar desde Hyper al vender un plan.
-- Para una bodega sale **gratis**: el RUC no gasta, y el DNI solo se busca en boletas de más de S/ 700 o si el cliente lo pide. El plan gratuito cubre ese uso: APIsPERU da 1000 consultas al mes y json.pe 100.
-- Si más adelante conviene incluir el DNI en un plan de Hyper, hay que firmar un acuerdo de socio con el proveedor (APIsPERU anuncia "planes reducidos para socios" y "multiempresa"). Recién entonces se agrega un token de plataforma.
+**Orden de resolución** (`DocumentProviders::forCurrentTenant`):
+1. Cuenta propia de la tienda, si la conectó y está activa (sin tope de Hyper).
+2. Cupo del plan con la cuenta de Hyper (`IncludedLookupProvider`, nombre `hyper`), si `limits.dni_lookups` ≠ 0 y existe `APISPERU_TOKEN`.
+3. Ninguno: registro manual.
+
+**Formato verificado con la cuenta real (2026-11-28):**
+- `GET dniruc.apisperu.com/api/v1/ruc/{ruc}?token=` devuelve `razonSocial`, `estado`, `condicion`, `direccion`, `ubigeo`.
+- `/dni/{dni}` devuelve `success`, `nombres`, `apellidoPaterno`, `apellidoMaterno`.
+- Un token inválido devuelve 401.
 
 | Proveedor | Gratis | Pago | Cómo se llama |
 |---|---|---|---|
@@ -52,7 +63,7 @@ Venta confirmada (POS / storefront / marketplace)
 | Padrón SUNAT (RUC) | ilimitado | — | `sunat_taxpayers`, carga nocturna |
 
 - **Módulo `App\Documents`:** `DocumentLookup` (servicio) y `DocumentProviders::forCurrentTenant()`, que elige el proveedor de la tienda (`JsonPeProvider`, `ApisPeruProvider`, `UnconfiguredProvider`, o `FakeProvider` con `DOCUMENTS_DRIVER=fake` fuera de producción). Además, `Ruc::isValid` (dígito verificador módulo 11), `PersonRecord` y `CompanyRecord` (`canBeInvoiced`, `warning`).
-- **Cuenta de la tienda:** Ajustes → Consultas DNI (solo la administración general). El token va cifrado en `document_lookup_settings` (con RLS) y se prueba antes de guardarlo con el RUC de SUNAT, en una sola consulta. Nunca vuelve al navegador; solo se muestra una pista del tipo `abcd••••wxyz`.
+- **Cuenta propia opcional:** Ajustes → Consultas DNI (solo la administración general). La pantalla muestra primero el cupo del plan usado este mes. El token va cifrado en `document_lookup_settings` (con RLS) y se prueba antes de guardarlo con el RUC de SUNAT, en una sola consulta. Nunca vuelve al navegador; solo se muestra una pista del tipo `abcd••••wxyz`.
 - **Consumo contable:** `document_lookup_usage` cuenta por tienda, mes y proveedor las consultas pagadas (`queries`) y las que salieron del caché (`cache_hits`). Ajustes muestra cuánto queda del plan gratis.
 - **Caché por tienda:** un DNI se guarda 30 días en el caché de ESA tienda (un "no existe", 1 día). Un dato que pagó una tienda no se reparte a otra.
 - **Padrón:** tabla de plataforma, sin `tenant_id` ni RLS (son datos públicos). `sunat:padron-import` descarga solo si cambió el `Last-Modified`, lee el ZIP como flujo y procesa bloques de 20 000 filas: COPY a una tabla temporal y un upsert que **solo reescribe lo que cambió**. No usa DDL, así que corre con `mini_app` desde el scheduler (04:30 hora Lima, con `SUNAT_PADRON_SCHEDULE=true`). Primera carga real: 18,56 millones de filas en 23 minutos, 2,5 GB, 0,08 ms por consulta. Cada carga queda en `sunat_padron_imports`.

@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Billing\Entitlements;
 use App\Concerns\HasBranchScope;
 use App\Documents\DocumentProviders;
+use App\Documents\IncludedLookupProvider;
 use App\Documents\LookupUnavailable;
 use App\Models\DocumentLookupSetting;
 use Illuminate\Http\RedirectResponse;
@@ -15,9 +17,10 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Cuenta de consultas de DNI del minimarket (docs/11 §3): la administración general elige json.pe o
- * apisperu, pega su token y la tienda paga su propio consumo. Al guardar se prueba el token con el RUC de
- * SUNAT (una consulta). El token se guarda cifrado y nunca vuelve completo al navegador.
+ * Consultas DNI del minimarket (docs/11 §3): muestra las incluidas en su plan (cuenta de Hyper en
+ * APIsPERU) y su consumo del mes. Opcionalmente, la administración general conecta su propia cuenta de
+ * APIsPERU o json.pe para no tener tope; ese token se prueba con el RUC de SUNAT (una consulta), se guarda
+ * cifrado y nunca vuelve completo al navegador.
  */
 class DocumentLookupSettingsController extends Controller
 {
@@ -26,15 +29,22 @@ class DocumentLookupSettingsController extends Controller
     /** RUC de la propia SUNAT: existe siempre, sirve para probar el token sin datos personales. */
     private const PROBE_RUC = '20131312955';
 
-    public function edit(): Response
+    public function edit(Entitlements $entitlements): Response
     {
         abort_unless($this->isGlobalUser(), 403, 'Solo la administración general configura las consultas de DNI.');
         $setting = DocumentLookupSetting::query()->first();
         $period = now('America/Lima')->format('Y-m');
-        $usage = DB::table('document_lookup_usage')->where('period', $period)
-            ->selectRaw('coalesce(sum(queries), 0) as queries, coalesce(sum(cache_hits), 0) as cache_hits')->first();
+        $usage = DB::table('document_lookup_usage')->where('period', $period)->get(['provider', 'queries', 'cache_hits']);
+        $ownActive = $setting !== null && $setting->enabled;
 
         return Inertia::render('settings/DocumentLookup', [
+            'included' => [
+                'plan' => $entitlements->subscription()?->plan?->name,
+                'quota' => $entitlements->monthlyQuota('dni_lookups'),
+                'used' => (int) $usage->firstWhere('provider', IncludedLookupProvider::NAME)?->queries,
+                'available' => filled(config('services.apisperu.token')),
+                'in_use' => ! $ownActive,
+            ],
             'settings' => [
                 'provider' => $setting?->provider,
                 'token_hint' => $setting?->tokenHint(),
@@ -43,8 +53,8 @@ class DocumentLookupSettingsController extends Controller
             'providers' => collect(DocumentProviders::CATALOG)->map(fn (array $info, string $key) => ['id' => $key, ...$info])->values(),
             'usage' => [
                 'period' => $period,
-                'queries' => (int) $usage->queries,
-                'cache_hits' => (int) $usage->cache_hits,
+                'own_queries' => (int) $usage->where('provider', $setting?->provider)->sum('queries'),
+                'cache_hits' => (int) $usage->sum('cache_hits'),
             ],
             'simulated' => config('services.documents_driver') === 'fake' && ! app()->isProduction(),
         ]);

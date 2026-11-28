@@ -39,6 +39,21 @@ final class Entitlements
         return $limit === null ? null : (int) $limit;
     }
 
+    /**
+     * Cupo mensual incluido en el contrato (p. ej. dni_lookups). A diferencia de limit(), una clave que el
+     * contrato no tiene vale 0 (no incluido), nunca "sin límite"; null explícito sí es sin límite.
+     */
+    public function monthlyQuota(string $resource): ?int
+    {
+        $limits = $this->subscription()?->allowsOperation() ? $this->subscription()->limits : null;
+
+        if (! is_array($limits) || ! array_key_exists($resource, $limits)) {
+            return 0;
+        }
+
+        return $limits[$resource] === null ? null : (int) $limits[$resource];
+    }
+
     public function allows(string $resource, int $currentCount): bool
     {
         $limit = $this->limit($resource);

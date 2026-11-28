@@ -41,16 +41,19 @@ return [
         'secret_key' => env('TURNSTILE_SECRET_KEY'),
     ],
 
-    // Consultas de DNI/RUC (docs/11 §3): cada minimarket conecta SU cuenta de json.pe o apisperu en
-    // Ajustes (el token va cifrado en la base). 'fake' simula en local y tests. El RUC sale del padrón
-    // de SUNAT cargado cada noche.
+    // Consultas de DNI/RUC (docs/11 §3): el plan incluye N consultas DNI al mes con la cuenta de Hyper en
+    // APIsPERU; la tienda puede conectar la suya si necesita más. 'fake' simula en local y tests. El RUC
+    // sale del padrón de SUNAT cargado cada noche.
     'documents_driver' => env('DOCUMENTS_DRIVER', 'tenant'),
 
     'jsonpe' => [
         'base_url' => env('JSONPE_BASE_URL', 'https://api.json.pe/api'),
     ],
 
+    // Cuenta de Hyper en APIsPERU: atiende las consultas DNI que incluye cada plan (limits.dni_lookups).
+    // El token nunca sale del servidor ni se entrega a las tiendas.
     'apisperu' => [
+        'token' => env('APISPERU_TOKEN'),
         'base_url' => env('APISPERU_BASE_URL', 'https://dniruc.apisperu.com/api/v1'),
     ],
 

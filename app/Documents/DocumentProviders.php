@@ -2,11 +2,12 @@
 
 namespace App\Documents;
 
+use App\Billing\Entitlements;
 use App\Models\DocumentLookupSetting;
 
 /**
- * Proveedor de consultas del minimarket actual: el que conectó en Ajustes con su propio token. Fuera de
- * producción, DOCUMENTS_DRIVER=fake lo simula para todos.
+ * Proveedor de consultas del minimarket actual (docs/11 §3). Fuera de producción, DOCUMENTS_DRIVER=fake
+ * lo simula para todos. CATALOG son las cuentas propias opcionales que una tienda puede conectar.
  */
 final class DocumentProviders
 {
@@ -35,6 +36,10 @@ final class DocumentProviders
         };
     }
 
+    /**
+     * Orden: 1) la cuenta propia que conectó la tienda (sin tope de Hyper); 2) las consultas incluidas en
+     * su plan con la cuenta de Hyper en APIsPERU; 3) ninguna (registro manual).
+     */
     public static function forCurrentTenant(): DocumentProvider
     {
         if (config('services.documents_driver') === 'fake' && ! app()->isProduction()) {
@@ -42,9 +47,16 @@ final class DocumentProviders
         }
 
         $setting = DocumentLookupSetting::query()->first();
+        if ($setting !== null && $setting->enabled && filled($setting->token)) {
+            return self::make($setting->provider, $setting->token);
+        }
 
-        return $setting !== null && $setting->enabled && filled($setting->token)
-            ? self::make($setting->provider, $setting->token)
-            : new UnconfiguredProvider;
+        $quota = app(Entitlements::class)->monthlyQuota('dni_lookups');
+        $platformToken = config('services.apisperu.token');
+        if ($quota !== 0 && filled($platformToken)) {
+            return new IncludedLookupProvider(self::make('apisperu', $platformToken), $quota);
+        }
+
+        return new UnconfiguredProvider;
     }
 }

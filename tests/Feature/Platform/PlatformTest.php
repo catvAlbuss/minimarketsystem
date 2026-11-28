@@ -66,7 +66,7 @@ test('crear un minimarket desde el panel: tienda, prueba gratuita y dueño que p
 
     $tenant = Tenant::where('slug', 'bodega-rosita')->sole();
     expect($tenant->subscription->status)->toBe(Subscription::TRIALING)
-        ->and($tenant->subscription->limits)->toBe(['branches' => 1, 'users' => 5]);
+        ->and($tenant->subscription->limits)->toBe(['branches' => 1, 'users' => 5, 'dni_lookups' => 300]);
 
     app('auth')->forgetGuards();
     $this->post('http://bodega-rosita.hyper.localhost/login', ['email' => 'rosa@example.com', 'password' => 'Rosa-Segura-2026'])

@@ -1,6 +1,8 @@
 <?php
 
+use App\Billing\Entitlements;
 use App\Documents\DocumentLookup;
+use App\Models\Customer;
 use App\Models\DocumentLookupSetting;
 use App\Tenancy\TenantContext;
 use Database\Seeders\SystemSeeder;
@@ -9,9 +11,21 @@ use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
- * Cada minimarket usa SU cuenta de consultas de DNI (json.pe o apisperu): los términos de ambos prohíben
- * compartir un token entre clientes. Cada tienda paga y ve su propio consumo (docs/11 §3).
+ * Consultas DNI (docs/11 §3): el plan incluye un cupo mensual con la cuenta de Hyper en APIsPERU (el token
+ * nunca sale del servidor). Una tienda puede conectar su propia cuenta y entonces no tiene tope del plan.
+ * Cada tienda ve su propio consumo y el caché no se comparte entre tiendas.
  */
+
+const RESPUESTA_APISPERU_DNI = ['success' => true, 'dni' => '27427864', 'nombres' => 'ROSA MARIA', 'apellidoPaterno' => 'QUISPE', 'apellidoMaterno' => 'MAMANI'];
+
+/** Contrato del minimarket con N consultas DNI al mes (null = sin tope) y la cuenta de Hyper configurada. */
+function planConDni(?int $cupo): void
+{
+    config(['services.apisperu.token' => 'token-de-hyper-0123456789abcdef']);
+    $tenant = app(TenantContext::class)->getOrFail();
+    $tenant->subscription()->update(['limits' => ['branches' => null, 'users' => null, 'dni_lookups' => $cupo]]);
+    $tenant->unsetRelation('subscription');
+}
 
 const RESPUESTA_JSONPE_DNI = ['success' => true, 'message' => 'exito', 'data' => [
     'numero' => '27427864', 'nombres' => 'ROSA MARIA', 'apellido_paterno' => 'QUISPE', 'apellido_materno' => 'MAMANI',
@@ -63,7 +77,7 @@ test('una tienda sin cuenta conectada no usa la de otra ni el caché de otra', f
 
     $this->actingAs($cajeroB)->postJson('http://otra.hyper.localhost/customers/lookup', ['document' => '27427864'])
         ->assertJsonPath('success', false)
-        ->assertJsonPath('message', 'La consulta de DNI no está conectada (Ajustes → Consultas DNI). Registra al cliente manualmente.');
+        ->assertJsonPath('message', 'Tu plan no incluye consultas DNI (Ajustes → Consultas DNI). Registra al cliente manualmente.');
 
     Http::assertSentCount(1);
 });
@@ -102,7 +116,7 @@ test('el dueño conecta su cuenta: el token se prueba, se guarda cifrado y nunca
         ->assertInertia(fn (Assert $page) => $page->component('settings/DocumentLookup')
             ->where('settings.provider', 'jsonpe')
             ->where('settings.token_hint', 'tkn-••••fXYZ')
-            ->where('usage.queries', 0));
+            ->where('usage.own_queries', 0));
     expect($this->actingAs($this->dueno)->get(route('document-lookup.edit'))->getContent())->not->toContain($token);
 });
 
@@ -121,4 +135,56 @@ test('la caja no puede ver ni cambiar la cuenta de consultas', function () {
         ->assertForbidden();
 
     expect(DocumentLookupSetting::count())->toBe(0);
+});
+
+test('el plan incluye consultas con la cuenta de Hyper: la tienda no ve ni necesita un token', function () {
+    planConDni(300);
+    Http::fake(['dniruc.apisperu.com/api/v1/dni/*' => Http::response(RESPUESTA_APISPERU_DNI)]);
+
+    $this->actingAs($this->cajero)->postJson(route('customers.lookup'), ['document' => '27427864'])
+        ->assertJsonPath('success', true)->assertJsonPath('name', 'ROSA MARIA');
+
+    Http::assertSent(fn ($request) => $request['token'] === 'token-de-hyper-0123456789abcdef');
+    expect(DB::table('document_lookup_usage')->value('provider'))->toBe('hyper');
+
+    $this->actingAs($this->dueno)->get(route('document-lookup.edit'))
+        ->assertInertia(fn (Assert $page) => $page->where('included.quota', 300)->where('included.used', 1)->where('included.in_use', true));
+    expect($this->actingAs($this->dueno)->get(route('document-lookup.edit'))->getContent())->not->toContain('token-de-hyper');
+});
+
+test('al agotar el cupo del plan se avisa y la caja sigue; lo que sale del caché no descuenta', function () {
+    planConDni(2);
+    Http::fake(['dniruc.apisperu.com/api/v1/dni/*' => Http::response(RESPUESTA_APISPERU_DNI)]);
+
+    foreach (['27427864', '27427864', '27427864', '41234567'] as $dni) {
+        $this->actingAs($this->cajero)->postJson(route('customers.lookup'), ['document' => $dni])->assertJsonPath('success', true);
+        Customer::query()->where('dni', $dni)->forceDelete();
+    }
+
+    $this->actingAs($this->cajero)->postJson(route('customers.lookup'), ['document' => '45678912'])
+        ->assertJsonPath('success', false)
+        ->assertJsonPath('message', fn (string $message) => str_starts_with($message, 'Ya usaste las 2 consultas DNI de tu plan este mes'));
+
+    Http::assertSentCount(2);
+});
+
+test('con su propia cuenta conectada, la tienda no usa el cupo de Hyper', function () {
+    planConDni(1);
+    conectarConsultas();
+    Http::fake(['api.json.pe/api/dni' => Http::response(RESPUESTA_JSONPE_DNI)]);
+
+    $this->actingAs($this->cajero)->postJson(route('customers.lookup'), ['document' => '27427864'])->assertJsonPath('success', true);
+
+    Http::assertSent(fn ($request) => $request->hasHeader('Authorization', 'Bearer tkn-prueba-0123456789abcdef'));
+    expect(DB::table('document_lookup_usage')->where('provider', 'hyper')->exists())->toBeFalse();
+});
+
+test('un contrato antiguo sin la clave no incluye consultas (nunca "sin tope")', function () {
+    config(['services.apisperu.token' => 'token-de-hyper-0123456789abcdef']);
+
+    expect(app(TenantContext::class)->getOrFail()->subscription->limits)->not->toHaveKey('dni_lookups')
+        ->and(app(Entitlements::class)->monthlyQuota('dni_lookups'))->toBe(0);
+
+    $this->actingAs($this->cajero)->postJson(route('customers.lookup'), ['document' => '27427864'])
+        ->assertJsonPath('message', 'Tu plan no incluye consultas DNI (Ajustes → Consultas DNI). Registra al cliente manualmente.');
 });

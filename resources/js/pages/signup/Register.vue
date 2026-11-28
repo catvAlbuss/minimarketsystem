@@ -11,7 +11,11 @@ type Plan = {
     code: string;
     name: string;
     price_cents: number;
-    limits: { branches: number | null; users: number | null };
+    limits: {
+        branches: number | null;
+        users: number | null;
+        dni_lookups?: number | null;
+    };
     features: Record<string, boolean>;
 };
 
@@ -141,6 +145,14 @@ const input =
                                         ? 'Usuarios ilimitados'
                                         : `${plan.limits.users} usuarios`
                                 }}
+                            </li>
+                            <li>
+                                {{
+                                    plan.limits.dni_lookups === null
+                                        ? 'Consultas DNI sin tope'
+                                        : `${plan.limits.dni_lookups ?? 0} consultas DNI al mes`
+                                }}
+                                · RUC gratis
                             </li>
                             <li
                                 v-for="(label, key) in features"
