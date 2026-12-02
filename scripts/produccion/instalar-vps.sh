@@ -15,6 +15,7 @@
 #   RAMA      rama a desplegar                  (por defecto emes)
 #   PUERTO    puerto local de la app            (por defecto 8095)
 #   NGINX     true = instala el sitio de Nginx   (por defecto: true si Nginx está instalado)
+#   CERTBOT_EMAIL  correo para avisos de Let's Encrypt
 set -euo pipefail
 
 DESTINO="${DESTINO:-/var/www/minimarket}"
@@ -83,12 +84,10 @@ if [ "${NGINX:-$(command -v nginx > /dev/null && echo true || echo false)}" = "t
     paso "Sitio de Nginx para ${DOMINIO} y *.${DOMINIO}"
     sed -e "s|__DOMINIO__|${DOMINIO}|g" -e "s|__PUERTO__|${PUERTO}|g" docker/produccion/nginx.conf.example > /tmp/minimarket.nginx
     if [ ! -f "/etc/letsencrypt/live/${DOMINIO}/fullchain.pem" ]; then
-        # Sin certificado, el bloque 443 rompería `nginx -t` para TODOS los sitios del VPS: por ahora solo
-        # se instala el bloque del puerto 80 (sirve el desafío de Let's Encrypt). Con el certificado listo,
-        # vuelve a ejecutar este script y se instala el sitio completo.
+        # Sin certificado, el bloque 443 rompería `nginx -t` para TODOS los sitios del VPS: primero solo el
+        # bloque del puerto 80 (sirve el desafío de Let's Encrypt); certificado.sh instala el sitio completo.
         awk '{ print } /^}$/ { exit }' /tmp/minimarket.nginx > /tmp/minimarket.nginx.http
         mv /tmp/minimarket.nginx.http /tmp/minimarket.nginx
-        SIN_CERTIFICADO=true
     fi
     sudo cp /tmp/minimarket.nginx /etc/nginx/sites-available/minimarket
     sudo ln -sfn /etc/nginx/sites-available/minimarket /etc/nginx/sites-enabled/minimarket
@@ -98,10 +97,14 @@ if [ "${NGINX:-$(command -v nginx > /dev/null && echo true || echo false)}" = "t
         sudo rm -f /etc/nginx/sites-enabled/minimarket
         falla "nginx -t falló: se quitó el sitio para no afectar a las otras apps. Revisa /etc/nginx/sites-available/minimarket."
     fi
-    if [ "${SIN_CERTIFICADO:-false}" = "true" ]; then
-        echo "Solo HTTP por ahora. Obtén el certificado (docs/15-despliegue-vps.md, paso 5) y vuelve a ejecutar este script."
+    IP_VPS="$(curl -4 -fsS --max-time 5 https://ifconfig.me 2>/dev/null || true)"
+    IP_DNS="$(getent ahostsv4 "${DOMINIO}" 2>/dev/null | awk 'NR==1 { print $1 }')"
+    if [ -n "$IP_VPS" ] && [ "$IP_DNS" = "$IP_VPS" ]; then
+        paso "Certificado HTTPS (Let's Encrypt)"
+        bash scripts/produccion/certificado.sh "${CERTBOT_EMAIL:-}"
     else
-        echo "Nginx con HTTPS para ${DOMINIO} y *.${DOMINIO}."
+        echo "El DNS de ${DOMINIO} todavía no apunta a este VPS (${IP_VPS:-IP desconocida}); DNS responde: ${IP_DNS:-nada}."
+        echo "Crea los registros A (paso 1 de docs/15-despliegue-vps.md) y luego: sudo bash scripts/produccion/certificado.sh tu-correo"
     fi
 fi
 

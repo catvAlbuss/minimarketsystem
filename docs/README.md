@@ -21,7 +21,7 @@ Carpeta de planes, decisiones de arquitectura y guías del proyecto. Todo docume
 | 12 | [Fase 0: auditoría de seguridad](12-fase-0-seguridad.md) | Hallazgos de rutas, autorización, SQLi, fuga de datos y plan de corrección |
 | 13 | [Dirección de diseño](13-direccion-de-diseno.md) | Patrones de Promart, Falabella, Plaza Vea y Tottus aplicados al storefront y al marketplace |
 | 14 | [Pagos](14-pagos.md) | Culqi frente a Izipay, Mercado Pago, Niubiz y Openpay; regulación BCRP 2027; recomendación por caso |
-| 15 | [Despliegue en el VPS](15-despliegue-vps.md) | Paso a paso: DNS, instalación desde GitHub, HTTPS comodín, primer minimarket, respaldos y actualizaciones |
+| 15 | [Despliegue en el VPS](15-despliegue-vps.md) | Paso a paso: DNS, instalación desde GitHub, HTTPS automático, primer minimarket, respaldos y actualizaciones |
 
 ## Relación con las otras apps de `~/hyper`
 

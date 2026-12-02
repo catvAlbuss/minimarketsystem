@@ -13,9 +13,9 @@ server {
 }
 
 server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
-    http2 on;
+    # `listen … http2` funciona en Nginx 1.18–1.24 (Ubuntu 22.04/24.04); en 1.25+ solo da un aviso.
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
     server_name __DOMINIO__ *.__DOMINIO__;
 
     ssl_certificate     /etc/letsencrypt/live/__DOMINIO__/fullchain.pem;

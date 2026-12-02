@@ -31,6 +31,7 @@ Dominio de ejemplo: `minimarket.gespro.io`. Cada parte de la app vive en su prop
 | `compose.prod.yml` | Servicios `app`, `cola`, `tareas`, `postgres`, `redis` y `redis-cache`, con límites de CPU y memoria. |
 | `.env.produccion.example` | Variables. El instalador crea `.env.produccion`, que nunca va a git. |
 | `scripts/produccion/instalar-vps.sh` | Clona desde GitHub, genera contraseñas y `APP_KEY`, despliega e instala el sitio de Nginx. |
+| `scripts/produccion/certificado.sh` | Certificado de Let's Encrypt para el dominio y cada minimarket, y sitio completo de Nginx. |
 | `scripts/produccion/desplegar.sh` | Hace cada actualización y vuelve a la imagen anterior si la nueva no responde. |
 | `scripts/produccion/respaldo.sh` | Respaldo diario de la base y los archivos, con 14 días de retención. |
 
@@ -44,24 +45,25 @@ git push origin emes
 
 El VPS clona desde GitHub. Lo que no esté subido no se despliega.
 
-## Paso 1 — DNS
+## Paso 1 — DNS (Hostinger)
 
-En el panel DNS de `gespro.io`, crea dos registros **A** que apunten a la IP del VPS:
+El DNS de `gespro.io` está en Hostinger (nameservers `ns1/ns2.dns-parking.com`). La web actual de gespro.io no se toca: solo se agrega el subdominio `minimarket`.
 
-| Tipo | Nombre | Valor |
-|---|---|---|
-| A | `minimarket` | IP del VPS |
-| A | `*.minimarket` | IP del VPS |
+1. En el VPS, averigua su IP pública: `curl -4 ifconfig.me`. También aparece en hPanel → *VPS* → *Resumen*.
+2. En hPanel → *Dominios* → `gespro.io` → *DNS / Nameservers* → *Administrar registros DNS*, agrega:
 
-El registro comodín (`*`) es el que hace que cada minimarket nuevo funcione sin tocar el DNS.
+| Tipo | Nombre | Apunta a | TTL |
+|---|---|---|---|
+| A | `minimarket` | IP del VPS | 3600 |
+| A | `*.minimarket` | IP del VPS | 3600 |
 
-Si el DNS está en Cloudflare, deja ambos registros en **gris** (*DNS only*). El SSL gratuito de Cloudflare no cubre un segundo nivel como `*.minimarket.gespro.io`.
+El registro comodín (`*.minimarket`) hace que cada minimarket nuevo resuelva sin tocar el DNS otra vez. Si el VPS tiene IPv6, puedes agregar los mismos dos nombres como **AAAA**. No agregues un AAAA con una IP que el VPS no tenga: Let's Encrypt lo prueba primero y fallaría.
 
-Comprueba la propagación (puede tardar unos minutos):
+Comprueba la propagación en el VPS (de 5 a 30 minutos):
 
 ```bash
-dig +short minimarket.gespro.io
-dig +short prueba.minimarket.gespro.io
+getent hosts minimarket.gespro.io          # debe dar la IP del VPS
+getent hosts prueba.minimarket.gespro.io   # también (comodín)
 ```
 
 ## Paso 2 — Revisa el VPS
@@ -120,7 +122,7 @@ El instalador hace esto:
 5. Levanta PostgreSQL y Redis.
 6. Migra la base y carga roles, permisos y planes.
 7. Levanta `app`, `cola` y `tareas` y comprueba `/up`.
-8. Instala el sitio de Nginx. Sin certificado, solo el bloque HTTP (ver paso 5).
+8. Instala el sitio de Nginx y, si el DNS ya apunta al VPS, el certificado HTTPS (paso 5).
 
 Variables opcionales del instalador:
 
@@ -151,52 +153,30 @@ Aplica los cambios:
 bash scripts/produccion/desplegar.sh
 ```
 
-## Paso 5 — Certificado HTTPS
+## Paso 5 — Certificado HTTPS (automático)
 
-Hace falta un certificado que cubra `minimarket.gespro.io` **y** `*.minimarket.gespro.io`. Un certificado comodín solo se emite con el desafío **DNS-01**.
-
-**Opción A (recomendada si el DNS de gespro.io está en Cloudflare).** La renovación es automática:
+Si el DNS ya apunta al VPS, el instalador del paso 3 lo hace solo. Si no, ejecútalo cuando el DNS haya propagado:
 
 ```bash
-sudo apt install -y certbot python3-certbot-dns-cloudflare
-# Cloudflare → My Profile → API Tokens → plantilla "Edit zone DNS", solo la zona gespro.io
-sudo mkdir -p /root/.secrets
-echo "dns_cloudflare_api_token = TU_TOKEN" | sudo tee /root/.secrets/cloudflare.ini > /dev/null
-sudo chmod 600 /root/.secrets/cloudflare.ini
-sudo certbot certonly --dns-cloudflare --dns-cloudflare-credentials /root/.secrets/cloudflare.ini \
-    --cert-name minimarket.gespro.io -d minimarket.gespro.io -d '*.minimarket.gespro.io'
+cd /var/www/minimarket && sudo bash scripts/produccion/certificado.sh tu-correo@gespro.io
 ```
 
-**Opción B (DNS en otro proveedor, comodín manual).** Certbot te pide crear un registro TXT `_acme-challenge.minimarket` y espera a que lo pongas. **Hay que repetirlo cada 90 días**: anótalo en tu calendario o pasa el DNS a Cloudflare.
+`certificado.sh`:
 
-```bash
-sudo certbot certonly --manual --preferred-challenges dns \
-    --cert-name minimarket.gespro.io -d minimarket.gespro.io -d '*.minimarket.gespro.io'
+1. Instala certbot si falta.
+2. Pide un certificado de Let's Encrypt por HTTP-01 (sirve con el DNS de Hostinger). Cubre `minimarket.gespro.io`, `admin.`, `negocios.` y **un subdominio por cada minimarket** registrado en la base.
+3. Instala el sitio completo de Nginx (HTTP → HTTPS y proxy a la app). Prueba `nginx -t` y, si falla, restaura el sitio anterior.
+4. Deja la renovación automática (temporizador de certbot) con recarga de Nginx.
+
+**Minimarkets nuevos con HTTPS solos.** Agrega en el crontab de **root** (`sudo crontab -e`):
+
+```
+*/10 * * * * bash /var/www/minimarket/scripts/produccion/certificado.sh >> /var/log/minimarket-certificado.log 2>&1
 ```
 
-**Opción C (sin comodín, para empezar ya).** Un certificado con los subdominios concretos, por HTTP-01 y con renovación automática. Cada minimarket nuevo exige volver a ejecutarlo con su subdominio añadido (`--expand`):
+Cada 10 minutos agrega al certificado los subdominios de los minimarkets nuevos. Si no hay ninguno nuevo, no hace nada.
 
-```bash
-sudo certbot certonly --webroot -w /var/www/html --cert-name minimarket.gespro.io \
-    -d minimarket.gespro.io -d admin.minimarket.gespro.io -d negocios.minimarket.gespro.io \
-    -d mitienda.minimarket.gespro.io
-```
-
-## Paso 6 — Nginx con HTTPS
-
-Con el certificado ya emitido, vuelve a ejecutar el instalador. Detecta el certificado, instala el sitio completo, prueba `nginx -t` y recarga:
-
-```bash
-cd /var/www/minimarket && bash scripts/produccion/instalar-vps.sh
-```
-
-Si `nginx -t` falla, el script quita el sitio para no afectar a las otras apps y muestra el error.
-
-Para que Nginx recargue los certificados renovados:
-
-```bash
-echo 'deploy-hook = systemctl reload nginx' | sudo tee -a /etc/letsencrypt/renewal/minimarket.gespro.io.conf
-```
+**Más adelante (más de ~90 minimarkets):** el límite es de 100 nombres por certificado. Pasa a un comodín `*.minimarket.gespro.io` por DNS-01: mueve el DNS de gespro.io a Cloudflare (gratis) y usa `certbot-dns-cloudflare`.
 
 Pruebas:
 
@@ -205,7 +185,7 @@ curl -I https://admin.minimarket.gespro.io     # 302 hacia /login
 curl -I https://negocios.minimarket.gespro.io  # 200
 ```
 
-## Paso 7 — Tu cuenta del panel de plataforma
+## Paso 6 — Tu cuenta del panel de plataforma
 
 ```bash
 cd /var/www/minimarket
@@ -215,7 +195,7 @@ docker compose -f compose.prod.yml --env-file .env.produccion exec app \
 
 La contraseña aparece **una sola vez**: guárdala. Entra en `https://admin.minimarket.gespro.io`. En producción el 2FA es obligatorio: ten a mano tu app de autenticación.
 
-## Paso 8 — El primer minimarket
+## Paso 7 — El primer minimarket
 
 Hay dos caminos:
 
@@ -227,9 +207,9 @@ Hay dos caminos:
       php artisan tenants:create mitienda "Mi Tienda"
   ```
 
-  Queda en `https://mitienda.minimarket.gespro.io`. Si usaste la opción C del paso 5, agrega ese subdominio al certificado con `--expand`.
+  Queda en `https://mitienda.minimarket.gespro.io`. El cron del paso 5 le pone HTTPS en menos de 10 minutos; para no esperar, ejecuta `sudo bash scripts/produccion/certificado.sh`.
 
-## Paso 9 — Padrón de SUNAT (RUC gratis)
+## Paso 8 — Padrón de SUNAT (RUC gratis)
 
 El servicio `tareas` lo descarga e importa cada noche a las 04:30, hora de Lima. La primera carga tarda unos 25 minutos y conviene lanzarla a mano:
 
@@ -238,7 +218,7 @@ docker compose -f compose.prod.yml --env-file .env.produccion exec -d tareas php
 docker compose -f compose.prod.yml --env-file .env.produccion logs -f tareas   # Ctrl+C para salir
 ```
 
-## Paso 10 — Respaldos diarios
+## Paso 9 — Respaldos diarios
 
 ```bash
 crontab -e
@@ -294,7 +274,7 @@ mm down                                 # detiene todo (los datos quedan en los 
 | `502 Bad Gateway` | La app no está arriba o cambió el puerto. Revisa `mm ps` y `mm logs app`. El puerto de `.env.produccion` (`PUERTO_APP`) debe ser el mismo del sitio de Nginx. |
 | La app no arranca: «Configura TURNSTILE_SITE_KEY…» | Pon las llaves de Turnstile o `STOREFRONT_REQUIRE_CAPTCHA=false`. |
 | La app no arranca: «cookie de sesión debe ser Secure» | No definas `SESSION_DOMAIN` en `.env.produccion`. |
-| `404` en `{slug}.minimarket.gespro.io` | No existe un minimarket con ese slug (paso 8), o el DNS comodín no apunta al VPS (paso 1). |
+| `404` en `{slug}.minimarket.gespro.io` | No existe un minimarket con ese slug (paso 7), o el DNS comodín no apunta al VPS (paso 1). |
 | Todos los clientes comparten el límite de peticiones | `TRUSTED_PROXIES` no incluye la red de Docker. Revisa el valor del ejemplo. |
 | «Tu plan no incluye consultas DNI» | Falta `APISPERU_TOKEN` en `.env.produccion`, o el plan del minimarket tiene 0 consultas. |
-| Advertencia de certificado en un subdominio | El certificado no cubre ese subdominio: usa el comodín (opciones A o B) o `--expand` (opción C). |
+| Advertencia de certificado en un subdominio | Ese minimarket es nuevo y el cron aún no pasó: `sudo bash scripts/produccion/certificado.sh`. Revisa `/var/log/minimarket-certificado.log`. |
