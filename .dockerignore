@@ -16,3 +16,8 @@ bootstrap/cache/*.php
 database/database.sqlite
 .vite
 .phpunit.cache
+respaldos
+.claude
+.agents
+docs
+tests

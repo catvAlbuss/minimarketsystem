@@ -28,7 +28,7 @@
 - [x] Migraciones actuales y seeders corren en PostgreSQL (se neutralizó la migración exclusiva de MySQL).
 - [x] Caché, sesiones y colas en Redis; worker con colas `sunat`, `mail`, `marketplace`, `default`; Mailpit recibe correos.
 - [ ] Re-baseline del esquema ([02](02-modelo-de-datos.md) §5) — se hace junto con la Fase 2.
-- [ ] Imagen de producción (`docker/produccion`) y `compose.prod*.yml` — Fase 7.
+- [x] Imagen de producción (`docker/produccion`), `compose.prod.yml` e instalador para el VPS ✅ (2026-12-02, [15](15-despliegue-vps.md)).
 - [ ] CI con servicios PostgreSQL y Redis (requiere Pest, Fase 0).
 
 ## Fase 2 — Núcleo multi-tenant
@@ -127,7 +127,8 @@
 
 ## Fase 7 — Producción
 
-- [ ] Proxy de borde `hyper-edge`, staging y producción en el VPS, despliegue desde GitHub Actions.
+- [x] Producción en el VPS detrás del Nginx existente: `instalar-vps.sh` clona desde GitHub, `desplegar.sh` migra, comprueba `/up` y vuelve a la imagen anterior si falla; `respaldo.sh` diario ✅ (2026-12-02, [15](15-despliegue-vps.md)).
+- [ ] Proxy de borde `hyper-edge`, entorno de staging y despliegue desde GitHub Actions con imagen en GHCR.
 - [ ] Backups con restauración probada, Sentry, Pulse, alertas.
 - [ ] Pruebas de carga con k6, revisión de seguridad completa (agente `secops` + `/security-review`).
 - [ ] Runbook de incidentes.

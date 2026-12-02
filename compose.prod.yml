@@ -1,0 +1,145 @@
+# Producción en un VPS compartido con otras apps. Uso: bash scripts/produccion/desplegar.sh
+# Variables: .env.produccion (lo crea scripts/produccion/instalar-vps.sh). La app escucha HTTP solo en
+# 127.0.0.1:${PUERTO_APP}; el proxy del VPS (Nginx o Caddy) pone el HTTPS de *.{DOMINIO}.
+# PostgreSQL y Redis no publican ningún puerto.
+name: minimarket
+
+x-app: &app
+    build:
+        context: .
+        dockerfile: docker/produccion/Dockerfile
+    image: minimarket:${IMAGEN_TAG:-latest}
+    restart: unless-stopped
+    env_file: .env.produccion
+    environment:
+        APP_ENV: production
+        APP_DEBUG: 'false'
+        APP_URL: 'https://${DOMINIO}'
+        APP_BASE_DOMAIN: '${DOMINIO}'
+        DB_CONNECTION: pgsql
+        DB_HOST: postgres
+        DB_PORT: '5432'
+        DB_DATABASE: minimarket
+        DB_USERNAME: mini_app
+        DB_PLATFORM_USERNAME: mini_platform
+        REDIS_HOST: redis
+        REDIS_PORT: '6379'
+        REDIS_CACHE_HOST: redis-cache
+        REDIS_CACHE_PORT: '6379'
+        CACHE_STORE: redis
+        QUEUE_CONNECTION: redis
+        SESSION_DRIVER: redis
+        SESSION_SECURE_COOKIE: 'true'
+        SESSION_DOMAIN: ''
+        LOG_CHANNEL: stderr
+        LOG_LEVEL: warning
+        INERTIA_SSR_ENABLED: 'false'
+    volumes:
+        # Logos, fotos de productos, capturas de pago y el padrón de SUNAT mientras se importa.
+        - archivos:/app/storage/app
+    depends_on:
+        postgres:
+            condition: service_healthy
+        redis:
+            condition: service_healthy
+        redis-cache:
+            condition: service_healthy
+
+services:
+    app:
+        <<: *app
+        command: web
+        ports:
+            - '127.0.0.1:${PUERTO_APP:-8095}:8000'
+        healthcheck:
+            test: ['CMD', 'curl', '-fsS', '-o', '/dev/null', 'http://localhost:8000/up']
+            interval: 15s
+            timeout: 5s
+            retries: 5
+            start_period: 20s
+        deploy:
+            resources:
+                limits: { cpus: '2', memory: 1G }
+
+    cola:
+        <<: *app
+        command: cola
+        healthcheck:
+            test: ['CMD-SHELL', 'pgrep -f queue:work > /dev/null']
+            interval: 30s
+            timeout: 5s
+            retries: 3
+        deploy:
+            resources:
+                limits: { cpus: '1', memory: 512M }
+
+    tareas:
+        <<: *app
+        command: tareas
+        healthcheck:
+            test: ['CMD-SHELL', 'pgrep -f schedule:work > /dev/null']
+            interval: 30s
+            timeout: 5s
+            retries: 3
+        deploy:
+            resources:
+                # El padrón de SUNAT (≈18 M de filas) se importa en este contenedor cada noche.
+                limits: { cpus: '1', memory: 512M }
+
+    postgres:
+        image: postgres:18-alpine
+        restart: unless-stopped
+        command: ['postgres', '-c', 'shared_buffers=256MB', '-c', 'max_connections=100']
+        environment:
+            POSTGRES_USER: postgres
+            POSTGRES_PASSWORD: '${POSTGRES_SUPERUSER_PASSWORD:?Falta POSTGRES_SUPERUSER_PASSWORD}'
+            MINI_DATABASES: minimarket
+            MINI_OWNER_PASSWORD: '${DB_OWNER_PASSWORD:?Falta DB_OWNER_PASSWORD}'
+            MINI_APP_PASSWORD: '${DB_PASSWORD:?Falta DB_PASSWORD}'
+            MINI_PLATFORM_PASSWORD: '${DB_PLATFORM_PASSWORD:?Falta DB_PLATFORM_PASSWORD}'
+        volumes:
+            - postgres-datos:/var/lib/postgresql
+            - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U postgres']
+            interval: 5s
+            timeout: 5s
+            retries: 20
+        deploy:
+            resources:
+                limits: { cpus: '2', memory: 1536M }
+
+    # Sesiones, colas y locks: persistente y sin desalojo.
+    redis:
+        image: redis:7-alpine
+        restart: unless-stopped
+        command: ['redis-server', '--appendonly', 'yes', '--appendfsync', 'everysec', '--maxmemory', '256mb', '--maxmemory-policy', 'noeviction']
+        volumes:
+            - redis-datos:/data
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'ping']
+            interval: 5s
+            timeout: 5s
+            retries: 20
+        deploy:
+            resources:
+                limits: { cpus: '0.5', memory: 320M }
+
+    # Caché: descartable, con tope de memoria y desalojo LRU.
+    redis-cache:
+        image: redis:7-alpine
+        restart: unless-stopped
+        command: ['redis-server', '--save', '', '--appendonly', 'no', '--maxmemory', '192mb', '--maxmemory-policy', 'allkeys-lru']
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'ping']
+            interval: 5s
+            timeout: 5s
+            retries: 20
+        deploy:
+            resources:
+                limits: { cpus: '0.5', memory: 256M }
+
+volumes:
+    archivos:
+    postgres-datos:
+    redis-datos:

@@ -35,9 +35,9 @@ docker/
   postgres/initdb/01-roles-and-databases.sh                         # roles mini_*, extensiones
 compose.dev.yml
 compose.prod.yml
-compose.prod.proxy.yml        # la app escucha en la red del proxy de borde, sin publicar 80/443
 mini                          # CLI de desarrollo, como ./farma: setup, up, down, sh, test, check, fresh, logs, mcp
-scripts/produccion/desplegar.sh
+scripts/produccion/instalar-vps.sh, desplegar.sh, respaldo.sh   # ver docs/15
+docker/produccion/nginx.conf.example
 .env.example, .env.produccion.example
 ```
 
@@ -77,6 +77,8 @@ Implementado y verificado: imagen de desarrollo, servicios `app`, `vite`, `queue
 - **`.env` local**: se pasó de MySQL a PostgreSQL/Redis/Mailpit. La configuración anterior quedó en `.env.backup` (ignorado por git).
 
 ## 5. Producción en el VPS
+
+> **Estado (2026-12-02):** implementado el despliegue detrás del Nginx que ya tiene el VPS: la app publica solo `127.0.0.1:8095` y Nginx pone el HTTPS de `dominio` y `*.dominio`. Guía paso a paso, archivos y comandos en [15 — Despliegue en el VPS](15-despliegue-vps.md). Lo que sigue (proxy `hyper-edge`, GHCR, staging) es el objetivo a medio plazo.
 
 ```
 Internet ──▶ hyper-edge (Caddy, 80/443) ──┬──▶ minimarket-prod-app:8000     *.hyper.pe, hyper.pe, dominios propios
