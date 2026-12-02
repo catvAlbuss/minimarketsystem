@@ -58,8 +58,13 @@ final class CreateTenant
         });
     }
 
-    /** Dueño del minimarket: rol root (todas sus sucursales), correo verificado por la plataforma. */
-    private function createOwner(array $owner): void
+    /**
+     * Dueño del minimarket: rol root (todas sus sucursales), correo verificado por la plataforma.
+     * Debe llamarse dentro de TenantContext::run() del minimarket.
+     *
+     * @param  array{name: string, email: string, password: string}  $owner
+     */
+    public function createOwner(array $owner): User
     {
         $user = User::query()->create([
             'name' => $owner['name'],
@@ -81,5 +86,7 @@ final class CreateTenant
         ]);
         $user->forceFill(['email_verified_at' => now()])->save();
         $user->assignRole('root');
+
+        return $user;
     }
 }

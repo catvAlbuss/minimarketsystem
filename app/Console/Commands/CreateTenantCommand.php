@@ -22,7 +22,8 @@ class CreateTenantCommand extends Command
             return self::FAILURE;
         }
 
-        $this->info("Minimarket «{$tenant->name}» creado: ".$tenant->domains->pluck('domain')->implode(', '));
+        $this->info("Minimarket «{$tenant->name}» creado: https://{$tenant->slug}.".config('tenancy.base_domain'));
+        $this->line("Crea su dueño con: php artisan tenants:create-owner {$tenant->slug} correo@dominio");
 
         return self::SUCCESS;
     }

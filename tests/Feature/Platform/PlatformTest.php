@@ -200,3 +200,25 @@ test('platform:create-admin genera una contraseña aleatoria y no duplica', func
 
     expect(PlatformUser::where('email', 'nuevo@hyper.pe')->exists())->toBeTrue();
 });
+
+test('tenants:create-owner crea el dueño de un minimarket existente, sin duplicar ni tocar otro', function () {
+    $tienda = $this->createTenant('prueba');
+    $otra = $this->createTenant('vecina');
+    app(TenantContext::class)->run($tienda, fn () => $this->seed(SystemSeeder::class));
+
+    $this->artisan('tenants:create-owner', ['slug' => 'prueba', 'email' => 'Dueno@Tienda.pe', '--name' => 'Rosa'])
+        ->expectsOutputToContain('Dueño de «Prueba» creado')
+        ->assertSuccessful();
+    $this->artisan('tenants:create-owner', ['slug' => 'prueba', 'email' => 'dueno@tienda.pe'])->assertFailed();
+    $this->artisan('tenants:create-owner', ['slug' => 'no-existe', 'email' => 'x@tienda.pe'])->assertFailed();
+
+    [$dueno, $esRoot] = app(TenantContext::class)->run($tienda, function (): array {
+        $dueno = User::query()->where('email', 'dueno@tienda.pe')->sole();
+
+        return [$dueno, $dueno->hasRole('root')];
+    });
+    expect($esRoot)->toBeTrue()
+        ->and($dueno->email_verified_at)->not->toBeNull()
+        ->and($dueno->tenant_id)->toBe($tienda->id)
+        ->and(app(TenantContext::class)->run($otra, fn () => User::query()->where('email', 'dueno@tienda.pe')->exists()))->toBeFalse();
+});

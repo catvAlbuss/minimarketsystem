@@ -207,6 +207,13 @@ Hay dos caminos:
       php artisan tenants:create mitienda "Mi Tienda"
   ```
 
+  Luego crea su dueño (rol root; la contraseña se muestra una sola vez):
+
+  ```bash
+  docker compose -f compose.prod.yml --env-file .env.produccion exec app \
+      php artisan tenants:create-owner mitienda dueno@correo.com --name="Nombre"
+  ```
+
   Queda en `https://mitienda.minimarket.gespro.io`. El cron del paso 5 le pone HTTPS en menos de 10 minutos; para no esperar, ejecuta `sudo bash scripts/produccion/certificado.sh`.
 
 ## Paso 8 — Padrón de SUNAT (RUC gratis)
@@ -271,7 +278,7 @@ mm down                                 # detiene todo (los datos quedan en los 
 
 | Síntoma | Causa y solución |
 |---|---|
-| `502 Bad Gateway` | La app no está arriba o cambió el puerto. Revisa `mm ps` y `mm logs app`. El puerto de `.env.produccion` (`PUERTO_APP`) debe ser el mismo del sitio de Nginx. |
+| `502 Bad Gateway` | Si `/var/log/nginx/error.log` dice «upstream sent too big header», vuelve a ejecutar `certificado.sh` para instalar el sitio con el búfer de 32 KB. Si no, la app no está arriba o cambió el puerto. Revisa `mm ps` y `mm logs app`. El puerto de `.env.produccion` (`PUERTO_APP`) debe ser el mismo del sitio de Nginx. |
 | La app no arranca: «Configura TURNSTILE_SITE_KEY…» | Pon las llaves de Turnstile o `STOREFRONT_REQUIRE_CAPTCHA=false`. |
 | La app no arranca: «cookie de sesión debe ser Secure» | No definas `SESSION_DOMAIN` en `.env.produccion`. |
 | `404` en `{slug}.minimarket.gespro.io` | No existe un minimarket con ese slug (paso 7), o el DNS comodín no apunta al VPS (paso 1). |
