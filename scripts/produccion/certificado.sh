@@ -19,8 +19,23 @@ CORREO="${1:-${CERTBOT_EMAIL:-}}"
 WEBROOT=/var/www/html
 SITIO=/etc/nginx/sites-available/minimarket
 
+export PATH="/usr/local/sbin:/usr/sbin:/sbin:$PATH"
 command -v certbot > /dev/null || { apt-get update -qq && apt-get install -y -qq certbot; }
 mkdir -p "$WEBROOT/.well-known/acme-challenge"
+
+# Sin certificado todavía: primero solo el bloque del puerto 80 (sirve el desafío de Let's Encrypt). El
+# bloque 443 sin certificado rompería `nginx -t` para todos los sitios del VPS.
+if [ ! -f "/etc/letsencrypt/live/${DOMINIO}/fullchain.pem" ]; then
+    sed -e "s|__DOMINIO__|${DOMINIO}|g" -e "s|__PUERTO__|${PUERTO}|g" docker/produccion/nginx.conf.example \
+        | awk '{ print } /^}$/ { exit }' > "$SITIO"
+    ln -sfn "$SITIO" /etc/nginx/sites-enabled/minimarket
+    if nginx -t; then
+        systemctl reload nginx
+    else
+        rm -f /etc/nginx/sites-enabled/minimarket
+        echo "✘ nginx -t falló con el bloque HTTP; se quitó el sitio."; exit 1
+    fi
+fi
 
 # Nombres: dominio base, servicios y un subdominio por minimarket activo (máximo 100 por certificado).
 mapfile -t SLUGS < <(docker compose -f compose.prod.yml --env-file .env.produccion exec -T postgres \

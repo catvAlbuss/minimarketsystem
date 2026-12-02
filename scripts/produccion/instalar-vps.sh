@@ -80,7 +80,9 @@ fi
 paso "Construcción y despliegue (la primera vez tarda varios minutos)"
 bash scripts/produccion/desplegar.sh
 
-if [ "${NGINX:-$(command -v nginx > /dev/null && echo true || echo false)}" = "true" ]; then
+# Nginx vive en /usr/sbin, que no siempre está en el PATH de un usuario normal.
+hay_nginx() { command -v nginx > /dev/null || [ -x /usr/sbin/nginx ] || systemctl is-active --quiet nginx 2>/dev/null; }
+if [ "${NGINX:-$(hay_nginx && echo true || echo false)}" = "true" ]; then
     paso "Sitio de Nginx para ${DOMINIO} y *.${DOMINIO}"
     sed -e "s|__DOMINIO__|${DOMINIO}|g" -e "s|__PUERTO__|${PUERTO}|g" docker/produccion/nginx.conf.example > /tmp/minimarket.nginx
     if [ ! -f "/etc/letsencrypt/live/${DOMINIO}/fullchain.pem" ]; then
@@ -91,7 +93,7 @@ if [ "${NGINX:-$(command -v nginx > /dev/null && echo true || echo false)}" = "t
     fi
     sudo cp /tmp/minimarket.nginx /etc/nginx/sites-available/minimarket
     sudo ln -sfn /etc/nginx/sites-available/minimarket /etc/nginx/sites-enabled/minimarket
-    if sudo nginx -t; then
+    if sudo /usr/sbin/nginx -t; then
         sudo systemctl reload nginx
     else
         sudo rm -f /etc/nginx/sites-enabled/minimarket
