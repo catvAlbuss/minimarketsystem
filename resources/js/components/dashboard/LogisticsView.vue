@@ -56,7 +56,7 @@ const branchName = (id: number) =>
             <section class="space-y-3 xl:col-span-2">
                 <RoutePlate
                     title="Por reponer"
-                    :subtitle="`${data.low_stock.length} productos con 5 unidades o menos`"
+                    :subtitle="`${data.low_stock.length} productos en su mínimo o por debajo`"
                 >
                     <Link
                         href="/buys"

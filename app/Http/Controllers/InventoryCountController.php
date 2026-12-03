@@ -7,6 +7,7 @@ use App\Actions\Inventory\RecordCountScan;
 use App\Actions\Products\CreateProduct;
 use App\Catalog\BarcodeCatalog;
 use App\Catalog\ProductCodeResolver;
+use App\Catalog\SimilarProducts;
 use App\Concerns\HasBranchScope;
 use App\Models\Branch;
 use App\Models\Category;
@@ -60,6 +61,7 @@ class InventoryCountController extends Controller
                 ]),
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
             'canCreateProducts' => $request->user()->can('create products'),
+            'canEditProducts' => $request->user()->can('edit products'),
         ]);
     }
 
@@ -78,7 +80,7 @@ class InventoryCountController extends Controller
     }
 
     /** Un escaneo: suma unidades al producto, o avisa que el código no existe (con nombre sugerido). */
-    public function scan(Request $request, InventoryCount $count, ProductCodeResolver $resolver, BarcodeCatalog $catalog, RecordCountScan $record): JsonResponse
+    public function scan(Request $request, InventoryCount $count, ProductCodeResolver $resolver, BarcodeCatalog $catalog, SimilarProducts $similar, RecordCountScan $record): JsonResponse
     {
         $this->authorize('scan', $count);
         $data = $request->validate([
@@ -90,11 +92,16 @@ class InventoryCountController extends Controller
         if ($match === null) {
             $code = Barcode::normalize($data['code']);
 
+            $suggestion = $catalog->suggest($code);
+            $canAttach = Barcode::isValid($code) && $request->user()->can('edit products');
+
             return response()->json([
                 'status' => 'unknown',
                 'code' => $code,
                 'valid' => Barcode::isValid($code),
-                'suggestion' => $catalog->suggest($code),
+                'suggestion' => $suggestion,
+                // «¿Es otro sabor de…?» (docs/04 §10): solo quien puede editar la ficha del producto.
+                'similar' => $canAttach ? $similar->for($suggestion['name'] ?? null) : [],
             ]);
         }
 

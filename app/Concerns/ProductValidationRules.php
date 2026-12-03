@@ -16,6 +16,9 @@ trait ProductValidationRules
 {
     use HasBranchScope;
 
+    /** Sabores, packs y códigos de proveedor por producto. */
+    public const MAX_EXTRA_BARCODES = 30;
+
     /**
      * Reglas de la ficha del producto; el código cambia entre alta y edición.
      *
@@ -48,10 +51,13 @@ trait ProductValidationRules
             'tax_affectation' => ['nullable', 'in:10,20,30'],
             'unit_code' => ['nullable', 'in:NIU,KGM,LTR,ZZ'],
             'icbper' => ['nullable', 'boolean'],
-            // Códigos de barras adicionales (unidad, pack, proveedor), docs/04.
-            'barcodes' => ['nullable', 'array', 'max:10'],
+            // Desde cuántas unidades se avisa que hay poco (Compras, Tablero, caja). Por defecto, 5.
+            'low_stock_at' => ['nullable', 'integer', 'min:0', 'max:100000'],
+            // Otros códigos: sabores que se cobran igual, el pack (x6, x12) o el del proveedor, docs/04 §10.
+            'barcodes' => ['nullable', 'array', 'max:'.self::MAX_EXTRA_BARCODES],
             'barcodes.*.barcode' => ['required', 'string', 'max:32', 'distinct', $this->barcodeRule()],
             'barcodes.*.units_per_pack' => ['required', 'integer', 'min:1', 'max:1000'],
+            'barcodes.*.label' => ['nullable', 'string', 'max:40'],
         ];
     }
 

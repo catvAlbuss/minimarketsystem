@@ -126,6 +126,12 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->middleware(['permission:create products|edit products', 'throttle:inventory-scan'])
             ->name('products.barcode');
 
+        // «Es otro sabor de este»: el código nuevo se cobra como un producto que ya existe.
+        Route::post('products/{product}/barcodes', [ProductsController::class, 'attachBarcode'])
+            ->middleware(['permission:edit products', 'throttle:inventory-scan'])
+            ->whereNumber('product')
+            ->name('products.barcodes.attach');
+
         // Categoría nueva desde la ficha del producto.
         Route::post('categories/quick', [CategoryController::class, 'quickStore'])
             ->middleware('permission:create categories')

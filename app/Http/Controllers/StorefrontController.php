@@ -294,7 +294,7 @@ class StorefrontController extends Controller
             // Sin stock exacto (B3): disponibilidad y el máximo que se puede pedir de una vez.
             'availability' => match (true) {
                 (int) $product->stock <= 0 => 'out',
-                (int) $product->stock <= 5 => 'low',
+                (int) $product->stock <= (int) ($product->low_stock_at ?? 5) => 'low',
                 default => 'in_stock',
             },
             // Tope fijo por pedido, sin relación con el stock (no revela cuántas unidades quedan).

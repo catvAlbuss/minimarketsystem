@@ -10,6 +10,8 @@ export type PosProduct = {
     final_price: number;
     promotion_discount: number;
     stock: number;
+    /** Desde cuántas unidades se avisa que queda poco (lo define cada producto). */
+    low_stock_at?: number;
     category?: { id: number; name: string };
 };
 

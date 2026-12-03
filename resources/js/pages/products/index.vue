@@ -41,6 +41,9 @@ import ImageField from '@/components/catalog/ImageField.vue';
 import ImageThumb from '@/components/catalog/ImageThumb.vue';
 import LoadFailed from '@/components/catalog/LoadFailed.vue';
 import MoneyField from '@/components/catalog/MoneyField.vue';
+import SameProductHint, {
+    type SimilarProduct,
+} from '@/components/catalog/SameProductHint.vue';
 import SearchField from '@/components/catalog/SearchField.vue';
 import StateBadge from '@/components/catalog/StateBadge.vue';
 import StockBadge from '@/components/catalog/StockBadge.vue';
@@ -85,7 +88,12 @@ type Products = {
     unit_code?: UnitCode | null;
     icbper?: boolean | number | null;
     category?: Category | null;
-    barcodes?: { barcode: string; units_per_pack: number }[];
+    low_stock_at?: number;
+    barcodes?: {
+        barcode: string;
+        units_per_pack: number;
+        label?: string | null;
+    }[];
 };
 
 type PaginatedProducts = {
@@ -240,8 +248,14 @@ const form = useForm({
     tax_affectation: '10' as TaxAffectation,
     unit_code: 'NIU' as UnitCode,
     icbper: false,
-    // Códigos de barras adicionales: EAN de la unidad, del pack (x6, x12) o del proveedor.
-    barcodes: [] as { barcode: string; units_per_pack: number }[],
+    // Desde cuántas unidades avisar que queda poco (Compras, Tablero y caja).
+    low_stock_at: 5 as number | '',
+    // Sabores y empaques que se cobran igual: otro sabor, el pack (x6, x12) o el código del proveedor.
+    barcodes: [] as {
+        barcode: string;
+        units_per_pack: number;
+        label: string;
+    }[],
     branch_id: props.stock_branch_id,
     // Saldo visto al abrir la ficha: el servidor no sobrescribe uno que cambió mientras tanto.
     expected_stock: null as number | null,
@@ -271,6 +285,7 @@ const resetForm = (): void => {
     currentImage.value = null;
     codeOwner.value = null;
     suggestionSource.value = null;
+    newCode.value = null;
     newCategoryOpen.value = false;
 };
 
@@ -283,6 +298,7 @@ const startEdit = (products: Products): void => {
     editingId.value = products.id;
     codeOwner.value = null;
     suggestionSource.value = null;
+    newCode.value = null;
     newCategoryOpen.value = false;
     form.clearErrors();
     form.id_categories =
@@ -303,9 +319,11 @@ const startEdit = (products: Products): void => {
     form.unit_code = products.unit_code ?? 'NIU';
     form.icbper = Boolean(products.icbper);
     form.branch_id = props.stock_branch_id;
+    form.low_stock_at = products.low_stock_at ?? 5;
     form.barcodes = (products.barcodes ?? []).map((b) => ({
         barcode: b.barcode,
         units_per_pack: b.units_per_pack,
+        label: b.label ?? '',
     }));
     currentImage.value = products.image ?? null;
     sheetOpen.value = true;
@@ -395,6 +413,7 @@ type BarcodeLookup = {
         brand: string | null;
         source: 'openfoodfacts' | 'hyper';
     } | null;
+    similar: SimilarProduct[];
 };
 
 const lookupBarcode = async (code: string): Promise<BarcodeLookup | null> => {
@@ -439,6 +458,53 @@ const openExisting = (product: { id: number; code: string }): void => {
 };
 
 const suggestionSource = ref<string | null>(null);
+// Código nuevo recién consultado: arriba del alta se pregunta «¿Es otro sabor de…?».
+const newCode = ref<{
+    code: string;
+    suggestedName: string | null;
+    similar: SimilarProduct[];
+} | null>(null);
+const showSameProductHint = computed(
+    () =>
+        !isEditing.value &&
+        newCode.value !== null &&
+        newCode.value.code === form.code.trim().toUpperCase(),
+);
+
+const rememberNewCode = (lookup: BarcodeLookup): void => {
+    newCode.value = lookup.valid
+        ? {
+              code: lookup.code,
+              suggestedName: lookup.suggestion?.name ?? null,
+              similar: lookup.similar ?? [],
+          }
+        : null;
+};
+
+const onSameProduct = (product: SimilarProduct, label: string | null): void => {
+    sheetOpen.value = false;
+    alerts.toast(
+        `Listo: ${label ? `«${label}» ` : 'este código '}se cobra como «${product.name}».`,
+    );
+    router.reload({ only: ['products'] });
+};
+
+/** «Otro tamaño»: se copian los datos del parecido; solo cambia el nombre y el precio. */
+const copyFrom = (product: SimilarProduct): void => {
+    form.name = product.name;
+    form.unit_price = product.unit_price;
+    form.id_categories = product.id_categories ?? form.id_categories;
+    form.cost_price = product.cost_price ?? null;
+    form.tax_affectation = product.tax_affectation ?? '10';
+    form.unit_code = product.unit_code ?? 'NIU';
+    newCode.value = null;
+    suggestionSource.value = `Copiado de «${product.name}»: cambia el tamaño en el nombre y el precio.`;
+    nextTick(() => {
+        const name = document.getElementById('name') as HTMLInputElement | null;
+        name?.focus();
+        name?.select();
+    });
+};
 const codeOwner = ref<{ id: number; code: string; name: string } | null>(null);
 const checkingCode = ref(false);
 
@@ -471,20 +537,61 @@ const checkCode = async (): Promise<void> => {
 
         return;
     }
+    rememberNewCode(lookup);
     applySuggestion(lookup);
     focusField(form.name.trim() === '' ? 'name' : 'unit_price');
 };
 
+/** Un código escaneado dentro de la ficha va a «Sabores y empaques» (si no es de otro producto). */
+const addScannedBarcode = async (code: string): Promise<void> => {
+    const normalized = code.trim().toUpperCase();
+    if (
+        normalized === form.code.trim().toUpperCase() ||
+        form.barcodes.some((b) => b.barcode.trim().toUpperCase() === normalized)
+    ) {
+        alerts.toast('Ese código ya está en esta ficha.', 'info');
+
+        return;
+    }
+    const lookup = await lookupBarcode(normalized);
+    if (lookup?.product && lookup.product.id !== editingId.value) {
+        alerts.toast(`Ese código es de «${lookup.product.name}».`, 'warning');
+
+        return;
+    }
+    const empty = form.barcodes.findIndex((b) => b.barcode.trim() === '');
+    const index = empty >= 0 ? empty : form.barcodes.length;
+    if (empty < 0) {
+        form.barcodes.push({ barcode: '', units_per_pack: 1, label: '' });
+    }
+    form.barcodes[index].barcode = normalized;
+    nextTick(() => document.getElementById(`extra-label-${index}`)?.focus());
+};
+
+/** Enter en un código de «Sabores y empaques»: avisa si es de otro producto y pasa al nombre corto. */
+const checkExtraCode = async (index: number): Promise<void> => {
+    const row = form.barcodes[index];
+    const code = row?.barcode.trim().toUpperCase();
+    if (!code) {
+        return;
+    }
+    const lookup = await lookupBarcode(code);
+    if (lookup?.product && lookup.product.id !== editingId.value) {
+        alerts.toast(`Ese código es de «${lookup.product.name}».`, 'warning');
+
+        return;
+    }
+    nextTick(() => document.getElementById(`extra-label-${index}`)?.focus());
+};
+
 const onScan = async (code: string): Promise<void> => {
     if (sheetOpen.value) {
-        if (!isEditing.value) {
+        // Alta sin código: es el código principal. Si ya tiene, es otro sabor o empaque de esta ficha.
+        if (!isEditing.value && form.code.trim() === '') {
             form.code = code;
             await checkCode();
         } else {
-            alerts.toast(
-                'Cierra esta ficha para escanear otro producto.',
-                'info',
-            );
+            await addScannedBarcode(code);
         }
 
         return;
@@ -517,6 +624,7 @@ const onScan = async (code: string): Promise<void> => {
     }
     openCreate();
     form.code = lookup.code;
+    rememberNewCode(lookup);
     applySuggestion(lookup);
     focusField(form.name.trim() === '' ? 'name' : 'unit_price');
 };
@@ -603,7 +711,11 @@ const UNIT_OPTIONS: { value: UnitCode; label: string }[] = [
     { value: 'ZZ', label: 'Servicio' },
 ];
 
-const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
+const addBarcode = (): void => {
+    form.barcodes.push({ barcode: '', units_per_pack: 1, label: '' });
+    const index = form.barcodes.length - 1;
+    nextTick(() => document.getElementById(`extra-code-${index}`)?.focus());
+};
 </script>
 
 <template>
@@ -809,10 +921,14 @@ const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
                                                             p.barcodes?.length
                                                         "
                                                     >
-                                                        · +{{
-                                                            p.barcodes.length
-                                                        }}
-                                                        códigos</span
+                                                        ·
+                                                        {{ p.barcodes.length }}
+                                                        {{
+                                                            p.barcodes
+                                                                .length === 1
+                                                                ? 'sabor o empaque'
+                                                                : 'sabores o empaques'
+                                                        }}</span
                                                     >
                                                 </p>
                                             </div>
@@ -886,7 +1002,10 @@ const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
                                         >
                                     </td>
                                     <td class="px-4 py-2.5">
-                                        <StockBadge :stock="p.stock" />
+                                        <StockBadge
+                                            :stock="p.stock"
+                                            :low-at="p.low_stock_at"
+                                        />
                                     </td>
                                     <td class="px-4 py-2.5">
                                         <ExpiryBadge
@@ -970,7 +1089,10 @@ const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
                                     <span
                                         class="mt-1 flex flex-wrap items-center gap-2 text-sm"
                                     >
-                                        <StockBadge :stock="p.stock" />
+                                        <StockBadge
+                                            :stock="p.stock"
+                                            :low-at="p.low_stock_at"
+                                        />
                                         <ExpiryBadge
                                             v-if="p.expiration_date"
                                             :date="p.expiration_date"
@@ -1028,6 +1150,15 @@ const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
                 novalidate
                 @submit.prevent="submit"
             >
+                <SameProductHint
+                    v-if="showSameProductHint && newCode"
+                    :code="newCode.code"
+                    :suggested-name="newCode.suggestedName"
+                    :similar="newCode.similar"
+                    @attached="onSameProduct"
+                    @copy="copyFrom"
+                />
+
                 <!-- Lo básico -->
                 <fieldset class="grid gap-4 sm:grid-cols-2">
                     <legend class="plate-title mb-3 text-lg">Lo básico</legend>
@@ -1375,6 +1506,23 @@ const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
                         />
                     </FieldBlock>
                     <FieldBlock
+                        label="Avísame cuando queden"
+                        for="low_stock_at"
+                        hint="Unidades o menos. Aparece en «Para reponer» de Compras y en el Tablero."
+                        :error="errors.low_stock_at"
+                    >
+                        <input
+                            id="low_stock_at"
+                            v-model.number="form.low_stock_at"
+                            type="number"
+                            inputmode="numeric"
+                            min="0"
+                            aria-describedby="low_stock_at-hint"
+                            :aria-invalid="!!errors.low_stock_at || undefined"
+                            :class="[fieldClass, 'text-right tabular-nums']"
+                        />
+                    </FieldBlock>
+                    <FieldBlock
                         label="Fecha de vencimiento"
                         for="expiration_date"
                         optional
@@ -1392,40 +1540,54 @@ const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
                     </FieldBlock>
                 </fieldset>
 
-                <!-- Códigos de barras adicionales -->
+                <!-- Sabores y empaques que se cobran igual (docs/04 §10) -->
                 <fieldset class="space-y-3">
                     <legend class="plate-title mb-1 text-lg">
-                        Otros códigos de barras
+                        Sabores y empaques que se cobran igual
                     </legend>
                     <p class="text-sm text-muted-foreground">
-                        El código principal ya se escanea. Agrega el del pack
-                        (con cuántas unidades trae) o el del proveedor.
+                        Escanea otro sabor (mismo precio y mismo stock) o el
+                        código del pack: en «Trae» pon cuántas unidades
+                        descuenta.
                     </p>
                     <div
                         v-for="(barcode, index) in form.barcodes"
                         :key="index"
-                        class="flex items-end gap-2"
+                        class="grid grid-cols-[minmax(0,1fr)_5rem_auto] items-end gap-2 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_5.5rem_auto]"
                     >
-                        <label class="grid min-w-0 flex-1 gap-1.5">
-                            <span :class="labelClass"
-                                >Código {{ index + 1 }}</span
-                            >
+                        <label class="col-span-3 grid gap-1.5 sm:col-span-1">
+                            <span :class="labelClass">Código</span>
                             <input
+                                :id="`extra-code-${index}`"
                                 v-model="barcode.barcode"
                                 type="text"
                                 inputmode="numeric"
                                 autocomplete="off"
-                                placeholder="7750182006088"
+                                placeholder="Escanea aquí"
+                                data-scan-target
                                 :aria-invalid="
                                     !!errors[`barcodes.${index}.barcode`] ||
                                     undefined
                                 "
                                 :class="[fieldClass, 'tabular-nums']"
+                                @keydown.enter.prevent="checkExtraCode(index)"
+                            />
+                        </label>
+                        <label class="grid gap-1.5">
+                            <span :class="labelClass">Sabor o empaque</span>
+                            <input
+                                :id="`extra-label-${index}`"
+                                v-model="barcode.label"
+                                type="text"
+                                maxlength="40"
+                                autocomplete="off"
+                                placeholder="Ej.: Fresa"
+                                :class="fieldClass"
                                 @keydown.enter.prevent
                             />
                         </label>
-                        <label class="grid w-28 shrink-0 gap-1.5">
-                            <span :class="labelClass">Unidades</span>
+                        <label class="grid gap-1.5">
+                            <span :class="labelClass">Trae</span>
                             <input
                                 v-model.number="barcode.units_per_pack"
                                 type="number"
@@ -1438,10 +1600,10 @@ const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
                             type="button"
                             variant="ghost"
                             class="size-11 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                            :aria-label="`Quitar código ${index + 1}`"
+                            :aria-label="`Quitar ${barcode.label || `código ${index + 1}`}`"
                             @click="form.barcodes.splice(index, 1)"
                         >
-                            <Trash2 aria-hidden="true" />
+                            <X aria-hidden="true" />
                         </Button>
                     </div>
                     <InputError
@@ -1450,13 +1612,14 @@ const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
                         :message="message"
                     />
                     <Button
-                        v-if="form.barcodes.length < 10"
+                        v-if="form.barcodes.length < 30"
                         type="button"
                         variant="outline"
                         :class="touchButton"
                         @click="addBarcode"
                     >
-                        <Plus aria-hidden="true" /> Agregar código
+                        <ScanLine aria-hidden="true" /> Escanea otro sabor o
+                        empaque
                     </Button>
                 </fieldset>
 

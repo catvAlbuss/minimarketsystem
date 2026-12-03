@@ -43,12 +43,13 @@ class Products extends Model
         'tax_affectation',
         'unit_code',
         'icbper',
+        'low_stock_at',
     ];
 
     /** Precio final al público: IGV incluido y promoción aplicada (App\Support\Pricing). */
     protected function casts(): array
     {
-        return ['stock' => 'integer'];
+        return ['stock' => 'integer', 'low_stock_at' => 'integer'];
     }
 
     protected function finalPrice(): Attribute
@@ -171,6 +172,7 @@ class Products extends Model
             $this->barcodes()->create([
                 'barcode' => Barcode::normalize($barcode['barcode']),
                 'units_per_pack' => (int) $barcode['units_per_pack'],
+                'label' => filled($barcode['label'] ?? null) ? trim((string) $barcode['label']) : null,
             ]);
         }
     }

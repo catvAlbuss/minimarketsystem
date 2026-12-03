@@ -17,7 +17,9 @@ const icon = computed(() => categoryIcon(props.product.category?.name));
 const soldOut = computed(() => props.product.stock <= 0);
 const remaining = computed(() => props.product.stock - props.inCart);
 const lowStock = computed(
-    () => !soldOut.value && props.product.stock <= LOW_STOCK,
+    () =>
+        !soldOut.value &&
+        props.product.stock <= (props.product.low_stock_at ?? LOW_STOCK),
 );
 </script>
 

@@ -59,6 +59,7 @@ final class UpdateProductRequest extends FormRequest
             'tax_affectation' => (string) $product->tax_affectation,
             'unit_code' => (string) $product->unit_code,
             'icbper' => (bool) $product->icbper,
+            'low_stock_at' => (int) $product->low_stock_at,
         ];
         $sent = [
             'id_categories' => (string) ($this->input('id_categories') ?: $product->id_categories),
@@ -74,13 +75,14 @@ final class UpdateProductRequest extends FormRequest
             'tax_affectation' => (string) ($this->input('tax_affectation') ?? $product->tax_affectation),
             'unit_code' => (string) ($this->input('unit_code') ?? $product->unit_code),
             'icbper' => $this->has('icbper') ? $this->boolean('icbper') : (bool) $product->icbper,
+            'low_stock_at' => $this->filled('low_stock_at') ? $this->integer('low_stock_at') : (int) $product->low_stock_at,
         ];
 
         if ($this->has('barcodes')) {
-            $currentCodes = $product->barcodes()->get(['barcode', 'units_per_pack'])
-                ->map(fn ($b) => $b->barcode.'x'.$b->units_per_pack)->sort()->values()->all();
+            $currentCodes = $product->barcodes()->get(['barcode', 'units_per_pack', 'label'])
+                ->map(fn ($b) => $b->barcode.'x'.$b->units_per_pack.'|'.$b->label)->sort()->values()->all();
             $sentCodes = collect($this->input('barcodes', []))
-                ->map(fn ($b) => Barcode::normalize((string) ($b['barcode'] ?? '')).'x'.(int) ($b['units_per_pack'] ?? 1))->sort()->values()->all();
+                ->map(fn ($b) => Barcode::normalize((string) ($b['barcode'] ?? '')).'x'.(int) ($b['units_per_pack'] ?? 1).'|'.trim((string) ($b['label'] ?? '')))->sort()->values()->all();
             if ($currentCodes !== $sentCodes) {
                 return true;
             }

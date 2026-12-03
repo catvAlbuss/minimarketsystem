@@ -126,3 +126,27 @@ Problema: con más de 1 000 productos, contar a mano toma unos 3 días. La meta 
 - Tabla global sin RLS a propósito: la sugerencia necesita contar entre minimarkets.
 - Orden de la sugerencia: Open Food Facts (con marca y foto) → el nombre en el que coinciden **al menos 2 minimarkets** (se agrupa sin distinguir mayúsculas ni espacios dobles). Un nombre usado por una sola tienda no se propaga, así un error de tipeo no llega a las demás.
 - Con cada minimarket nuevo el catálogo crece solo: es la ventaja propia de Hyper frente a un sistema aislado.
+
+## 10. Productos repetitivos: sabores, tamaños y mínimo por producto (2026-12-03)
+
+Problema: la Casino de S/ 1 viene en 6 sabores, el cereal en 3, la gaseosa en 500 ml, 1 L y 3 L. Registrar cada uno es tedioso y el dueño no es experto. La regla se le presenta en sus palabras:
+
+> **¿Cuesta lo mismo y es del mismo tamaño?** Es el mismo producto, aunque cambie el sabor. **¿Cuesta distinto o es otro tamaño?** Es otro producto.
+
+**«¿Es otro sabor de algo que ya vendes?»** (`SameProductHint.vue`, en Productos y en el Conteo):
+
+- Aparece arriba del alta de un código nuevo, **sin bloquearla**: si se ignora, el alta sigue normal.
+- El sistema ofrece hasta 3 productos parecidos (`App\Catalog\SimilarProducts`): compara el nombre sugerido (Open Food Facts o el catálogo de Hyper) con el catálogo, palabra por palabra y sin tildes. Si no hay nombre sugerido, ofrece el último producto registrado, porque lo normal es escanear los sabores uno tras otro.
+- **«Sí, otro sabor»**: pide un nombre corto (sugiere la palabra que diferencia, como «Fresa») y agrega el código al producto (`POST /products/{product}/barcodes`, permiso `edit products` y `ProductsPolicy@update`). Desde ese momento se cobra con el mismo precio y descuenta del mismo stock. En el Conteo, además, ese escaneo se cuenta ahí mismo.
+- **«Otro tamaño»**: el alta copia la categoría, el precio, el costo y los datos de facturación del parecido. Solo cambia el tamaño en el nombre y el precio.
+
+**En la ficha**, «Otros códigos de barras» pasa a llamarse **«Sabores y empaques que se cobran igual»**:
+
+- Cada código lleva un nombre corto (`product_barcodes.label`: Fresa, Pack x6) y «Trae» (unidades que descuenta).
+- Con la ficha abierta, escanear agrega una fila; si el código es de otro producto, avisa y no lo agrega.
+- Hasta 30 por producto.
+- La lista de productos muestra «N sabores o empaques».
+
+**Mínimo por producto** (`products.low_stock_at`, 5 por defecto): campo «Avísame cuando queden» en la ficha. Reemplaza al 5 fijo en «Para reponer» de Compras, en el Tablero, en la caja y en la tienda online («quedan pocos»).
+
+**Pendiente (etapa siguiente, según lo que pida la tienda)**: grupos con **stock por sabor**. Cada sabor sería un producto unido a un grupo, con precio del grupo, alertas agrupadas («Casino: se acabó Menta»), compras escaneando cada sabor y selector de sabor en la tienda online. Se le preguntaría al dueño una sola vez por grupo: «¿Quieres saber cuántos quedan de cada sabor?».

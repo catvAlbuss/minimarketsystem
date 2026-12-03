@@ -46,7 +46,8 @@ class DashboardController extends Controller
         $salesQ = Sale::query();
         // Productos del catálogo; con sucursal, los que ella maneja (ADR-010).
         $productsQ = Products::query()->where('state', 'active');
-        $stockQ = InventoryStock::query()->whereHas('product', fn ($q) => $q->where('state', 'active'));
+        // Stock bajo: hasta el mínimo de cada producto (low_stock_at), no un número fijo.
+        $stockQ = InventoryStock::query()->whereHas('product', fn ($q) => $q->where('state', 'active')->whereColumn('inventory_stocks.quantity', '<=', 'products.low_stock_at'));
         $buysQ = Buy::query();
 
         if (! $isGlobal) {
@@ -70,7 +71,7 @@ class DashboardController extends Controller
                 'today_revenue' => round((float) $today->revenue, 2),
                 'month_revenue' => round((float) $monthRevenue, 2),
                 // Global: filas de sucursal con stock bajo (un producto puede faltar en varias sedes).
-                'low_stock' => (clone $stockQ)->where('quantity', '<=', 5)->count(),
+                'low_stock' => (clone $stockQ)->count(),
                 'total_products' => (clone $productsQ)->count(),
                 'with_discount' => (clone $productsQ)->where('promotion_discount', '>', 0)->count(),
             ];
@@ -197,10 +198,10 @@ class DashboardController extends Controller
             'low_stock' => InventoryStock::query()
                 ->join('products', 'products.id', '=', 'inventory_stocks.product_id')
                 ->whereNull('products.deleted_at')->where('products.state', 'active')
-                ->where('inventory_stocks.quantity', '<=', 5)
+                ->whereColumn('inventory_stocks.quantity', '<=', 'products.low_stock_at')
                 ->when($branchId, fn ($q) => $q->where('inventory_stocks.branch_id', $branchId))
                 ->orderBy('inventory_stocks.quantity')->orderBy('products.name')->limit(12)
-                ->get(['products.id', 'products.name', 'products.code', 'inventory_stocks.quantity', 'inventory_stocks.branch_id']),
+                ->get(['products.id', 'products.name', 'products.code', 'products.low_stock_at', 'inventory_stocks.quantity', 'inventory_stocks.branch_id']),
             'in_transit' => StockTransfer::query()->where('status', StockTransfer::SENT)
                 ->when($branchId, fn ($q) => $q->where(fn ($q) => $q->where('to_branch_id', $branchId)->orWhere('from_branch_id', $branchId)))
                 ->with(['fromBranch:id,name', 'toBranch:id,name'])->withCount('items')->latest('id')->limit(8)

@@ -42,7 +42,7 @@ class BuyController extends Controller
             ? User::query()->staff()->get(['id', 'name', 'lastname'])
             : User::where('branch_id', $this->currentBranchId())->get(['id', 'name', 'lastname']);
 
-        // Products with low stock (<=5) to suggest reorders. Status: 0 -> 'red', 1-5 -> 'yellow'
+        // Productos con poco stock (hasta su mínimo, low_stock_at) para reponer: 0 → 'red', el resto → 'yellow'.
         // Lista de trabajo para reponer: los más urgentes primero y con tope (con un catálogo grande
         // eran miles de productos con todas sus columnas en cada carga, Fase 2.4).
         // Por sucursal (ADR-010): la del usuario, o la que elige un usuario global (por defecto, la primera).
@@ -53,12 +53,12 @@ class BuyController extends Controller
         $lowStockProducts = InventoryStock::query()
             ->join('products', 'products.id', '=', 'inventory_stocks.product_id')
             ->whereNull('products.deleted_at')
-            ->where('inventory_stocks.quantity', '<=', 5)
+            ->whereColumn('inventory_stocks.quantity', '<=', 'products.low_stock_at')
             ->where('inventory_stocks.branch_id', $stockBranchId)
             ->orderBy('inventory_stocks.quantity')
             ->orderBy('products.name')
             ->limit(self::LOW_STOCK_LIMIT)
-            ->get(['products.id', 'products.code', 'products.name', 'products.unit_price', 'inventory_stocks.quantity as stock', 'inventory_stocks.branch_id'])
+            ->get(['products.id', 'products.code', 'products.name', 'products.unit_price', 'products.low_stock_at', 'inventory_stocks.quantity as stock', 'inventory_stocks.branch_id'])
             ->map(function ($p) {
                 $p->reorder_level = $p->stock === 0 ? 'red' : 'yellow';
 

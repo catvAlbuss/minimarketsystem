@@ -6,7 +6,9 @@ use App\Actions\Products\CreateProduct;
 use App\Actions\Products\UpdateProduct;
 use App\Catalog\BarcodeCatalog;
 use App\Catalog\ProductCodeResolver;
+use App\Catalog\SimilarProducts;
 use App\Concerns\HasBranchScope;
+use App\Http\Requests\Products\AttachProductBarcodeRequest;
 use App\Http\Requests\Products\StoreProductRequest;
 use App\Http\Requests\Products\UpdateProductRequest;
 use App\Models\Category;
@@ -14,6 +16,7 @@ use App\Models\Products;
 use App\Support\Barcode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class ProductsController extends Controller
@@ -97,7 +100,7 @@ class ProductsController extends Controller
      * Un código escaneado en Productos (docs/04 §4): si ya es de un producto, cuál; si es nuevo, el
      * nombre sugerido por el catálogo por EAN (Open Food Facts y lo que registran otros minimarkets).
      */
-    public function barcode(Request $request, ProductCodeResolver $resolver, BarcodeCatalog $catalog): JsonResponse
+    public function barcode(Request $request, ProductCodeResolver $resolver, BarcodeCatalog $catalog, SimilarProducts $similar): JsonResponse
     {
         $code = Barcode::normalize((string) $request->validate(['code' => ['required', 'string', 'max:64']])['code']);
         $match = $resolver->resolve($code);
@@ -107,8 +110,39 @@ class ProductsController extends Controller
             'code' => $code,
             'valid' => Barcode::isValid($code),
             'product' => $product?->only(['id', 'code', 'name']),
-            'suggestion' => $product === null ? $catalog->suggest($code) : null,
+            'suggestion' => $suggestion = ($product === null ? $catalog->suggest($code) : null),
+            // «¿Es otro sabor de…?»: los parecidos, para responder con un toque (docs/04 §10).
+            'similar' => $product === null && Barcode::isValid($code) ? $similar->for($suggestion['name'] ?? null) : [],
         ]);
+    }
+
+    /**
+     * «Es otro sabor de este» (docs/04 §10): el código nuevo se cobra como este producto, con su mismo
+     * precio y su mismo stock. Queda en «Sabores y empaques» de la ficha, con su nombre corto.
+     */
+    public function attachBarcode(AttachProductBarcodeRequest $request): JsonResponse
+    {
+        $product = $request->product();
+        $code = Barcode::normalize($request->validated('code'));
+
+        if ($code === Barcode::normalize((string) $product->code)) {
+            throw ValidationException::withMessages(['code' => 'Ese ya es el código principal de este producto.']);
+        }
+        if ($product->barcodes()->where('barcode', '!=', $code)->count() >= AttachProductBarcodeRequest::MAX_EXTRA_BARCODES) {
+            throw ValidationException::withMessages(['code' => 'Este producto ya tiene '.AttachProductBarcodeRequest::MAX_EXTRA_BARCODES.' sabores o empaques.']);
+        }
+
+        $label = trim((string) $request->validated('label'));
+        $product->barcodes()->updateOrCreate(['barcode' => $code], [
+            'units_per_pack' => (int) ($request->validated('units_per_pack') ?? 1),
+            'label' => $label === '' ? null : $label,
+        ]);
+
+        return response()->json([
+            'product' => $product->only(['id', 'code', 'name']),
+            'code' => $code,
+            'label' => $label === '' ? null : $label,
+        ], 201);
     }
 
     public function store(StoreProductRequest $request, CreateProduct $createProduct)

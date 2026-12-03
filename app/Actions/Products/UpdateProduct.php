@@ -65,13 +65,15 @@ final class UpdateProduct
                 'image' => $imagePath,
                 'unit_price' => $data['unit_price'],
                 'higher_price' => $data['higher_price'],
-                'expiration_date' => $data['expiration_date'],
+                // Opcional: si no llega, se conserva; si llega vacía, se borra.
+                'expiration_date' => array_key_exists('expiration_date', $data) ? $data['expiration_date'] : $product->expiration_date,
                 'promotion_discount' => $data['promotion_discount'],
                 'state' => $data['state'],
                 'cost_price' => $data['cost_price'] ?? $product->cost_price,
                 'tax_affectation' => $data['tax_affectation'] ?? $product->tax_affectation,
                 'unit_code' => $data['unit_code'] ?? $product->unit_code,
                 'icbper' => $data['icbper'] ?? $product->icbper,
+                'low_stock_at' => $data['low_stock_at'] ?? $product->low_stock_at,
             ]);
             if (array_key_exists('barcodes', $data)) {
                 $product->syncBarcodes($data['barcodes'] ?? []);

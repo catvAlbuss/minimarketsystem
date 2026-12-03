@@ -416,7 +416,7 @@ const deleteBuy = async (buy: Buy): Promise<void> => {
                     :ink="branchInk"
                     :subtitle="
                         lowStockProducts.length === 0
-                            ? 'Nada por reponer: todo tiene más de 5 unidades.'
+                            ? 'Nada por reponer: todo está por encima de su mínimo.'
                             : `${outOfStockProducts.length} agotados y ${lowStockProducts.length - outOfStockProducts.length} con 5 o menos${stockBranchName ? ` en ${stockBranchName}` : ''}.`
                     "
                 >
@@ -812,7 +812,7 @@ const deleteBuy = async (buy: Buy): Promise<void> => {
                     <EmptyBlock
                         :icon="PackageCheck"
                         title="Todo con stock"
-                        text="Cuando un producto baje a 5 unidades o menos aparecerá aquí para pedirlo."
+                        text="Cuando un producto llegue a su mínimo (en su ficha: «Avísame cuando queden») aparecerá aquí para pedirlo."
                     />
                 </div>
             </section>

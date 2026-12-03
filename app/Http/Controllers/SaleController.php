@@ -53,7 +53,7 @@ class SaleController extends Controller
             : $this->currentBranchId();
 
         $catalog = fn () => Products::query()
-            ->select(['id', 'id_categories', 'code', 'name', 'description', 'unit_price', 'promotion_discount', 'image', 'state'])
+            ->select(['id', 'id_categories', 'code', 'name', 'description', 'unit_price', 'promotion_discount', 'image', 'state', 'low_stock_at'])
             ->with('category:id,name')
             // Catálogo compartido, stock de la sucursal (ADR-010).
             ->inBranch((int) $branchId)
@@ -100,7 +100,7 @@ class SaleController extends Controller
 
         $match = $resolver->resolve($data['code']);
         $product = $match === null ? null : Products::query()
-            ->select(['id', 'id_categories', 'code', 'name', 'description', 'unit_price', 'promotion_discount', 'image', 'state'])
+            ->select(['id', 'id_categories', 'code', 'name', 'description', 'unit_price', 'promotion_discount', 'image', 'state', 'low_stock_at'])
             ->with('category:id,name')
             ->inBranch($branchId)
             ->whereKey($match['product_id'])

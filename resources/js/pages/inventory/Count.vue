@@ -19,6 +19,9 @@ import {
     touchButton,
 } from '@/components/catalog/fields';
 import ImageThumb from '@/components/catalog/ImageThumb.vue';
+import SameProductHint, {
+    type SimilarProduct,
+} from '@/components/catalog/SameProductHint.vue';
 import { useFlashToast } from '@/components/catalog/useFlashToast';
 import RoutePlate from '@/components/hyper/RoutePlate.vue';
 import InputError from '@/components/InputError.vue';
@@ -68,6 +71,7 @@ type ScanResult =
           code: string;
           valid: boolean;
           suggestion: Suggestion | null;
+          similar?: SimilarProduct[];
       };
 
 const props = defineProps<{
@@ -85,6 +89,7 @@ const props = defineProps<{
     }[];
     categories: { id: number; name: string }[];
     canCreateProducts: boolean;
+    canEditProducts?: boolean;
 }>();
 
 const breadcrumbs: BreadcrumbItem[] = [
@@ -302,6 +307,7 @@ const newProduct = reactive({
     code: '',
     valid: true,
     suggestion: null as Suggestion | null,
+    similar: [] as SimilarProduct[],
     name: '',
     unit_price: '' as number | '',
     counted: 1 as number | '',
@@ -322,6 +328,7 @@ const openNewProduct = (
         code: result.code,
         valid: result.valid,
         suggestion: result.suggestion,
+        similar: result.similar ?? [],
         name: result.suggestion?.name ?? '',
         unit_price: '',
         counted: units,
@@ -334,6 +341,28 @@ const openNewProduct = (
     nextTick(() =>
         (newProduct.name ? priceInput.value : nameInput.value)?.focus(),
     );
+};
+
+/** «Sí, otro sabor»: el código ya se cobra como ese producto; se cuenta ahí mismo. */
+const onSameProduct = (product: SimilarProduct, label: string | null) => {
+    const units = newProduct.counted === '' ? 1 : Number(newProduct.counted);
+    newProduct.open = false;
+    alerts.toast(
+        `${label ? `«${label}»` : 'El código'} se cuenta como «${product.name}».`,
+    );
+    void send(newProduct.code, Math.max(1, units));
+};
+
+/** «Otro tamaño»: se copian categoría y precio del parecido; solo cambia el nombre y el precio. */
+const copyFrom = (product: SimilarProduct) => {
+    newProduct.name = product.name;
+    newProduct.unit_price = Number(product.unit_price);
+    newProduct.id_categories = product.id_categories ?? '';
+    newProduct.similar = [];
+    nextTick(() => {
+        nameInput.value?.focus();
+        nameInput.value?.select();
+    });
 };
 
 const closeNewProduct = () => {
@@ -885,6 +914,19 @@ const diffClass = (value: number) =>
                                     </p>
                                 </div>
                             </div>
+
+                            <SameProductHint
+                                v-if="
+                                    newProduct.valid &&
+                                    (newProduct.similar.length > 0 ||
+                                        canEditProducts)
+                                "
+                                :code="newProduct.code"
+                                :suggested-name="newProduct.suggestion?.name"
+                                :similar="newProduct.similar"
+                                @attached="onSameProduct"
+                                @copy="copyFrom"
+                            />
 
                             <p v-if="!canCreateProducts" class="text-sm">
                                 Tu usuario no puede crear productos. Anota el
