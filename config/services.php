@@ -70,4 +70,9 @@ return [
     ],
     'payments_driver' => env('PAYMENTS_DRIVER', 'culqi'),
 
+    // Nombres de productos por código de barras para el alta rápida (docs/04 §8). Gratuito, sin clave.
+    'openfoodfacts' => [
+        'base_url' => env('OPENFOODFACTS_URL', 'https://world.openfoodfacts.org'),
+    ],
+
 ];

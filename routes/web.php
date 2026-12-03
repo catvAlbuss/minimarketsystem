@@ -10,6 +10,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\ImpersonationController;
 use App\Http\Controllers\InventoryController;
+use App\Http\Controllers\InventoryCountController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OrderTrackingController;
 use App\Http\Controllers\ProductsController;
@@ -137,6 +138,17 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         // ── Inventario ──────────────────────────────────────────────────────
         Route::get('inventory/kardex', [InventoryController::class, 'kardex'])->middleware('permission:view inventory')->name('inventory.kardex');
         // Transferencias entre sucursales (planes con sedes, ADR-010).
+        // Conteo de inventario por escaneo (docs/04 §8).
+        Route::middleware('permission:manage inventory')->group(function (): void {
+            Route::get('inventory/counts', [InventoryCountController::class, 'index'])->name('inventory.counts.index');
+            Route::post('inventory/counts', [InventoryCountController::class, 'store'])->name('inventory.counts.store');
+            Route::post('inventory/counts/{count}/scan', [InventoryCountController::class, 'scan'])->middleware('throttle:inventory-scan')->name('inventory.counts.scan');
+            Route::put('inventory/counts/{count}/lines/{product}', [InventoryCountController::class, 'setLine'])->name('inventory.counts.lines.update');
+            Route::post('inventory/counts/{count}/products', [InventoryCountController::class, 'createProduct'])->name('inventory.counts.products.store');
+            Route::get('inventory/counts/{count}/review', [InventoryCountController::class, 'review'])->name('inventory.counts.review');
+            Route::post('inventory/counts/{count}/apply', [InventoryCountController::class, 'apply'])->name('inventory.counts.apply');
+            Route::post('inventory/counts/{count}/cancel', [InventoryCountController::class, 'cancel'])->name('inventory.counts.cancel');
+        });
         Route::get('inventory/transfers', [StockTransferController::class, 'index'])->middleware('permission:view inventory')->name('inventory.transfers.index');
         Route::middleware('permission:manage inventory')->group(function (): void {
             Route::post('inventory/transfers', [StockTransferController::class, 'store'])->name('inventory.transfers.store');

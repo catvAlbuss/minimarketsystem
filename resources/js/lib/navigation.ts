@@ -13,6 +13,7 @@ import {
     Palette,
     Receipt,
     ScanBarcode,
+    ScanLine,
     ShoppingCart,
     Store,
     Tag,
@@ -116,6 +117,14 @@ export const NAV_SECTIONS: NavSection[] = [
                 icon: BadgePercent,
                 keywords: 'ofertas descuentos',
                 permission: 'view promotions',
+            },
+            {
+                title: 'Conteo de inventario',
+                href: '/inventory/counts',
+                icon: ScanLine,
+                keywords:
+                    'inventario contar escanear pistola código de barras stock físico',
+                permission: 'manage inventory',
             },
             {
                 title: 'Movimientos (kardex)',

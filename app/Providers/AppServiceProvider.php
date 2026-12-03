@@ -73,6 +73,9 @@ class AppServiceProvider extends ServiceProvider
             Limit::perHour(config('storefront.rate_limit.per_hour'))->by('checkout:hour:'.$this->tenantKey().'|'.$request->ip()),
         ]);
 
+        // Conteo de inventario: una pistola lee como mucho ~2 códigos por segundo.
+        RateLimiter::for('inventory-scan', fn (Request $request) => Limit::perMinute(240)->by('scan:'.$request->user()?->id));
+
         // Consultas de DNI/RUC: cada DNI cuesta un crédito de json.pe; tope por persona y por minimarket al día.
         RateLimiter::for('document-lookup', fn (Request $request) => [
             Limit::perMinute(20)->by('lookup:min:'.$request->user()?->id),

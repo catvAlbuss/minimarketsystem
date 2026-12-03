@@ -62,3 +62,44 @@ Composable `resources/js/composables/useBarcodeScanner.ts`:
 - En un Android con Chrome y en un iPhone con Safari, la cámara lee EAN-13 en < 1 s con buena luz.
 - Un código de un tenant **no** encuentra productos de otro tenant (test de aislamiento).
 - EAN con dígito verificador inválido es rechazado al registrar.
+
+## 8. Conteo de inventario por escaneo (2026-12-02)
+
+Problema: con más de 1 000 productos, contar a mano toma unos 3 días. La meta es hacerlo en medio día.
+
+**Flujo** (`/inventory/counts`, permiso `manage inventory`):
+
+1. **Empezar conteo** de la sucursal. Hay un solo conteo abierto por sucursal (índice único parcial). Si varias personas lo abren a la vez, todas cuentan en el mismo.
+2. **Escanear** con la pistola (escribe el código y un Enter) o con la cámara del celular. Hay dos modos:
+   - *Escaneo y escribo cuántos hay*: escaneas, escribes la cantidad y Enter. Es el modo para estantes con muchas unidades.
+   - *Cada escaneo suma 1*: para productos sueltos.
+   - El atajo `24*código` sirve en los dos modos. Un código de pack (`product_barcodes.units_per_pack`) cuenta sus unidades.
+   - Cada escaneo **suma** de forma atómica en la base (`ON CONFLICT … counted + n`): el mismo producto en dos góndolas, o dos personas, no se pisan.
+   - Hay pitido de confirmación (agudo) o de código nuevo (doble grave), para contar sin mirar la pantalla.
+3. **Código desconocido**: se da de alta ahí mismo.
+   - El nombre y la foto se sugieren desde `global_products`, que se llena con Open Food Facts: gratis, sin clave, una consulta por EAN para todos los minimarkets, y un «no lo tiene» se reintenta a los 30 días.
+   - Basta con revisar el nombre, poner el precio y pulsar Enter.
+   - Con precio 0 el producto queda inactivo, para no venderlo a S/ 0.
+   - Un código con el dígito verificador mal no se crea.
+4. **Revisar y aplicar**:
+   - La revisión muestra los productos con diferencia y cualquier total se puede corregir.
+   - Los no contados se dejan como están (conteo parcial: un pasillo, una categoría) o se ponen en 0 (conteo de toda la tienda).
+
+**Cálculo**:
+
+- Cada línea guarda el stock del sistema en su último escaneo (`system_at_scan`).
+- Al aplicar: `nuevo = actual + contado − system_at_scan`, con un mínimo de 0. Así lo vendido mientras se contaba no aparece como faltante: **no hace falta cerrar la tienda**.
+- Cada diferencia entra al kardex como `adjustment` con referencia al conteo.
+
+**Tiempo estimado para 1 000 productos**:
+
+- Producto ya registrado: unos 4 s (escaneo, cantidad y Enter).
+- Producto nuevo: unos 15 s (revisar nombre y escribir precio).
+- 1 000 productos nuevos con una sola persona: unas 4 horas. Con 2 o 3 personas (pistolas o celulares) en pasillos distintos: de 1,5 a 2 horas.
+- Los conteos siguientes, ya con el catálogo cargado: alrededor de 1 hora.
+
+**Pendiente**:
+
+- Que `global_products` crezca con los nombres que registran los minimarkets (con moderación), porque Open Food Facts cubre una parte de los productos peruanos.
+- Lector de cámara en Safari/iOS.
+- Conteo ciego: ocultar el stock del sistema a quien cuenta.

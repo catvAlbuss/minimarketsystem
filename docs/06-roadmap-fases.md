@@ -105,7 +105,9 @@
 - [ ] Series y correlativos por sucursal (`document_series`): van con la facturación electrónica.
 - [ ] Facturación electrónica con tu API: contrato, cliente, ficha fiscal y cola `sunat` portados de MultiFarma ([11](11-facturacion-electronica.md)).
 - [x] Consulta de DNI/RUC: padrón de SUNAT propio para RUC (gratis, carga nocturna) y DNI con la cuenta propia de cada minimarket (APIsPERU o json.pe), con consumo contado por mes; aviso de RUC de baja en caja y razón social en el carrito ✅ (2026-11-28, [11 §3](11-facturacion-electronica.md)).
-- [ ] Catálogo maestro por EAN (`global_products`) para el alta rápida de productos.
+- [x] **Conteo de inventario por escaneo** (`/inventory/counts`): pistola o cámara, «escaneo y escribo cuántos hay» o «cada escaneo suma 1», varias personas a la vez en el mismo conteo, alta rápida de códigos nuevos y aplicación al kardex sin descontar lo vendido mientras se contaba ✅ (2026-12-02, [04 §8](04-lector-codigo-barras.md)).
+- [x] Catálogo maestro por EAN (`global_products`) con Open Food Facts para sugerir nombre y foto ✅ (2026-12-02). Pendiente: que el catálogo crezca con los nombres que registran los minimarkets (con revisión), porque Open Food Facts cubre solo parte de los productos peruanos.
+- [x] Alta de producto solo con nombre, código, precio y stock (categoría «General», sin descripción ni vencimiento obligatorios) ✅ (2026-12-02).
 
 ## Fase 5 — Branding y storefront por minimarket
 
