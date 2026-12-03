@@ -1,0 +1,18 @@
+# HTTPS en la red de la tienda (compose.tienda.yml). Certificado propio de Caddy: el navegador avisa la
+# primera vez («Avanzado → Continuar»). Las conexiones por IP no mandan nombre (SNI): default_sni elige el
+# certificado de la IP de la PC.
+{
+	local_certs
+	skip_install_trust
+	default_sni {$IP_TIENDA}
+}
+
+https://{$IP_TIENDA}, https://localhost {
+	tls internal
+	encode zstd gzip
+	reverse_proxy app:8000
+}
+
+http://{$IP_TIENDA}, http://localhost {
+	redir https://{host}:{$PUERTO_HTTPS}{uri} permanent
+}

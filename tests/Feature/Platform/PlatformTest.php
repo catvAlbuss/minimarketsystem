@@ -222,3 +222,17 @@ test('tenants:create-owner crea el dueño de un minimarket existente, sin duplic
         ->and($dueno->tenant_id)->toBe($tienda->id)
         ->and(app(TenantContext::class)->run($otra, fn () => User::query()->where('email', 'dueno@tienda.pe')->exists()))->toBeFalse();
 });
+
+test('tenants:add-domain asocia la IP de la PC de la tienda sin quitarle un dominio a otro minimarket', function () {
+    $tienda = $this->createTenant('prueba');
+    $this->createTenant('vecina', ['vecina.pe']);
+
+    $this->artisan('tenants:add-domain', ['slug' => 'prueba', 'domain' => '192.168.1.50'])->assertSuccessful();
+    $this->artisan('tenants:add-domain', ['slug' => 'prueba', 'domain' => '192.168.1.50'])->assertSuccessful();
+    $this->artisan('tenants:add-domain', ['slug' => 'prueba', 'domain' => 'vecina.pe'])->assertFailed();
+    $this->artisan('tenants:add-domain', ['slug' => 'prueba', 'domain' => 'https://192.168.1.50:443'])->assertFailed();
+
+    expect(Tenant::forHost('192.168.1.50')?->id)->toBe($tienda->id)
+        ->and(Tenant::forHost('vecina.pe')?->slug)->toBe('vecina')
+        ->and($tienda->domains()->where('domain', '192.168.1.50')->count())->toBe(1);
+});

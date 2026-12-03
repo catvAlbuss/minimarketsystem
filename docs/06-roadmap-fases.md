@@ -131,6 +131,7 @@
 ## Fase 7 — Producción
 
 - [x] Producción en el VPS detrás del Nginx existente: `instalar-vps.sh` clona desde GitHub, `desplegar.sh` migra, comprueba `/up` y vuelve a la imagen anterior si falla; `respaldo.sh` diario ✅ (2026-12-02, [15](15-despliegue-vps.md)).
+- [x] Modo tienda: la imagen de producción en una PC con Docker del local, con HTTPS propio en la IP de la red (`scripts/tienda/instalar.sh`) ✅ (2026-12-02, [15](15-despliegue-vps.md#modo-tienda-una-pc-con-docker-dentro-del-local)).
 - [ ] Proxy de borde `hyper-edge`, entorno de staging y despliegue desde GitHub Actions con imagen en GHCR.
 - [ ] Backups con restauración probada, Sentry, Pulse, alertas.
 - [ ] Pruebas de carga con k6, revisión de seguridad completa (agente `secops` + `/security-review`).

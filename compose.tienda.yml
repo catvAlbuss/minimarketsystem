@@ -1,0 +1,38 @@
+# Modo tienda: la misma imagen de producción en una PC con Docker dentro del local (pruebas en la tienda
+# física). Se usa junto con compose.prod.yml; lo arma scripts/tienda/instalar.sh.
+#
+# Caddy pone HTTPS con un certificado propio (autofirmado) en la IP de la PC: así la sesión segura funciona
+# y los celulares de la misma red Wi-Fi pueden usar la cámara como lector.
+x-tienda: &tienda
+    environment:
+        APP_URL: '${URL_TIENDA:?Falta URL_TIENDA}'
+
+services:
+    app:
+        <<: *tienda
+    cola:
+        <<: *tienda
+    tareas:
+        <<: *tienda
+
+    caddy:
+        image: caddy:2-alpine
+        restart: unless-stopped
+        environment:
+            IP_TIENDA: '${IP_TIENDA:?Falta IP_TIENDA}'
+            PUERTO_HTTPS: '${PUERTO_HTTPS:-443}'
+        ports:
+            - '${PUERTO_HTTP:-80}:80'
+            - '${PUERTO_HTTPS:-443}:443'
+        volumes:
+            - ./docker/tienda/Caddyfile:/etc/caddy/Caddyfile:ro
+            # La autoridad de certificados local: se conserva para no repetir el aviso en cada celular.
+            - caddy-datos:/data
+        depends_on:
+            - app
+        deploy:
+            resources:
+                limits: { cpus: '0.5', memory: 128M }
+
+volumes:
+    caddy-datos:

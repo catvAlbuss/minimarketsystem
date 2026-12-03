@@ -285,3 +285,47 @@ mm down                                 # detiene todo (los datos quedan en los 
 | Todos los clientes comparten el límite de peticiones | `TRUSTED_PROXIES` no incluye la red de Docker. Revisa el valor del ejemplo. |
 | «Tu plan no incluye consultas DNI» | Falta `APISPERU_TOKEN` en `.env.produccion`, o el plan del minimarket tiene 0 consultas. |
 | Advertencia de certificado en un subdominio | Ese minimarket es nuevo y el cron aún no pasó: `sudo bash scripts/produccion/certificado.sh`. Revisa `/var/log/minimarket-certificado.log`. |
+
+## Modo tienda: una PC con Docker dentro del local
+
+Para probar en la tienda física sin depender del VPS: la misma imagen de producción corre en una PC del local y la usan las PCs y celulares de la misma red Wi-Fi.
+
+**Archivos**: `compose.tienda.yml` (se suma a `compose.prod.yml`), `docker/tienda/Caddyfile` (HTTPS con certificado propio en la IP de la PC), `scripts/tienda/instalar.sh` y `scripts/tienda/dc.sh`.
+
+**Requisitos de la PC**:
+
+- Docker Desktop encendido. En Windows, además Git for Windows; los comandos se escriben en «Git Bash» o en una terminal de WSL.
+- Internet la primera vez: se descargan imágenes y dependencias y la construcción tarda de 10 a 20 minutos. Después funciona sin internet, salvo Open Food Facts y las consultas de DNI.
+- Unos 4 GB de RAM libres.
+
+**Instalación**:
+
+```bash
+git clone -b emes https://github.com/catvAlbuss/minimarketsystem.git
+cd minimarketsystem
+bash scripts/tienda/instalar.sh
+```
+
+El script:
+
+1. Detecta la IP de la PC en la red y pregunta antes de usarla.
+2. Crea `.env.produccion` con contraseñas aleatorias. El padrón de SUNAT no se descarga cada noche en este modo.
+3. Construye y migra (con `desplegar.sh`).
+4. Crea el minimarket (`tienda`), asociado a la IP y a `localhost`.
+5. Crea el dueño y muestra su contraseña una sola vez.
+
+**Uso**:
+
+- Entra a `https://IP-de-la-PC` desde cualquier equipo de la red. La primera vez aparece «La conexión no es privada»: pulsa «Configuración avanzada» y luego «Continuar». Es el certificado propio de la PC; hace falta HTTPS para la sesión segura y para la cámara de los celulares.
+- La pistola USB se conecta a cualquier PC con el navegador abierto en Productos o en Inventario → Conteo.
+
+**Si algo cambia**:
+
+- Si la IP cambia (otro router o reinicio del router), vuelve a ejecutar `bash scripts/tienda/instalar.sh`. Los datos se conservan y la IP nueva se asocia con `tenants:add-domain`.
+- Si los puertos 443 u 80 están ocupados: `PUERTO_HTTPS=8443 PUERTO_HTTP=8080 bash scripts/tienda/instalar.sh`.
+
+**Límites**:
+
+- El minimarket se crea con la prueba gratuita del plan (`TENANCY_TRIAL_PLAN`, 14 días). Al vencer queda en solo lectura.
+- No hay panel de plataforma.
+- Los datos viven solo en esa PC. Para el inventario real usa el VPS, al que se entra desde cualquier navegador sin instalar nada.
