@@ -121,6 +121,16 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->middleware('permission:view products|view promotions|view providers|view buys')
             ->name('products.lookup');
 
+        // Código escaneado en Productos: ¿ya existe o es nuevo (con nombre sugerido)?
+        Route::get('products/barcode', [ProductsController::class, 'barcode'])
+            ->middleware(['permission:create products|edit products', 'throttle:inventory-scan'])
+            ->name('products.barcode');
+
+        // Categoría nueva desde la ficha del producto.
+        Route::post('categories/quick', [CategoryController::class, 'quickStore'])
+            ->middleware('permission:create categories')
+            ->name('categories.quick');
+
         // Búsqueda de cliente por DNI/RUC en caja: POST (con CSRF) porque puede registrar al cliente.
         Route::post('customers/lookup', [CustomerController::class, 'lookup'])
             ->middleware(['permission:create customers', 'throttle:document-lookup'])

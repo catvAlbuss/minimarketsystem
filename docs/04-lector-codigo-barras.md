@@ -100,6 +100,29 @@ Problema: con más de 1 000 productos, contar a mano toma unos 3 días. La meta 
 
 **Pendiente**:
 
-- Que `global_products` crezca con los nombres que registran los minimarkets (con moderación), porque Open Food Facts cubre una parte de los productos peruanos.
 - Lector de cámara en Safari/iOS.
 - Conteo ciego: ocultar el stock del sistema a quien cuenta.
+
+## 9. Escaneo en Productos y catálogo colaborativo por EAN (2026-12-02)
+
+**En la pantalla de Productos** (pistola o botón de cámara, sin tener que enfocar un campo):
+
+- Código ya registrado (o el código de su pack): se abre su ficha. Si no está en la página actual, se busca por su código y se abre.
+- Código nuevo: se abre «Nuevo producto» con el código puesto y el nombre sugerido. Un código con el dígito verificador mal muestra un aviso y no abre nada.
+- Dentro del alta, escanear o escribir el código (Enter o al salir del campo) avisa si ya es de otro producto, con un enlace a su ficha, y sugiere el nombre si está vacío.
+- Endpoint: `GET /products/barcode?code=` (permiso `create products` o `edit products`, mismo límite que el conteo).
+- **Nueva categoría** desde la ficha (botón «+ Nueva» junto al selector): `POST /categories/quick`, con el mismo permiso y el mismo criterio de catálogo compartido que la pantalla de categorías.
+
+**¿Hay una base de datos de códigos de barras de Perú?**
+
+- **GS1 Perú** asigna los códigos 775… y es la única fuente oficial completa. Su consulta pública (Verified by GS1) está limitada a unas pocas consultas diarias; el acceso masivo o por API es para asociados, previo convenio. Es la opción a evaluar comercialmente si Hyper crece.
+- **Open Food Facts** es gratuito y abierto, pero cubre solo una parte de los productos peruanos (en una prueba con 8 productos comunes encontró 2).
+- Bases comerciales globales (por ejemplo EAN-Search) son de pago y su cobertura de Perú no está comprobada.
+
+**Catálogo colaborativo de Hyper** (`global_product_contributions`, `App\Catalog\CatalogContributions`):
+
+- Cada alta de producto con un código comercial válido (GTIN de 8, 12, 13 o 14 dígitos con dígito verificador correcto) guarda el código y el nombre de ese minimarket. Una fila por EAN y minimarket; si el minimarket corrige el nombre, se actualiza.
+- Solo se guarda lo impreso en el empaque (código y nombre). Nunca precio, costo, stock ni códigos internos (`PAN-001`). El `tenant_id` sale del `TenantContext` y nunca se muestra a otro minimarket.
+- Tabla global sin RLS a propósito: la sugerencia necesita contar entre minimarkets.
+- Orden de la sugerencia: Open Food Facts (con marca y foto) → el nombre en el que coinciden **al menos 2 minimarkets** (se agrupa sin distinguir mayúsculas ni espacios dobles). Un nombre usado por una sola tienda no se propaga, así un error de tipeo no llega a las demás.
+- Con cada minimarket nuevo el catálogo crece solo: es la ventaja propia de Hyper frente a un sistema aislado.

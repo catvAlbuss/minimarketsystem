@@ -2,6 +2,7 @@
 
 namespace App\Actions\Products;
 
+use App\Catalog\CatalogContributions;
 use App\Inventory\StockLedger;
 use App\Models\Category;
 use App\Models\InventoryStock;
@@ -17,10 +18,10 @@ use Throwable;
  */
 final class CreateProduct
 {
-    public function __construct(private readonly StockLedger $ledger)
-    {
-        //
-    }
+    public function __construct(
+        private readonly StockLedger $ledger,
+        private readonly CatalogContributions $contributions,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $data  datos validados por StoreProductRequest
@@ -60,6 +61,9 @@ final class CreateProduct
             if ((int) $data['stock'] > 0) {
                 $this->ledger->move($product->id, $branchId, (int) $data['stock'], StockMovement::INITIAL, null, 'Alta del producto');
             }
+
+            // Aporta el nombre al catálogo colaborativo por EAN (solo códigos comerciales válidos).
+            $this->contributions->record((string) $product->code, (string) $product->name);
 
             return $product;
         });

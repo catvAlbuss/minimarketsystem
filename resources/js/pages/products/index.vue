@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
+import axios from 'axios';
 import {
     Barcode,
     PackageOpen,
     PackagePlus,
     Pencil,
     Plus,
+    ScanLine,
     SearchX,
     Trash2,
     TrendingDown,
@@ -14,13 +16,16 @@ import {
 } from 'lucide-vue-next';
 import {
     computed,
+    nextTick,
     onBeforeUnmount,
     onMounted,
     reactive,
     ref,
     watch,
 } from 'vue';
+import CategoryController from '@/actions/App/Http/Controllers/CategoryController';
 import ProductsController from '@/actions/App/Http/Controllers/ProductsController';
+import CameraScanner from '@/components/CameraScanner.vue';
 import BusyBar from '@/components/catalog/BusyBar.vue';
 import EmptyBlock from '@/components/catalog/EmptyBlock.vue';
 import ExpiryBadge from '@/components/catalog/ExpiryBadge.vue';
@@ -46,6 +51,7 @@ import InputError from '@/components/InputError.vue';
 import SimplePager from '@/components/SimplePager.vue';
 import { Button } from '@/components/ui/button';
 import { useAlerts } from '@/composables/useAlerts';
+import { useBarcodeScanner } from '@/composables/useBarcodeScanner';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { formatMoney } from '@/lib/format';
 import { routeInk } from '@/lib/routeColors';
@@ -97,6 +103,7 @@ type props = {
     // El stock que se ve y se edita es el de esta sucursal (catálogo compartido, ADR-010).
     branches: { id: number; name: string }[];
     stock_branch_id: number | null;
+    canCreateCategories?: boolean;
     filters?: {
         search?: string;
         branch_id?: number | null;
@@ -115,7 +122,14 @@ const products = computed<Products[]>(() =>
         ? props.products
         : (props.products?.data ?? []),
 );
-const categories = computed(() => props.categories);
+// Las categorías creadas desde la ficha se ven al instante, antes de recargar la página.
+const addedCategories = ref<Category[]>([]);
+const categories = computed(() => [
+    ...props.categories,
+    ...addedCategories.value.filter(
+        (added) => !props.categories.some((c) => c.id === added.id),
+    ),
+]);
 const pagination = computed(() =>
     Array.isArray(props.products) ? null : props.products,
 );
@@ -255,6 +269,9 @@ const resetForm = (): void => {
     form.branch_id = props.stock_branch_id;
     form.image = null;
     currentImage.value = null;
+    codeOwner.value = null;
+    suggestionSource.value = null;
+    newCategoryOpen.value = false;
 };
 
 const openCreate = (): void => {
@@ -264,6 +281,9 @@ const openCreate = (): void => {
 
 const startEdit = (products: Products): void => {
     editingId.value = products.id;
+    codeOwner.value = null;
+    suggestionSource.value = null;
+    newCategoryOpen.value = false;
     form.clearErrors();
     form.id_categories =
         products.id_categories ?? props.categories?.[0]?.id ?? '';
@@ -365,6 +385,186 @@ const finalPriceOf = (price: number | string, discount: number | string) => {
 const hasCost = (value: unknown) =>
     value !== null && value !== undefined && value !== '';
 
+// ── Escaneo: un código registrado abre su ficha; uno nuevo abre el alta con el código puesto ──
+type BarcodeLookup = {
+    code: string;
+    valid: boolean;
+    product: { id: number; code: string; name: string } | null;
+    suggestion: {
+        name: string;
+        brand: string | null;
+        source: 'openfoodfacts' | 'hyper';
+    } | null;
+};
+
+const lookupBarcode = async (code: string): Promise<BarcodeLookup | null> => {
+    try {
+        const { data } = await axios.get<BarcodeLookup>(
+            ProductsController.barcode.url({ query: { code } }),
+        );
+
+        return data;
+    } catch {
+        return null;
+    }
+};
+
+const focusField = (id: string) =>
+    nextTick(() => document.getElementById(id)?.focus());
+
+// Producto que se abrirá cuando llegue en la lista (puede no estar en esta página).
+const pendingEditId = ref<number | null>(null);
+watch(products, (rows) => {
+    if (pendingEditId.value === null) {
+        return;
+    }
+    const row = rows.find((p) => p.id === pendingEditId.value);
+    pendingEditId.value = null;
+    if (row && can('edit products')) {
+        startEdit(row);
+    }
+});
+
+const openExisting = (product: { id: number; code: string }): void => {
+    const row = products.value.find((p) => p.id === product.id);
+    if (row) {
+        if (can('edit products')) {
+            startEdit(row);
+        }
+
+        return;
+    }
+    pendingEditId.value = product.id;
+    filters.search = product.code;
+};
+
+const suggestionSource = ref<string | null>(null);
+const codeOwner = ref<{ id: number; code: string; name: string } | null>(null);
+const checkingCode = ref(false);
+
+const applySuggestion = (lookup: BarcodeLookup): void => {
+    suggestionSource.value = null;
+    if (lookup.suggestion && form.name.trim() === '') {
+        form.name = lookup.suggestion.name;
+        suggestionSource.value =
+            lookup.suggestion.source === 'hyper'
+                ? 'Nombre que usan otros minimarkets con este código. Revísalo.'
+                : 'Nombre sugerido por Open Food Facts. Revísalo.';
+    }
+};
+
+/** Al escribir o escanear el código en el alta: avisa si ya existe y sugiere el nombre. */
+const checkCode = async (): Promise<void> => {
+    const code = form.code.trim();
+    codeOwner.value = null;
+    if (isEditing.value || code.length < 3 || checkingCode.value) {
+        return;
+    }
+    checkingCode.value = true;
+    const lookup = await lookupBarcode(code);
+    checkingCode.value = false;
+    if (!lookup || form.code.trim() !== code) {
+        return;
+    }
+    if (lookup.product) {
+        codeOwner.value = lookup.product;
+
+        return;
+    }
+    applySuggestion(lookup);
+    focusField(form.name.trim() === '' ? 'name' : 'unit_price');
+};
+
+const onScan = async (code: string): Promise<void> => {
+    if (sheetOpen.value) {
+        if (!isEditing.value) {
+            form.code = code;
+            await checkCode();
+        } else {
+            alerts.toast(
+                'Cierra esta ficha para escanear otro producto.',
+                'info',
+            );
+        }
+
+        return;
+    }
+
+    const lookup = await lookupBarcode(code);
+    if (!lookup) {
+        // Sin permiso para el alta o sin conexión: al menos se busca en la lista.
+        filters.search = code;
+
+        return;
+    }
+    if (lookup.product) {
+        openExisting(lookup.product);
+
+        return;
+    }
+    if (!lookup.valid) {
+        alerts.toast(
+            `El código ${lookup.code} no es válido. Escanéalo otra vez.`,
+            'warning',
+        );
+
+        return;
+    }
+    if (!can('create products')) {
+        alerts.toast(`${lookup.code} no está registrado.`, 'info');
+
+        return;
+    }
+    openCreate();
+    form.code = lookup.code;
+    applySuggestion(lookup);
+    focusField(form.name.trim() === '' ? 'name' : 'unit_price');
+};
+
+useBarcodeScanner((code) => void onScan(code));
+
+// ── Nueva categoría sin salir de la ficha ─────────────────────────────────
+const newCategoryOpen = ref(false);
+const newCategoryName = ref('');
+const newCategoryError = ref<string | null>(null);
+const savingCategory = ref(false);
+
+const openNewCategory = (): void => {
+    newCategoryOpen.value = true;
+    newCategoryName.value = '';
+    newCategoryError.value = null;
+    focusField('new-category');
+};
+
+const saveCategory = async (): Promise<void> => {
+    const name = newCategoryName.value.trim();
+    if (name === '' || savingCategory.value) {
+        newCategoryError.value = name === '' ? 'Escribe el nombre.' : null;
+
+        return;
+    }
+    savingCategory.value = true;
+    newCategoryError.value = null;
+    try {
+        const { data } = await axios.post<Category>(
+            CategoryController.quickStore.url(),
+            { name },
+        );
+        addedCategories.value.push(data);
+        form.id_categories = data.id;
+        newCategoryOpen.value = false;
+        alerts.toast(`Categoría «${data.name}» creada.`);
+    } catch (error) {
+        newCategoryError.value =
+            (axios.isAxiosError(error) &&
+                (error.response?.data?.errors?.name?.[0] ??
+                    error.response?.data?.message)) ||
+            'No se pudo crear la categoría. Intenta otra vez.';
+    } finally {
+        savingCategory.value = false;
+    }
+};
+
 const formFinalPrice = computed(() =>
     finalPriceOf(form.unit_price, form.promotion_discount),
 );
@@ -421,6 +621,13 @@ const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
                         : 'Precios, costos y stock de tu tienda.'
                 "
             >
+                <p
+                    class="hidden items-center gap-2 text-sm text-muted-foreground lg:flex"
+                >
+                    <ScanLine aria-hidden="true" class="size-4" />
+                    Escanea un código: abre su ficha o lo registra.
+                </p>
+                <CameraScanner @scan="(code: string) => void onScan(code)" />
                 <Button
                     v-if="can('create products')"
                     type="button"
@@ -839,6 +1046,12 @@ const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
                             :aria-invalid="!!form.errors.name || undefined"
                             :class="fieldClass"
                         />
+                        <p
+                            v-if="suggestionSource"
+                            class="mt-2 text-sm text-muted-foreground"
+                        >
+                            {{ suggestionSource }}
+                        </p>
                     </FieldBlock>
                     <FieldBlock
                         label="Código"
@@ -861,9 +1074,33 @@ const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
                                 aria-describedby="code-hint"
                                 :aria-invalid="!!form.errors.code || undefined"
                                 :class="[fieldClass, 'pl-10 tabular-nums']"
-                                @keydown.enter.prevent
+                                data-scan-target
+                                @keydown.enter.prevent="checkCode"
+                                @change="checkCode"
                             />
                         </div>
+                        <div
+                            v-if="codeOwner"
+                            role="alert"
+                            class="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm font-semibold text-destructive"
+                        >
+                            Este código ya es de «{{ codeOwner.name }}».
+                            <button
+                                v-if="can('edit products')"
+                                type="button"
+                                class="underline underline-offset-2"
+                                @click="openExisting(codeOwner)"
+                            >
+                                Abrir su ficha
+                            </button>
+                        </div>
+                        <p
+                            v-else-if="checkingCode"
+                            class="mt-2 text-sm text-muted-foreground"
+                            aria-live="polite"
+                        >
+                            Buscando el código…
+                        </p>
                     </FieldBlock>
                     <FieldBlock
                         label="Categoría"
@@ -871,23 +1108,78 @@ const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
                         optional
                         :error="form.errors.id_categories"
                     >
-                        <select
-                            id="id_categories"
-                            v-model="form.id_categories"
-                            :aria-invalid="
-                                !!form.errors.id_categories || undefined
-                            "
-                            :class="fieldClass"
-                        >
-                            <option value="">General (sin categoría)</option>
-                            <option
-                                v-for="c in categories"
-                                :key="c.id"
-                                :value="c.id"
+                        <div v-if="!newCategoryOpen" class="flex gap-2">
+                            <select
+                                id="id_categories"
+                                v-model="form.id_categories"
+                                :aria-invalid="
+                                    !!form.errors.id_categories || undefined
+                                "
+                                :class="[fieldClass, 'min-w-0 flex-1']"
                             >
-                                {{ c.name }}
-                            </option>
-                        </select>
+                                <option value="">
+                                    General (sin categoría)
+                                </option>
+                                <option
+                                    v-for="c in categories"
+                                    :key="c.id"
+                                    :value="c.id"
+                                >
+                                    {{ c.name }}
+                                </option>
+                            </select>
+                            <Button
+                                v-if="canCreateCategories"
+                                type="button"
+                                variant="outline"
+                                class="h-auto shrink-0"
+                                @click="openNewCategory"
+                            >
+                                <Plus aria-hidden="true" class="size-4" />
+                                Nueva
+                            </Button>
+                        </div>
+                        <div v-else class="space-y-2">
+                            <div class="flex gap-2">
+                                <input
+                                    id="new-category"
+                                    v-model="newCategoryName"
+                                    type="text"
+                                    maxlength="255"
+                                    autocomplete="off"
+                                    placeholder="Ej.: Lácteos"
+                                    aria-label="Nombre de la nueva categoría"
+                                    :aria-invalid="
+                                        !!newCategoryError || undefined
+                                    "
+                                    :class="[fieldClass, 'min-w-0 flex-1']"
+                                    @keydown.enter.prevent="saveCategory"
+                                    @keydown.esc.prevent.stop="
+                                        newCategoryOpen = false
+                                    "
+                                />
+                                <Button
+                                    type="button"
+                                    class="h-auto shrink-0"
+                                    :disabled="savingCategory"
+                                    @click="saveCategory"
+                                >
+                                    {{ savingCategory ? 'Creando…' : 'Crear' }}
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    class="h-auto shrink-0"
+                                    aria-label="Cancelar nueva categoría"
+                                    @click="newCategoryOpen = false"
+                                >
+                                    <X aria-hidden="true" class="size-4" />
+                                </Button>
+                            </div>
+                            <InputError
+                                :message="newCategoryError ?? undefined"
+                            />
+                        </div>
                     </FieldBlock>
                     <FieldBlock
                         label="Descripción"

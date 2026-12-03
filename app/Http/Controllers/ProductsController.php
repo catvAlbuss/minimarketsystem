@@ -4,11 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Actions\Products\CreateProduct;
 use App\Actions\Products\UpdateProduct;
+use App\Catalog\BarcodeCatalog;
+use App\Catalog\ProductCodeResolver;
 use App\Concerns\HasBranchScope;
 use App\Http\Requests\Products\StoreProductRequest;
 use App\Http\Requests\Products\UpdateProductRequest;
 use App\Models\Category;
 use App\Models\Products;
+use App\Support\Barcode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -50,6 +53,8 @@ class ProductsController extends Controller
             'categories' => $categories,
             'branches' => $branches,
             'stock_branch_id' => $stockBranchId,
+            // Crear una categoría desde la ficha del producto (mismo criterio que la pantalla de categorías).
+            'canCreateCategories' => $request->user()->can('create categories') && $this->managesSharedCatalog(),
             'filters' => [
                 'search' => $search->toString(),
                 'branch_id' => $stockBranchId,
@@ -86,6 +91,24 @@ class ProductsController extends Controller
             ->get();
 
         return response()->json(['data' => $products]);
+    }
+
+    /**
+     * Un código escaneado en Productos (docs/04 §4): si ya es de un producto, cuál; si es nuevo, el
+     * nombre sugerido por el catálogo por EAN (Open Food Facts y lo que registran otros minimarkets).
+     */
+    public function barcode(Request $request, ProductCodeResolver $resolver, BarcodeCatalog $catalog): JsonResponse
+    {
+        $code = Barcode::normalize((string) $request->validate(['code' => ['required', 'string', 'max:64']])['code']);
+        $match = $resolver->resolve($code);
+        $product = $match === null ? null : Products::query()->find($match['product_id'], ['id', 'code', 'name']);
+
+        return response()->json([
+            'code' => $code,
+            'valid' => Barcode::isValid($code),
+            'product' => $product?->only(['id', 'code', 'name']),
+            'suggestion' => $product === null ? $catalog->suggest($code) : null,
+        ]);
     }
 
     public function store(StoreProductRequest $request, CreateProduct $createProduct)

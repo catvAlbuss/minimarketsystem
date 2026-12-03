@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Concerns\HasBranchScope;
 use App\Models\Category;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -32,6 +33,19 @@ class CategoryController extends Controller
         Category::create($validatedData);
 
         return to_route('categories.index');
+    }
+
+    /** Categoría nueva desde la ficha del producto, sin salir del formulario. */
+    public function quickStore(Request $request): JsonResponse
+    {
+        abort_unless($this->managesSharedCatalog(), 403, 'Solo la administración general agrega categorías al catálogo compartido.');
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255', Rule::unique('categories', 'name')],
+        ], ['name.unique' => 'Ya existe una categoría con ese nombre.']);
+
+        $category = Category::query()->create(['name' => trim($data['name']), 'description' => '']);
+
+        return response()->json($category->only(['id', 'name']), 201);
     }
 
     public function update(Request $request, string $categoryid)

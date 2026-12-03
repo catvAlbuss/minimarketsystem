@@ -19,14 +19,34 @@ final class BarcodeCatalog
 {
     private const RETRY_MISSING_DAYS = 30;
 
-    /** @return array{name: string, brand: ?string, quantity: ?string, image_url: ?string}|null */
+    public function __construct(private readonly CatalogContributions $contributions) {}
+
+    /**
+     * Primero Open Food Facts (con marca y foto); si no lo tiene, el nombre en el que coinciden los
+     * minimarkets de Hyper (catálogo colaborativo).
+     *
+     * @return array{name: string, brand: ?string, quantity: ?string, image_url: ?string, source: string}|null
+     */
     public function suggest(string $code): ?array
     {
         $ean = Barcode::normalize($code);
-        if (! ctype_digit($ean) || ! in_array(strlen($ean), Barcode::GTIN_LENGTHS, true) || ! Barcode::hasValidCheckDigit($ean)) {
+        if (! CatalogContributions::isGtin($ean)) {
             return null;
         }
 
+        $fromOpenFoodFacts = $this->openFoodFacts($ean);
+        if ($fromOpenFoodFacts !== null) {
+            return $fromOpenFoodFacts;
+        }
+
+        $shared = $this->contributions->consensus($ean);
+
+        return $shared === null ? null : ['name' => $shared, 'brand' => null, 'quantity' => null, 'image_url' => null, 'source' => 'hyper'];
+    }
+
+    /** @return array{name: string, brand: ?string, quantity: ?string, image_url: ?string, source: string}|null */
+    private function openFoodFacts(string $ean): ?array
+    {
         $known = GlobalProduct::query()->find($ean);
         if ($known !== null && ($known->name !== null || $known->fetched_at->gt(now()->subDays(self::RETRY_MISSING_DAYS)))) {
             return $this->toSuggestion($known);
@@ -77,7 +97,7 @@ final class BarcodeCatalog
         ];
     }
 
-    /** @return array{name: string, brand: ?string, quantity: ?string, image_url: ?string}|null */
+    /** @return array{name: string, brand: ?string, quantity: ?string, image_url: ?string, source: string}|null */
     private function toSuggestion(GlobalProduct $product): ?array
     {
         if ($product->name === null) {
@@ -90,7 +110,7 @@ final class BarcodeCatalog
             $name .= ' '.$product->quantity;
         }
 
-        return ['name' => mb_substr($name, 0, 255), 'brand' => $product->brand, 'quantity' => $product->quantity, 'image_url' => $product->image_url];
+        return ['name' => mb_substr($name, 0, 255), 'brand' => $product->brand, 'quantity' => $product->quantity, 'image_url' => $product->image_url, 'source' => 'openfoodfacts'];
     }
 
     private function clean(mixed $value): ?string
