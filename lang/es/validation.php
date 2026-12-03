@@ -134,7 +134,8 @@ return [
     'prohibited_unless' => ':Attribute no está permitido salvo que :other esté en :values.',
     'prohibits' => ':Attribute impide que :other esté presente.',
     'regex' => 'El formato de :attribute no es válido.',
-    'required' => ':Attribute es obligatorio.',
+    // «Falta la categoría.» concuerda con cualquier atributo (los nombres llevan artículo: «la categoría»).
+    'required' => 'Falta :attribute.',
     'required_array_keys' => ':Attribute debe incluir: :values.',
     'required_if' => ':Attribute es obligatorio cuando :other es :value.',
     'required_if_accepted' => ':Attribute es obligatorio cuando se acepta :other.',

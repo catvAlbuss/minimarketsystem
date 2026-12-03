@@ -58,10 +58,10 @@ final class UpdateProduct
     {
         DB::transaction(function () use ($product, $data, $imagePath, $branchId): void {
             $product->update([
-                'id_categories' => $data['id_categories'],
+                'id_categories' => $data['id_categories'] ?? $product->id_categories,
                 'code' => $data['code'] ?? $product->code,
                 'name' => $data['name'],
-                'description' => $data['description'],
+                'description' => $data['description'] ?? '',
                 'image' => $imagePath,
                 'unit_price' => $data['unit_price'],
                 'higher_price' => $data['higher_price'],

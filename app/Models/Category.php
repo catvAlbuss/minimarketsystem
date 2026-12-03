@@ -26,6 +26,12 @@ class Category extends Model
         'description',
     ];
 
+    /** Categoría por defecto del minimarket actual: la de los productos dados de alta sin elegir una. */
+    public static function general(): self
+    {
+        return self::query()->firstOrCreate(['name' => 'General'], ['description' => 'Productos sin categoría']);
+    }
+
     public function products(): HasMany
     {
         return $this->hasMany(Products::class, 'id_categories');

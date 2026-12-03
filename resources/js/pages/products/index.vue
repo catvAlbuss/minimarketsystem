@@ -66,11 +66,11 @@ type Products = {
     id_categories: number | null;
     code: string;
     name: string;
-    description: string;
+    description: string | null;
     unit_price: number | string;
     higher_price: number | string | null;
     stock: number;
-    expiration_date: string;
+    expiration_date: string | null;
     promotion_discount: number;
     state: 'active' | 'inactive';
     image: string | null;
@@ -269,7 +269,7 @@ const startEdit = (products: Products): void => {
         products.id_categories ?? props.categories?.[0]?.id ?? '';
     form.code = products.code;
     form.name = products.name;
-    form.description = products.description;
+    form.description = products.description ?? '';
     form.unit_price = products.unit_price;
     form.higher_price = products.higher_price ?? 0;
     form.stock = products.stock;
@@ -868,20 +868,18 @@ const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
                     <FieldBlock
                         label="Categoría"
                         for="id_categories"
+                        optional
                         :error="form.errors.id_categories"
                     >
                         <select
                             id="id_categories"
                             v-model="form.id_categories"
-                            required
                             :aria-invalid="
                                 !!form.errors.id_categories || undefined
                             "
                             :class="fieldClass"
                         >
-                            <option value="" disabled>
-                                Elige una categoría
-                            </option>
+                            <option value="">General (sin categoría)</option>
                             <option
                                 v-for="c in categories"
                                 :key="c.id"
@@ -894,6 +892,7 @@ const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
                     <FieldBlock
                         label="Descripción"
                         for="description"
+                        optional
                         hint="Se muestra en la tienda online."
                         :error="form.errors.description"
                         class="sm:col-span-2"
@@ -902,7 +901,7 @@ const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
                             id="description"
                             v-model="form.description"
                             rows="2"
-                            required
+                            maxlength="255"
                             placeholder="Ej.: Yogurt natural sin azúcar, botella de 1 litro."
                             aria-describedby="description-hint"
                             :aria-invalid="
@@ -1086,13 +1085,13 @@ const addBarcode = () => form.barcodes.push({ barcode: '', units_per_pack: 1 });
                     <FieldBlock
                         label="Fecha de vencimiento"
                         for="expiration_date"
+                        optional
                         :error="form.errors.expiration_date"
                     >
                         <input
                             id="expiration_date"
                             v-model="form.expiration_date"
                             type="date"
-                            required
                             :aria-invalid="
                                 !!form.errors.expiration_date || undefined
                             "

@@ -96,6 +96,27 @@ test('el alta de un producto registra su saldo inicial', function () {
     expect(movementsOf(Products::where('code', 'NUEVO-1')->sole()))->toBe([['initial', 12, 12]]);
 });
 
+test('un minimarket nuevo crea su primer producto solo con nombre, código, precio y stock', function () {
+    // Sin categorías propias, sin descripción, sin vencimiento y sin costo: antes, validación imposible
+    // (no había categoría que elegir) y un 500 por el costo NULL.
+    $this->actingAs($this->admin)->post(route('products.store'), [
+        'code' => '7750182002363', 'name' => 'Inca Kola 500 ml', 'unit_price' => 3.5, 'higher_price' => 0,
+        'stock' => 24, 'promotion_discount' => 0, 'state' => 'active',
+        'id_categories' => '', 'description' => '', 'expiration_date' => '', 'cost_price' => '',
+    ])->assertSessionHasNoErrors();
+
+    $producto = Products::with('category')->where('code', '7750182002363')->sole();
+    expect($producto->category->name)->toBe('General')
+        ->and($producto->expiration_date)->toBeNull()
+        ->and((float) $producto->cost_price)->toBe(0.0)
+        ->and(movementsOf($producto))->toBe([['initial', 24, 24]]);
+});
+
+test('los datos que faltan se piden con un mensaje que concuerda', function () {
+    $this->actingAs($this->admin)->post(route('products.store'), ['code' => 'X-1', 'unit_price' => 1, 'higher_price' => 0, 'stock' => 0, 'promotion_discount' => 0, 'state' => 'active'])
+        ->assertSessionHasErrors(['name' => 'Falta el nombre.']);
+});
+
 test('recibir una compra suma su stock una sola vez; después no se deshace ni se borra', function () {
     $provider = Provider::create([
         'id_products' => $this->product->id, 'ruc' => '20123456789', 'company_name' => 'Distribuidora', 'contact_person' => 'Ana',

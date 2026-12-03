@@ -25,11 +25,12 @@ trait ProductValidationRules
     protected function productRules(array $codeRules): array
     {
         return [
-            // Categoría del catálogo del minimarket (compartida entre sucursales, ADR-010).
-            'id_categories' => ['required', Rule::exists('categories', 'id')],
+            // Categoría del catálogo del minimarket (compartida entre sucursales, ADR-010). Opcional: sin
+            // ella el producto va a «General» (alta) o conserva la suya (edición).
+            'id_categories' => ['nullable', Rule::exists('categories', 'id')],
             'code' => $codeRules,
             'name' => ['required', 'string', 'max:255'],
-            'description' => ['required', 'string'],
+            'description' => ['nullable', 'string', 'max:255'],
             'image' => ['nullable', 'image', 'max:2048'],
             'unit_price' => ['required', 'numeric', 'min:0'],
             'higher_price' => ['required', 'numeric', 'min:0'],
@@ -39,7 +40,7 @@ trait ProductValidationRules
             // Saldo que el usuario vio al abrir la ficha: si cambió mientras editaba (una venta), no se
             // sobrescribe con un valor viejo (revisión de seguridad de Multisede, hallazgo medio).
             'expected_stock' => ['nullable', 'integer', 'min:0'],
-            'expiration_date' => ['required', 'date'],
+            'expiration_date' => ['nullable', 'date'],
             'promotion_discount' => ['required', 'integer', 'min:0', 'max:100'],
             'state' => ['required', 'in:active,inactive'],
             // Costo (para ganancias) y datos para la facturación electrónica (catálogos 07 y 03 de SUNAT).

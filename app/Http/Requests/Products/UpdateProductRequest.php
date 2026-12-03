@@ -61,7 +61,7 @@ final class UpdateProductRequest extends FormRequest
             'icbper' => (bool) $product->icbper,
         ];
         $sent = [
-            'id_categories' => (string) $this->input('id_categories'),
+            'id_categories' => (string) ($this->input('id_categories') ?: $product->id_categories),
             'code' => (string) ($this->input('code') ?? $product->code),
             'name' => (string) $this->input('name'),
             'description' => (string) $this->input('description'),

@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\Branch;
+use App\Models\Category;
 use App\Models\User;
 use App\Tenancy\TenantContext;
 use Illuminate\Database\Seeder;
@@ -30,6 +31,9 @@ class SystemSeeder extends Seeder
             SystemBranchSeeder::class,
             GuestCustomerSeeder::class,
         ]);
+
+        // Categoría por defecto: un minimarket nuevo puede crear su primer producto sin pasar por Categorías.
+        Category::general();
 
         // El usuario de sistema pertenece a la sucursal por defecto.
         $branchId = Branch::query()->where('name', 'Sucursal General')->value('id');

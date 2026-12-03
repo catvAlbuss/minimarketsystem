@@ -3,6 +3,7 @@
 namespace App\Actions\Products;
 
 use App\Inventory\StockLedger;
+use App\Models\Category;
 use App\Models\InventoryStock;
 use App\Models\Products;
 use App\Models\StockMovement;
@@ -43,8 +44,12 @@ final class CreateProduct
     private function create(array $data, ?string $imagePath, int $branchId): Products
     {
         return DB::transaction(function () use ($data, $imagePath, $branchId): Products {
+            // Los opcionales que llegan vacíos (costo, IGV, unidad, ICBPER) toman el valor por defecto de la
+            // columna en vez de enviar NULL a una columna NOT NULL (antes, un 500 si no se escribía el costo).
             $product = Products::create([
-                ...collect($data)->except(['stock', 'branch_id', 'barcodes', 'expected_stock'])->all(),
+                ...collect($data)->except(['stock', 'branch_id', 'barcodes', 'expected_stock'])->reject(fn (mixed $value): bool => $value === null)->all(),
+                'id_categories' => $data['id_categories'] ?? Category::general()->id,
+                'description' => $data['description'] ?? '',
                 'image' => $imagePath,
             ]);
 
