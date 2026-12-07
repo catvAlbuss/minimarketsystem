@@ -150,3 +150,38 @@ Problema: la Casino de S/ 1 viene en 6 sabores, el cereal en 3, la gaseosa en 50
 **Mínimo por producto** (`products.low_stock_at`, 5 por defecto): campo «Avísame cuando queden» en la ficha. Reemplaza al 5 fijo en «Para reponer» de Compras, en el Tablero, en la caja y en la tienda online («quedan pocos»).
 
 **Pendiente (etapa siguiente, según lo que pida la tienda)**: grupos con **stock por sabor**. Cada sabor sería un producto unido a un grupo, con precio del grupo, alertas agrupadas («Casino: se acabó Menta»), compras escaneando cada sabor y selector de sabor en la tienda online. Se le preguntaría al dueño una sola vez por grupo: «¿Quieres saber cuántos quedan de cada sabor?».
+
+## 11. Venta por unidad y por paquete: six pack, caja, paquete x20 (2026-12-07)
+
+Problema: la cerveza se vende suelta (S/ 3.80), en six pack (S/ 20) y en caja x24 (S/ 75); el agua, por unidad y en paquete x20. Antes, el código del six pack sumaba 6 unidades **a precio de unidad** (S/ 22.80), y el campo «Precio al por mayor» se guardaba pero no lo usaba nadie.
+
+**Modelo**:
+
+- El stock se lleva **siempre en unidades**.
+- Una **presentación** es una fila de `product_barcodes` con `units_per_pack > 1`:
+  - `label` es el nombre que pone el dueño. Si no pone ninguno, se muestra «Pack x6».
+  - `price` es el precio del paquete. Vacío significa unidades × precio unitario final, que es lo que pasaba antes; así los packs que ya existían siguen igual hasta que el dueño ponga su precio.
+  - El código de barras es opcional, porque un paquete armado en la tienda no lo tiene. Un sabor (1 unidad) sí necesita código (`CHECK product_barcodes_code_or_pack`).
+- `Pricing::presentationPrice()` calcula el precio del paquete. La promoción en % se aplica solo a la unidad.
+
+**Caja** (`CreatePosSale`):
+
+- Cada línea es «producto + presentación» (`items.*.presentation_id`). El servidor comprueba que el paquete sea de ese producto y toma su precio y sus unidades; lo que mande el navegador se ignora.
+- `sale_details.quantity` queda **en unidades** (2 six packs = 12). Por eso el kardex, las anulaciones (`releaseStock`) y los reportes de ventas y ganancia no cambian.
+- La línea guarda `presentation_id`, `presentation_name` y `presentation_units` para mostrar «2 × Six pack» en el ticket térmico, el PDF, el correo y el detalle de la venta (`SaleDetail::soldQuantity()` y `displayName()`).
+- El stock se valida sumando todas las líneas del mismo producto: 1 caja y 7 sueltas son 31 unidades.
+- **Escanear el código del six pack** agrega «Six pack» a su precio (`sales.scan` devuelve `presentation_id`).
+- **Tocar un producto que tiene paquetes** abre «¿Cómo lo lleva?»: Unidad, Six pack o Caja con su precio. Las teclas 1, 2 y 3 eligen.
+
+**Ficha del producto**:
+
+- «Sabores que se cobran igual» (código y sabor) y «Se vende también por paquete» (nombre, trae, precio y código si tiene) son secciones separadas.
+- Si el paquete no tiene precio, la ficha muestra cuánto cobrará la caja.
+- Se quitó «Precio al por mayor» de la ficha. La columna `higher_price` sigue en la base, pero ya no se muestra.
+
+**Pendiente** (etapas 2 y 3):
+
+- Compras por caja: «3 cajas x24» entraría como 72 unidades, con el costo por caja.
+- Stock mostrado como «7 six packs + 4».
+- Selector de presentación en la tienda online.
+- Marcar bebidas alcohólicas: confirmación de mayoría de edad online y horarios según la ordenanza del distrito.

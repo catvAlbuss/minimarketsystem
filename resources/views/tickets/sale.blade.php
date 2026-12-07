@@ -62,9 +62,9 @@
         <hr>
         <table>
             @foreach ($sale->saleDetails as $line)
-                <tr><td colspan="2">{{ $line->product_name ?? $line->product?->name }}</td></tr>
+                <tr><td colspan="2">{{ $line->displayName() }}</td></tr>
                 <tr>
-                    <td class="muted">{{ $line->quantity }} x S/ {{ number_format($line->sub_total / max(1, $line->quantity), 2) }}</td>
+                    <td class="muted">{{ $line->soldQuantity() }} x S/ {{ number_format($line->sub_total / max(1, $line->soldQuantity()), 2) }}</td>
                     <td class="num">S/ {{ number_format((float) $line->sub_total, 2) }}</td>
                 </tr>
             @endforeach

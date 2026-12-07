@@ -21,11 +21,23 @@ class ProductBarcode extends Model
     /** @var list<string> */
     public const TENANT_CACHE_AREAS = ['catalog'];
 
-    protected $fillable = ['product_id', 'barcode', 'units_per_pack', 'label'];
+    protected $fillable = ['product_id', 'barcode', 'units_per_pack', 'label', 'price'];
 
     protected function casts(): array
     {
-        return ['units_per_pack' => 'integer'];
+        return ['units_per_pack' => 'integer', 'price' => 'decimal:2'];
+    }
+
+    /** ¿Es un paquete (six pack, caja) con su propio precio, o un sabor/código que se cobra como 1 unidad? */
+    public function isPresentation(): bool
+    {
+        return $this->units_per_pack > 1;
+    }
+
+    /** Nombre del paquete en la caja y el ticket: el que puso el dueño, o «Pack x6». */
+    public function presentationName(): string
+    {
+        return filled($this->label) ? (string) $this->label : 'Pack x'.$this->units_per_pack;
     }
 
     /** @return BelongsTo<Products, $this> */

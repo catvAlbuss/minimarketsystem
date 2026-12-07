@@ -19,12 +19,17 @@ class SaleDetail extends Model
         'sub_total',
         'product_name',
         'unit_cost',
+        'presentation_id',
+        'presentation_name',
+        'presentation_units',
     ];
 
     /**
      * Inserta las líneas de una venta en una sola sentencia (caja y pedidos online, Fase 2.4).
      *
-     * @param  list<array{product: Products, quantity: int, discount: float, sub_total: float}>  $lines
+     * quantity va en unidades; si se vendió un paquete (six pack), se guarda cuál para el ticket.
+     *
+     * @param  list<array{product: Products, presentation?: ProductBarcode|null, quantity: int, discount: float, sub_total: float}>  $lines
      */
     public static function insertLines(Sale $sale, array $lines): void
     {
@@ -35,6 +40,9 @@ class SaleDetail extends Model
             'tenant_id' => $tenantId,
             'id_sales' => $sale->id,
             'id_products' => $line['product']->id,
+            'presentation_id' => ($line['presentation'] ?? null)?->id,
+            'presentation_name' => ($line['presentation'] ?? null)?->presentationName(),
+            'presentation_units' => ($line['presentation'] ?? null)?->units_per_pack,
             'quantity' => $line['quantity'],
             'discount' => $line['discount'],
             'sub_total' => $line['sub_total'],
@@ -44,6 +52,20 @@ class SaleDetail extends Model
             'created_at' => $now,
             'updated_at' => $now,
         ], $lines));
+    }
+
+    /** Cantidad como se vendió: 2 (six packs) en vez de 12 (unidades). */
+    public function soldQuantity(): int
+    {
+        return $this->presentation_units ? intdiv((int) $this->quantity, (int) $this->presentation_units) : (int) $this->quantity;
+    }
+
+    /** Nombre en el ticket: «Cerveza Pilsen 355 ml · Six pack x6». */
+    public function displayName(): string
+    {
+        $name = (string) ($this->product_name ?? $this->product?->name ?? 'Producto');
+
+        return $this->presentation_name ? "{$name} · {$this->presentation_name} x{$this->presentation_units}" : $name;
     }
 
     public function sale()

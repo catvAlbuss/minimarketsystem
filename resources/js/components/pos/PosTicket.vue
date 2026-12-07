@@ -13,14 +13,14 @@ const props = defineProps<{
     total: number;
     taxableBase: number;
     igv: number;
-    lastAddedId: number | null;
+    lastAddedId: string | null;
     lastAddedTick: number;
     disabled?: boolean;
 }>();
 
 const emit = defineEmits<{
-    quantity: [id: number, quantity: number];
-    remove: [id: number];
+    quantity: [key: string, quantity: number];
+    remove: [key: string];
     clear: [];
     checkout: [];
 }>();
@@ -34,7 +34,7 @@ const units = computed(() =>
 const onQuantityInput = (item: PosCartItem, event: Event) => {
     const value = parseInt((event.target as HTMLInputElement).value, 10);
     if (!Number.isNaN(value)) {
-        emit('quantity', item.id, value);
+        emit('quantity', item.line_key, value);
     }
 };
 
@@ -105,21 +105,32 @@ const onQuantityBlur = (item: PosCartItem, event: Event) => {
                 <li
                     v-for="item in items"
                     :key="
-                        item.id === lastAddedId
-                            ? `${item.id}-${lastAddedTick}`
-                            : item.id
+                        item.line_key === lastAddedId
+                            ? `${item.line_key}-${lastAddedTick}`
+                            : item.line_key
                     "
                     class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 px-4 py-3"
-                    :class="item.id === lastAddedId && 'pos-line-now'"
+                    :class="item.line_key === lastAddedId && 'pos-line-now'"
                 >
                     <div class="min-w-0">
                         <p class="truncate font-semibold text-foreground">
                             {{ item.name }}
                         </p>
+                        <p
+                            v-if="item.presentation"
+                            class="text-sm font-semibold text-foreground"
+                        >
+                            {{ item.presentation.name }} ·
+                            {{ item.presentation.units }} u.
+                        </p>
                         <p class="text-sm text-muted-foreground tabular-nums">
-                            S/ {{ amount(item.final_price) }} c/u
+                            S/ {{ amount(item.final_price) }}
+                            {{ item.presentation ? 'c/paquete' : 'c/u' }}
                             <span
-                                v-if="item.promotion_discount > 0"
+                                v-if="
+                                    !item.presentation &&
+                                    item.promotion_discount > 0
+                                "
                                 class="ml-1 rounded bg-secondary px-1 font-semibold text-secondary-foreground"
                                 >−{{ item.promotion_discount }} %</span
                             >
@@ -140,7 +151,7 @@ const onQuantityBlur = (item: PosCartItem, event: Event) => {
                             @click="
                                 emit(
                                     'quantity',
-                                    item.id,
+                                    item.line_key,
                                     item.cart_quantity - 1,
                                 )
                             "
@@ -152,7 +163,7 @@ const onQuantityBlur = (item: PosCartItem, event: Event) => {
                             type="number"
                             inputmode="numeric"
                             min="1"
-                            :max="item.stock"
+                            :max="item.max_quantity"
                             :disabled="disabled"
                             :aria-label="`Cantidad de ${item.name}`"
                             class="h-11 w-14 [appearance:textfield] rounded-md border border-input bg-background text-center text-lg font-semibold text-foreground tabular-nums focus-visible:border-ring [&::-webkit-inner-spin-button]:appearance-none"
@@ -164,12 +175,13 @@ const onQuantityBlur = (item: PosCartItem, event: Event) => {
                             class="grid size-11 place-items-center rounded-md border border-border bg-background text-foreground hover:bg-accent disabled:opacity-40"
                             :aria-label="`Agregar una unidad de ${item.name}`"
                             :disabled="
-                                disabled || item.cart_quantity >= item.stock
+                                disabled ||
+                                item.cart_quantity >= item.max_quantity
                             "
                             @click="
                                 emit(
                                     'quantity',
-                                    item.id,
+                                    item.line_key,
                                     item.cart_quantity + 1,
                                 )
                             "
@@ -182,7 +194,7 @@ const onQuantityBlur = (item: PosCartItem, event: Event) => {
                         class="grid size-11 place-items-center justify-self-end rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                         :aria-label="`Sacar ${item.name} del ticket`"
                         :disabled="disabled"
-                        @click="emit('remove', item.id)"
+                        @click="emit('remove', item.line_key)"
                     >
                         <Trash2 aria-hidden="true" class="size-5" />
                     </button>

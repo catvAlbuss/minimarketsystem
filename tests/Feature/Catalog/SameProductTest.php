@@ -37,7 +37,7 @@ test('«Sí, otro sabor»: el código nuevo se cobra como el producto, con su no
         ->assertJsonPath('product.name', 'Galleta Casino 43 g')
         ->assertJsonPath('label', 'Fresa');
 
-    expect($resolver->resolve('7750168001236'))->toBe(['product_id' => $this->casino->id, 'units_per_pack' => 1])
+    expect($resolver->resolve('7750168001236'))->toBe(['product_id' => $this->casino->id, 'units_per_pack' => 1, 'presentation_id' => null])
         ->and($this->casino->barcodes()->value('label'))->toBe('Fresa');
 
     $cajero = staffUser('cashier', ['branch_id' => $this->branch->id]);

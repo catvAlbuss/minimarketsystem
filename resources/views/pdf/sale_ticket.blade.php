@@ -115,9 +115,9 @@
         <tbody>
             @foreach($sale->saleDetails as $detail)
             <tr>
-                <td class="text-center">{{ $detail->quantity }}</td>
-                <td>{{ $detail->product->name }}</td>
-                <td class="text-right">S/ {{ number_format($detail->sub_total / $detail->quantity, 2) }}</td>
+                <td class="text-center">{{ $detail->soldQuantity() }}</td>
+                <td>{{ $detail->displayName() }}</td>
+                <td class="text-right">S/ {{ number_format($detail->sub_total / max(1, $detail->soldQuantity()), 2) }}</td>
                 <td class="text-right">S/ {{ number_format($detail->sub_total, 2) }}</td>
             </tr>
             @endforeach

@@ -13,12 +13,31 @@ export type PosProduct = {
     /** Desde cuántas unidades se avisa que queda poco (lo define cada producto). */
     low_stock_at?: number;
     category?: { id: number; name: string };
+    /** Paquetes (six pack, caja) con el precio que cobra el servidor (docs/04 §11). */
+    sale_presentations?: PosPresentation[];
+};
+
+export type PosPresentation = {
+    id: number;
+    name: string;
+    units: number;
+    price: number;
 };
 
 export type PosCartItem = PosProduct & {
+    /** Producto + presentación: la unidad y el six pack del mismo producto son líneas distintas. */
+    line_key: string;
+    presentation: PosPresentation | null;
+    /** Cuántas se pueden llevar en esta línea con el stock que dejan las demás del mismo producto. */
+    max_quantity: number;
     cart_quantity: number;
     cart_total: number;
 };
+
+export const lineKey = (
+    productId: number,
+    presentation: PosPresentation | null,
+): string => `${productId}:${presentation?.id ?? 0}`;
 
 export type PosCustomer = {
     id: number;

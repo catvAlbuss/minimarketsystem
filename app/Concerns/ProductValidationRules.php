@@ -55,9 +55,21 @@ trait ProductValidationRules
             'low_stock_at' => ['nullable', 'integer', 'min:0', 'max:100000'],
             // Otros códigos: sabores que se cobran igual, el pack (x6, x12) o el del proveedor, docs/04 §10.
             'barcodes' => ['nullable', 'array', 'max:'.self::MAX_EXTRA_BARCODES],
-            'barcodes.*.barcode' => ['required', 'string', 'max:32', 'distinct', $this->barcodeRule()],
+            // Un sabor se reconoce por su código; un paquete armado en la tienda puede no tenerlo.
+            'barcodes.*.barcode' => ['nullable', 'required_if:barcodes.*.units_per_pack,1', 'string', 'max:32', 'distinct', $this->barcodeRule()],
             'barcodes.*.units_per_pack' => ['required', 'integer', 'min:1', 'max:1000'],
             'barcodes.*.label' => ['nullable', 'string', 'max:40'],
+            // Precio del paquete (six pack, caja). Vacío: unidades × precio unitario.
+            'barcodes.*.price' => ['nullable', 'numeric', 'min:0.01', 'max:100000'],
+        ];
+    }
+
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return [
+            'barcodes.*.barcode.required_if' => 'Escanea el código del sabor. Si es un paquete, pon en «Trae» cuántas unidades tiene.',
+            'barcodes.*.price.min' => 'El precio del paquete debe ser mayor que 0.',
         ];
     }
 

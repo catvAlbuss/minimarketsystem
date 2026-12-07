@@ -33,6 +33,8 @@ final class StorePosSaleRequest extends FormRequest
             'items' => 'required|array|min:1|max:200',
             'items.*.id' => 'required|integer',
             'items.*.quantity' => 'required|integer|min:1|max:10000',
+            // Paquete (six pack, caja) de ese producto; vacío = por unidad. Precio y unidades los pone el servidor.
+            'items.*.presentation_id' => 'nullable|integer',
             'customer_lat' => 'nullable|numeric|between:-90,90',
             'customer_lng' => 'nullable|numeric|between:-180,180',
             'customer_address' => 'nullable|string|max:255',

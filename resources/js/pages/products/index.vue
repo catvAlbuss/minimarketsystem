@@ -93,6 +93,7 @@ type Products = {
         barcode: string;
         units_per_pack: number;
         label?: string | null;
+        price?: number | string | null;
     }[];
 };
 
@@ -255,6 +256,8 @@ const form = useForm({
         barcode: string;
         units_per_pack: number;
         label: string;
+        // Precio del paquete (six pack, caja); vacío = unidades × precio unitario.
+        price: number | string;
     }[],
     branch_id: props.stock_branch_id,
     // Saldo visto al abrir la ficha: el servidor no sobrescribe uno que cambió mientras tanto.
@@ -324,6 +327,7 @@ const startEdit = (products: Products): void => {
         barcode: b.barcode,
         units_per_pack: b.units_per_pack,
         label: b.label ?? '',
+        price: b.price ?? '',
     }));
     currentImage.value = products.image ?? null;
     sheetOpen.value = true;
@@ -562,7 +566,12 @@ const addScannedBarcode = async (code: string): Promise<void> => {
     const empty = form.barcodes.findIndex((b) => b.barcode.trim() === '');
     const index = empty >= 0 ? empty : form.barcodes.length;
     if (empty < 0) {
-        form.barcodes.push({ barcode: '', units_per_pack: 1, label: '' });
+        form.barcodes.push({
+            barcode: '',
+            units_per_pack: 1,
+            label: '',
+            price: '',
+        });
     }
     form.barcodes[index].barcode = normalized;
     nextTick(() => document.getElementById(`extra-label-${index}`)?.focus());
@@ -712,10 +721,48 @@ const UNIT_OPTIONS: { value: UnitCode; label: string }[] = [
 ];
 
 const addBarcode = (): void => {
-    form.barcodes.push({ barcode: '', units_per_pack: 1, label: '' });
+    form.barcodes.push({
+        barcode: '',
+        units_per_pack: 1,
+        label: '',
+        price: '',
+    });
     const index = form.barcodes.length - 1;
     nextTick(() => document.getElementById(`extra-code-${index}`)?.focus());
 };
+
+/** «Se vende también por paquete»: six pack por defecto; el dueño cambia nombre, unidades y precio. */
+const addPack = (): void => {
+    form.barcodes.push({
+        barcode: '',
+        units_per_pack: 6,
+        label: 'Six pack',
+        price: '',
+    });
+    const index = form.barcodes.length - 1;
+    nextTick(() => {
+        const name = document.getElementById(
+            `pack-name-${index}`,
+        ) as HTMLInputElement | null;
+        name?.focus();
+        name?.select();
+    });
+};
+
+/** Precio que cobra la caja si el paquete no tiene el suyo: unidades × precio unitario. */
+const packFallbackPrice = (units: number): string =>
+    formatMoney((Number(units) || 0) * (Number(form.unit_price) || 0));
+
+const flavorRows = computed(() =>
+    form.barcodes
+        .map((row, index) => ({ row, index }))
+        .filter(({ row }) => Number(row.units_per_pack) <= 1),
+);
+const packRows = computed(() =>
+    form.barcodes
+        .map((row, index) => ({ row, index }))
+        .filter(({ row }) => Number(row.units_per_pack) > 1),
+);
 </script>
 
 <template>
@@ -1370,20 +1417,6 @@ const addBarcode = (): void => {
                         />
                     </FieldBlock>
                     <FieldBlock
-                        label="Precio al por mayor"
-                        for="higher_price"
-                        hint="Déjalo en 0 si no vendes al por mayor."
-                        :error="form.errors.higher_price"
-                    >
-                        <MoneyField
-                            id="higher_price"
-                            v-model="form.higher_price"
-                            required
-                            describedby="higher_price-hint"
-                            :invalid="!!form.errors.higher_price"
-                        />
-                    </FieldBlock>
-                    <FieldBlock
                         label="Descuento"
                         for="promotion_discount"
                         hint="Se aplica igual en caja y online."
@@ -1540,26 +1573,25 @@ const addBarcode = (): void => {
                     </FieldBlock>
                 </fieldset>
 
-                <!-- Sabores y empaques que se cobran igual (docs/04 §10) -->
+                <!-- Sabores que se cobran igual (docs/04 §10) -->
                 <fieldset class="space-y-3">
                     <legend class="plate-title mb-1 text-lg">
-                        Sabores y empaques que se cobran igual
+                        Sabores que se cobran igual
                     </legend>
                     <p class="text-sm text-muted-foreground">
-                        Escanea otro sabor (mismo precio y mismo stock) o el
-                        código del pack: en «Trae» pon cuántas unidades
-                        descuenta.
+                        Otro sabor o color con el mismo precio y el mismo stock:
+                        escanéalo aquí.
                     </p>
                     <div
-                        v-for="(barcode, index) in form.barcodes"
+                        v-for="{ row, index } in flavorRows"
                         :key="index"
-                        class="grid grid-cols-[minmax(0,1fr)_5rem_auto] items-end gap-2 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_5.5rem_auto]"
+                        class="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto]"
                     >
-                        <label class="col-span-3 grid gap-1.5 sm:col-span-1">
+                        <label class="col-span-2 grid gap-1.5 sm:col-span-1">
                             <span :class="labelClass">Código</span>
                             <input
                                 :id="`extra-code-${index}`"
-                                v-model="barcode.barcode"
+                                v-model="row.barcode"
                                 type="text"
                                 inputmode="numeric"
                                 autocomplete="off"
@@ -1574,10 +1606,10 @@ const addBarcode = (): void => {
                             />
                         </label>
                         <label class="grid gap-1.5">
-                            <span :class="labelClass">Sabor o empaque</span>
+                            <span :class="labelClass">Sabor</span>
                             <input
                                 :id="`extra-label-${index}`"
-                                v-model="barcode.label"
+                                v-model="row.label"
                                 type="text"
                                 maxlength="40"
                                 autocomplete="off"
@@ -1586,25 +1618,124 @@ const addBarcode = (): void => {
                                 @keydown.enter.prevent
                             />
                         </label>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            class="size-11 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            :aria-label="`Quitar ${row.label || `código ${index + 1}`}`"
+                            @click="form.barcodes.splice(index, 1)"
+                        >
+                            <X aria-hidden="true" />
+                        </Button>
+                    </div>
+                    <Button
+                        v-if="form.barcodes.length < 30"
+                        type="button"
+                        variant="outline"
+                        :class="touchButton"
+                        @click="addBarcode"
+                    >
+                        <ScanLine aria-hidden="true" /> Escanea otro sabor
+                    </Button>
+                </fieldset>
+
+                <!-- Paquetes: six pack, caja, paquete x20 (docs/04 §11) -->
+                <fieldset class="space-y-3">
+                    <legend class="plate-title mb-1 text-lg">
+                        Se vende también por paquete
+                    </legend>
+                    <p class="text-sm text-muted-foreground">
+                        Six pack, caja o paquete con su propio precio. El stock
+                        se lleva en unidades: un six pack descuenta 6.
+                    </p>
+                    <div
+                        v-for="{ row, index } in packRows"
+                        :key="index"
+                        class="grid grid-cols-2 items-end gap-2 rounded-lg border p-3 sm:grid-cols-[minmax(0,1fr)_5rem_7.5rem_minmax(0,1fr)_auto]"
+                    >
+                        <label class="grid gap-1.5">
+                            <span :class="labelClass">Nombre</span>
+                            <input
+                                :id="`pack-name-${index}`"
+                                v-model="row.label"
+                                type="text"
+                                maxlength="40"
+                                autocomplete="off"
+                                placeholder="Six pack"
+                                :class="fieldClass"
+                                @keydown.enter.prevent
+                            />
+                        </label>
                         <label class="grid gap-1.5">
                             <span :class="labelClass">Trae</span>
                             <input
-                                v-model.number="barcode.units_per_pack"
+                                v-model.number="row.units_per_pack"
                                 type="number"
                                 inputmode="numeric"
-                                min="1"
+                                min="2"
+                                :aria-label="`Unidades que trae ${row.label || 'el paquete'}`"
                                 :class="[fieldClass, 'text-right tabular-nums']"
+                            />
+                        </label>
+                        <label class="grid gap-1.5">
+                            <span :class="labelClass">Precio</span>
+                            <input
+                                v-model="row.price"
+                                type="number"
+                                inputmode="decimal"
+                                min="0"
+                                step="0.10"
+                                :placeholder="
+                                    packFallbackPrice(row.units_per_pack)
+                                "
+                                :aria-invalid="
+                                    !!errors[`barcodes.${index}.price`] ||
+                                    undefined
+                                "
+                                :class="[fieldClass, 'text-right tabular-nums']"
+                            />
+                        </label>
+                        <label class="grid gap-1.5">
+                            <span :class="labelClass"
+                                >Código
+                                <span class="font-normal text-muted-foreground"
+                                    >(si tiene)</span
+                                ></span
+                            >
+                            <input
+                                :id="`extra-code-${index}`"
+                                v-model="row.barcode"
+                                type="text"
+                                inputmode="numeric"
+                                autocomplete="off"
+                                placeholder="Escanea aquí"
+                                data-scan-target
+                                :aria-invalid="
+                                    !!errors[`barcodes.${index}.barcode`] ||
+                                    undefined
+                                "
+                                :class="[fieldClass, 'tabular-nums']"
+                                @keydown.enter.prevent="checkExtraCode(index)"
                             />
                         </label>
                         <Button
                             type="button"
                             variant="ghost"
                             class="size-11 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                            :aria-label="`Quitar ${barcode.label || `código ${index + 1}`}`"
+                            :aria-label="`Quitar ${row.label || 'paquete'}`"
                             @click="form.barcodes.splice(index, 1)"
                         >
                             <X aria-hidden="true" />
                         </Button>
+                        <p
+                            v-if="row.price === '' || row.price === null"
+                            class="col-span-full text-sm text-muted-foreground"
+                        >
+                            Sin precio, la caja cobra
+                            {{ row.units_per_pack }} ×
+                            {{ formatMoney(Number(form.unit_price) || 0) }} =
+                            {{ packFallbackPrice(row.units_per_pack) }}.
+                        </p>
                     </div>
                     <InputError
                         v-for="message in barcodeErrors"
@@ -1616,10 +1747,9 @@ const addBarcode = (): void => {
                         type="button"
                         variant="outline"
                         :class="touchButton"
-                        @click="addBarcode"
+                        @click="addPack"
                     >
-                        <ScanLine aria-hidden="true" /> Escanea otro sabor o
-                        empaque
+                        <Plus aria-hidden="true" /> Agregar paquete
                     </Button>
                 </fieldset>
 

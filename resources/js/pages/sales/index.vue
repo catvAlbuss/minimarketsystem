@@ -24,14 +24,17 @@ import BranchChip from '@/components/hyper/BranchChip.vue';
 import RoutePlate from '@/components/hyper/RoutePlate.vue';
 import PosCheckoutDialog from '@/components/pos/PosCheckoutDialog.vue';
 import PosKey from '@/components/pos/PosKey.vue';
+import PosPresentationPicker from '@/components/pos/PosPresentationPicker.vue';
 import PosProductTile from '@/components/pos/PosProductTile.vue';
 import PosSaleDone from '@/components/pos/PosSaleDone.vue';
 import PosTicket from '@/components/pos/PosTicket.vue';
 import PosTicketDrawer from '@/components/pos/PosTicketDrawer.vue';
 import {
+    lineKey,
     toneText,
     type PosCartItem,
     type PosCustomer,
+    type PosPresentation,
     type PosProduct,
 } from '@/components/pos/types';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -152,11 +155,21 @@ const selectBranch = async (id: number) => {
 
 // --- Ticket ---
 const cart = ref<PosCartItem[]>([]);
-const lastAddedId = ref<number | null>(null);
+const lastAddedId = ref<string | null>(null);
 const lastAddedTick = ref(0);
-const inCart = computed(
-    () => new Map(cart.value.map((item) => [item.id, item.cart_quantity])),
-);
+/** Unidades de cada producto en el ticket (un six pack son 6): lo que muestran las tarjetas. */
+const inCart = computed(() => {
+    const units = new Map<number, number>();
+    for (const item of cart.value) {
+        units.set(
+            item.id,
+            (units.get(item.id) ?? 0) +
+                item.cart_quantity * (item.presentation?.units ?? 1),
+        );
+    }
+
+    return units;
+});
 
 // Precios con IGV incluido (norma peruana): el IGV se desglosa, no se suma encima.
 const IGV_RATE = 0.18;
@@ -176,58 +189,112 @@ const warn = (text: string) => {
     void alerts.toast(text, 'warning');
 };
 
-/** Suma unidades al ticket (1 al tocar; el pack o el multiplicador al escanear). */
-const addToCart = (product: PosProduct, quantity = 1): boolean => {
+/** Unidades del producto que ya ocupan las otras líneas del ticket (unidad, six pack, caja). */
+const unitsInOtherLines = (productId: number, key: string): number =>
+    cart.value
+        .filter((item) => item.id === productId && item.line_key !== key)
+        .reduce(
+            (sum, item) =>
+                sum + item.cart_quantity * (item.presentation?.units ?? 1),
+            0,
+        );
+
+/** Cuántas de esta línea caben con el stock que dejan las demás (stock en unidades). */
+const maxFor = (
+    product: PosProduct,
+    presentation: PosPresentation | null,
+    key: string,
+): number =>
+    Math.floor(
+        (product.stock - unitsInOtherLines(product.id, key)) /
+            (presentation?.units ?? 1),
+    );
+
+const refreshMaxima = () => {
+    for (const item of cart.value) {
+        item.max_quantity = maxFor(item, item.presentation, item.line_key);
+    }
+};
+
+/**
+ * Suma al ticket (1 al tocar; el multiplicador al escanear). Con presentación, es un paquete (six pack,
+ * caja) a su precio; sin ella, unidades sueltas. El servidor vuelve a calcular todo al cobrar.
+ */
+const addToCart = (
+    product: PosProduct,
+    quantity = 1,
+    presentation: PosPresentation | null = null,
+): boolean => {
     if (product.stock <= 0) {
         warn(`«${product.name}» está agotado en esta sede.`);
 
         return false;
     }
-    const index = cart.value.findIndex((i) => i.id === product.id);
+    const key = lineKey(product.id, presentation);
+    const index = cart.value.findIndex((i) => i.line_key === key);
     const existing = index >= 0 ? cart.value[index] : null;
     const total = (existing?.cart_quantity ?? 0) + quantity;
-    if (total > product.stock) {
-        warn(`Solo hay ${product.stock} de «${product.name}» en esta sede.`);
+    const max = maxFor(product, presentation, key);
+    if (total > max) {
+        warn(
+            presentation
+                ? `No alcanza para ${total} ${presentation.name} de «${product.name}»: quedan ${product.stock - unitsInOtherLines(product.id, key)} unidades.`
+                : `Solo hay ${product.stock - unitsInOtherLines(product.id, key)} de «${product.name}» en esta sede.`,
+        );
 
         return false;
     }
 
+    const price = presentation ? presentation.price : product.final_price;
     const line: PosCartItem = {
         ...(existing ?? product),
+        line_key: key,
+        presentation,
         // Stock y precio más recientes que mandó el servidor.
         stock: product.stock,
-        final_price: product.final_price,
+        final_price: price,
+        max_quantity: max,
         cart_quantity: total,
-        cart_total: total * Number(product.final_price),
+        cart_total: total * Number(price),
     };
     // Lo último que entra va arriba: se ve sin desplazar la lista.
     if (index >= 0) cart.value.splice(index, 1);
     cart.value.unshift(line);
+    refreshMaxima();
 
-    lastAddedId.value = product.id;
+    const label = presentation
+        ? `${product.name} · ${presentation.name}`
+        : product.name;
+    lastAddedId.value = key;
     lastAddedTick.value++;
     scanStatus.value = {
         tone: 'ok',
-        text: `${quantity > 1 ? `${quantity} × ` : ''}${product.name}`,
+        text: `${quantity > 1 ? `${quantity} × ` : ''}${label}`,
     };
-    void alerts.toast(
-        quantity > 1 ? `${quantity} × ${product.name}` : product.name,
-    );
+    void alerts.toast(quantity > 1 ? `${quantity} × ${label}` : label);
 
     return true;
 };
 
-const setQuantity = (id: number, quantity: number) => {
-    const item = cart.value.find((i) => i.id === id);
+const setQuantity = (key: string, quantity: number) => {
+    const item = cart.value.find((i) => i.line_key === key);
     if (!item) return;
-    const qty = Math.min(Math.max(1, Math.floor(quantity)), item.stock);
+    const qty = Math.min(
+        Math.max(1, Math.floor(quantity)),
+        maxFor(item, item.presentation, key),
+    );
     item.cart_quantity = qty;
     item.cart_total = qty * Number(item.final_price);
+    refreshMaxima();
 };
 
-const removeFromCart = (id: number) => {
-    cart.value = cart.value.filter((i) => i.id !== id);
+const removeFromCart = (key: string) => {
+    cart.value = cart.value.filter((i) => i.line_key !== key);
+    refreshMaxima();
 };
+
+// --- ¿Cómo lo lleva? (producto con paquetes: unidad, six pack, caja) ---
+const choosing = ref<PosProduct | null>(null);
 
 const clearCart = async () => {
     if (
@@ -264,9 +331,18 @@ const scanCode = async (input: string) => {
             }),
             { headers: { Accept: 'application/json' } },
         );
+        const scanned = response.data.product as PosProduct;
+        const presentation =
+            scanned.sale_presentations?.find(
+                (p) => p.id === response.data.presentation_id,
+            ) ?? null;
+        // Código del six pack: un paquete a su precio. Otro código: unidades sueltas.
         addToCart(
-            response.data.product as PosProduct,
-            multiplier * Number(response.data.units_per_pack ?? 1),
+            scanned,
+            presentation
+                ? multiplier
+                : multiplier * Number(response.data.units_per_pack ?? 1),
+            presentation,
         );
 
         return true;
@@ -323,7 +399,21 @@ const focusSearch = () => {
 };
 
 const onTileAdd = (product: PosProduct) => {
+    if (product.sale_presentations?.length) {
+        choosing.value = product;
+
+        return;
+    }
     addToCart(product);
+    focusSearch();
+};
+
+const onChosen = (presentation: PosPresentation | null) => {
+    const product = choosing.value;
+    choosing.value = null;
+    if (product) {
+        addToCart(product, 1, presentation);
+    }
     focusSearch();
 };
 
@@ -726,6 +816,11 @@ const skeletonTiles = 12;
             </PosTicketDrawer>
         </div>
 
+        <PosPresentationPicker
+            :product="choosing"
+            @choose="onChosen"
+            @close="choosing = null"
+        />
         <PosCheckoutDialog
             v-model:open="showCheckout"
             :items="cart"

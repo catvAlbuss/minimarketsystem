@@ -54,7 +54,7 @@ class SaleController extends Controller
 
         $catalog = fn () => Products::query()
             ->select(['id', 'id_categories', 'code', 'name', 'description', 'unit_price', 'promotion_discount', 'image', 'state', 'low_stock_at'])
-            ->with('category:id,name')
+            ->with(['category:id,name', 'presentations:id,product_id,label,units_per_pack,price'])
             // Catálogo compartido, stock de la sucursal (ADR-010).
             ->inBranch((int) $branchId)
             ->when($categoryId, fn ($q) => $q->where('id_categories', $categoryId));
@@ -74,7 +74,8 @@ class SaleController extends Controller
 
         return Inertia::render('sales/index', [
             // Precio final (IGV incluido, con promoción): el mismo que cobra el servidor.
-            'products' => $products->take(self::POS_RESULTS)->each->append('final_price')->values(),
+            // Con sus paquetes (six pack, caja) y el precio de cada uno (docs/04 §11).
+            'products' => $products->take(self::POS_RESULTS)->each(fn (Products $product) => $product->append(['final_price', 'sale_presentations'])->makeHidden('presentations'))->values(),
             'products_has_more' => $hasMore,
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
             // Solo el cliente genérico: los demás se buscan por DNI/RUC (CustomerController@lookup).
@@ -101,7 +102,7 @@ class SaleController extends Controller
         $match = $resolver->resolve($data['code']);
         $product = $match === null ? null : Products::query()
             ->select(['id', 'id_categories', 'code', 'name', 'description', 'unit_price', 'promotion_discount', 'image', 'state', 'low_stock_at'])
-            ->with('category:id,name')
+            ->with(['category:id,name', 'presentations:id,product_id,label,units_per_pack,price'])
             ->inBranch($branchId)
             ->whereKey($match['product_id'])
             ->first();
@@ -111,8 +112,10 @@ class SaleController extends Controller
         }
 
         return response()->json([
-            'product' => $product->append('final_price'),
+            'product' => $product->append(['final_price', 'sale_presentations'])->makeHidden('presentations'),
             'units_per_pack' => $match['units_per_pack'],
+            // Código de un paquete (six pack): la caja lo agrega como paquete, a su precio.
+            'presentation_id' => $match['presentation_id'] ?? null,
         ]);
     }
 

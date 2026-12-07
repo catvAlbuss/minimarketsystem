@@ -79,10 +79,10 @@ final class UpdateProductRequest extends FormRequest
         ];
 
         if ($this->has('barcodes')) {
-            $currentCodes = $product->barcodes()->get(['barcode', 'units_per_pack', 'label'])
-                ->map(fn ($b) => $b->barcode.'x'.$b->units_per_pack.'|'.$b->label)->sort()->values()->all();
+            $currentCodes = $product->barcodes()->get(['barcode', 'units_per_pack', 'label', 'price'])
+                ->map(fn ($b) => $b->barcode.'x'.$b->units_per_pack.'|'.$b->label.'|'.($b->price === null ? '' : number_format((float) $b->price, 2, '.', '')))->sort()->values()->all();
             $sentCodes = collect($this->input('barcodes', []))
-                ->map(fn ($b) => Barcode::normalize((string) ($b['barcode'] ?? '')).'x'.(int) ($b['units_per_pack'] ?? 1).'|'.trim((string) ($b['label'] ?? '')))->sort()->values()->all();
+                ->map(fn ($b) => Barcode::normalize((string) ($b['barcode'] ?? '')).'x'.(int) ($b['units_per_pack'] ?? 1).'|'.trim((string) ($b['label'] ?? '')).'|'.((int) ($b['units_per_pack'] ?? 1) > 1 && filled($b['price'] ?? null) ? number_format((float) $b['price'], 2, '.', '') : ''))->sort()->values()->all();
             if ($currentCodes !== $sentCodes) {
                 return true;
             }

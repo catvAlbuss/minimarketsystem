@@ -320,6 +320,7 @@ const submitSale = async () => {
         items: props.items.map((item) => ({
             id: item.id,
             quantity: item.cart_quantity,
+            presentation_id: item.presentation?.id ?? null,
         })),
     };
 

@@ -7,7 +7,7 @@ Recibimos tu pedido **{{ $sale->voucher_number }}** en **{{ $storeName }}**. La 
 | Producto | Cant. | Subtotal |
 |:--|:-:|--:|
 @foreach ($sale->saleDetails as $line)
-| {{ $line->product_name ?? 'Producto' }} | {{ $line->quantity }} | S/ {{ number_format((float) $line->sub_total, 2) }} |
+| {{ $line->displayName() }} | {{ $line->soldQuantity() }} | S/ {{ number_format((float) $line->sub_total, 2) }} |
 @endforeach
 @if ((float) $sale->delivery_fee > 0)
 | Delivery | | S/ {{ number_format((float) $sale->delivery_fee, 2) }} |

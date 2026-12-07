@@ -87,6 +87,8 @@ type Sale = {
         id_products: number;
         quantity: number;
         sub_total: number;
+        presentation_name?: string | null;
+        presentation_units?: number | null;
         product: {
             name: string;
             code: string;
@@ -932,7 +934,29 @@ const breakdown = computed(() => {
                                         <td
                                             class="px-3 py-2.5 text-right tabular-nums"
                                         >
-                                            {{ formatInteger(item.quantity) }}
+                                            <template
+                                                v-if="item.presentation_units"
+                                            >
+                                                {{
+                                                    formatInteger(
+                                                        item.quantity /
+                                                            item.presentation_units,
+                                                    )
+                                                }}
+                                                {{ item.presentation_name }}
+                                                <span
+                                                    class="block text-xs text-muted-foreground"
+                                                    >{{
+                                                        formatInteger(
+                                                            item.quantity,
+                                                        )
+                                                    }}
+                                                    u.</span
+                                                >
+                                            </template>
+                                            <template v-else>{{
+                                                formatInteger(item.quantity)
+                                            }}</template>
                                         </td>
                                         <td
                                             class="py-2.5 pl-3 text-right font-semibold tabular-nums"

@@ -4,6 +4,7 @@ namespace App\Actions\Sales;
 
 use App\Inventory\StockLedger;
 use App\Models\CashSession;
+use App\Models\ProductBarcode;
 use App\Models\Products;
 use App\Models\Sale;
 use App\Models\SaleDetail;
@@ -39,13 +40,19 @@ final class CreatePosSale
      */
     public function handle(User $seller, array $data): Sale
     {
-        // Mismo producto escaneado en varias líneas: se suma antes de validar el stock.
-        /** @var Collection<int|string, int> $quantities */
-        $quantities = collect($data['items'])
-            ->groupBy('id')
-            ->map(fn ($lines) => (int) $lines->sum('quantity'));
+        // Mismo producto (y misma presentación) en varias líneas: se suma antes de validar el stock.
+        // Una línea es «unidad» (presentation_id vacío) o un paquete: six pack, caja (docs/04 §11).
+        /** @var Collection<string, array{product_id: int, presentation_id: int|null, quantity: int}> $requested */
+        $requested = collect($data['items'])
+            ->groupBy(fn (array $item): string => $item['id'].':'.($item['presentation_id'] ?? 0))
+            ->map(fn (Collection $lines): array => [
+                'product_id' => (int) $lines->first()['id'],
+                'presentation_id' => isset($lines->first()['presentation_id']) ? (int) $lines->first()['presentation_id'] : null,
+                'quantity' => (int) $lines->sum('quantity'),
+            ]);
+        $productIdList = $requested->pluck('product_id')->unique()->values();
 
-        return DB::transaction(function () use ($seller, $data, $quantities): Sale {
+        return DB::transaction(function () use ($seller, $data, $requested, $productIdList): Sale {
             // La venta es de la sucursal de quien vende; un usuario global elige en cuál (S-H7, ADR-010).
             $branchId = $seller->isGlobalRole() ? (int) ($data['branch_id'] ?? 0) : (int) $seller->scopedBranchId();
             if ($branchId === 0) {
@@ -53,41 +60,62 @@ final class CreatePosSale
             }
             abort_unless($seller->canAccessBranch($branchId), 403, 'No puedes vender en otra sucursal.');
 
-            $products = Products::query()->whereIn('id', $quantities->keys())->get()->keyBy('id');
-            if ($products->count() !== $quantities->count()) {
+            $products = Products::query()->whereIn('id', $productIdList)->get()->keyBy('id');
+            if ($products->count() !== $productIdList->count()) {
                 throw ValidationException::withMessages(['items' => 'Uno de los productos ya no existe.']);
             }
 
+            // El paquete tiene que ser de ese producto (el precio y las unidades salen de aquí, no del navegador).
+            $presentations = ProductBarcode::query()
+                ->whereIn('id', $requested->pluck('presentation_id')->filter()->unique())
+                ->where('units_per_pack', '>', 1)
+                ->get()->keyBy('id');
+
             // Saldos de la sucursal bloqueados en orden de producto (mismo orden que la tienda online:
             // sin deadlocks). Un producto que la sucursal no maneja no se vende en ella.
-            $productIds = $quantities->keys()->map(fn ($id) => (int) $id)->all();
+            $productIds = $productIdList->map(fn ($id) => (int) $id)->all();
             $stock = $this->ledger->lockBalances($branchId, $productIds);
             $carried = Products::query()->whereIn('id', $productIds)->carriedBy($branchId)->pluck('id')->all();
 
             $lines = [];
+            $unitsByProduct = [];
             $subtotal = 0.0;
-            foreach ($quantities as $productId => $quantity) {
-                $product = $products->get($productId);
+            foreach ($requested as $item) {
+                $product = $products->get($item['product_id']);
+                $presentation = null;
+                if ($item['presentation_id'] !== null) {
+                    $presentation = $presentations->get($item['presentation_id']);
+                    if ($presentation === null || $presentation->product_id !== $product->id) {
+                        throw ValidationException::withMessages(['items' => "Ese paquete ya no se vende para «{$product->name}». Vuelve a agregarlo."]);
+                    }
+                }
 
                 if ($product->state !== 'active') {
                     throw ValidationException::withMessages(['items' => "«{$product->name}» está desactivado."]);
                 }
 
-                if (! in_array((int) $productId, $carried, true)) {
+                if (! in_array($product->id, $carried, true)) {
                     throw ValidationException::withMessages(['items' => "«{$product->name}» no se vende en esta sucursal."]);
                 }
 
+                // Stock en unidades: un six pack descuenta 6.
+                $units = $item['quantity'] * ($presentation?->units_per_pack ?? 1);
+                $unitsByProduct[$product->id] = ($unitsByProduct[$product->id] ?? 0) + $units;
+
                 // Antes el stock podía quedar en negativo: dos cajas (o caja y web) vendiendo la última unidad.
-                if ($stock[$productId] < $quantity) {
-                    throw new ConflictHttpException("Stock insuficiente de «{$product->name}»: quedan {$stock[$productId]}.");
+                if ($stock[$product->id] < $unitsByProduct[$product->id]) {
+                    throw new ConflictHttpException("Stock insuficiente de «{$product->name}»: quedan {$stock[$product->id]}.");
                 }
 
-                $unitPrice = Pricing::finalUnitPrice($product);
-                $lineTotal = round($unitPrice * $quantity, 2);
+                $itemPrice = $presentation === null ? Pricing::finalUnitPrice($product) : Pricing::presentationPrice($product, $presentation);
+                $lineTotal = round($itemPrice * $item['quantity'], 2);
                 $lines[] = [
                     'product' => $product,
-                    'quantity' => $quantity,
-                    'discount' => round((float) $product->unit_price - $unitPrice, 2),
+                    'presentation' => $presentation,
+                    // En unidades: el kardex, las anulaciones y los reportes cuentan unidades.
+                    'quantity' => $units,
+                    // Descuento por unidad frente al precio de lista (promoción o precio del paquete).
+                    'discount' => max(0.0, round((float) $product->unit_price - $lineTotal / $units, 2)),
                     'sub_total' => $lineTotal,
                 ];
                 $subtotal += $lineTotal;
@@ -125,7 +153,7 @@ final class CreatePosSale
             SaleDetail::insertLines($sale, $lines);
             $this->ledger->moveMany(
                 $branchId,
-                collect($lines)->mapWithKeys(fn (array $line) => [$line['product']->id => -$line['quantity']])->all(),
+                array_map(fn (int $units): int => -$units, $unitsByProduct),
                 StockMovement::SALE,
                 $sale,
             );

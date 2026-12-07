@@ -58,6 +58,22 @@ class Products extends Model
     }
 
     /**
+     * Paquetes que ofrece la caja (docs/04 §11) con el precio que cobrará el servidor. Requiere la
+     * relación presentations cargada; si no, no hay paquetes que ofrecer.
+     */
+    protected function salePresentations(): Attribute
+    {
+        return Attribute::get(fn (): array => $this->relationLoaded('presentations')
+            ? $this->presentations->map(fn (ProductBarcode $presentation): array => [
+                'id' => $presentation->id,
+                'name' => $presentation->presentationName(),
+                'units' => $presentation->units_per_pack,
+                'price' => Pricing::presentationPrice($this, $presentation),
+            ])->values()->all()
+            : []);
+    }
+
+    /**
      * Búsqueda del catálogo (caja, inventario y tienda online): nombre y descripción sin distinguir
      * mayúsculas ni tildes, y código. Los comodines que escribe el usuario (% y _) se buscan literales.
      * Recorre el catálogo del minimarket (ADR-009): para el código exacto, where('code', …) usa el índice único.
@@ -170,11 +186,22 @@ class Products extends Model
         $this->barcodes()->delete();
         foreach ($barcodes as $barcode) {
             $this->barcodes()->create([
-                'barcode' => Barcode::normalize($barcode['barcode']),
+                'barcode' => filled($barcode['barcode'] ?? null) ? Barcode::normalize($barcode['barcode']) : null,
+                'price' => (int) $barcode['units_per_pack'] > 1 && filled($barcode['price'] ?? null) ? round((float) $barcode['price'], 2) : null,
                 'units_per_pack' => (int) $barcode['units_per_pack'],
                 'label' => filled($barcode['label'] ?? null) ? trim((string) $barcode['label']) : null,
             ]);
         }
+    }
+
+    /**
+     * Presentaciones de venta (docs/04 §11): paquetes con más de una unidad, con su precio.
+     *
+     * @return HasMany<ProductBarcode, $this>
+     */
+    public function presentations(): HasMany
+    {
+        return $this->hasMany(ProductBarcode::class, 'product_id')->where('units_per_pack', '>', 1)->orderBy('units_per_pack');
     }
 
     /** @return HasMany<ProductBarcode, $this> */

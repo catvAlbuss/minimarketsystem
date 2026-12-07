@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\ProductBarcode;
 use App\Models\Products;
 
 /**
@@ -21,6 +22,17 @@ final class Pricing
         $discount = min(max((int) $product->promotion_discount, 0), 100);
 
         return round((float) $product->unit_price * (1 - $discount / 100), 2);
+    }
+
+    /**
+     * Precio de un paquete (six pack, caja; docs/04 §11): el que puso el dueño, o sus unidades al precio
+     * unitario final. La promoción en % se aplica a la unidad, no al paquete (que ya tiene su precio).
+     */
+    public static function presentationPrice(Products $product, ProductBarcode $presentation): float
+    {
+        return $presentation->price !== null
+            ? round((float) $presentation->price, 2)
+            : round(self::finalUnitPrice($product) * $presentation->units_per_pack, 2);
     }
 
     /**
