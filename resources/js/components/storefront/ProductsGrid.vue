@@ -2,7 +2,11 @@
 import { ChevronLeft, ChevronRight, RotateCw, Search } from 'lucide-vue-next';
 import { computed } from 'vue';
 import { Skeleton } from '@/components/ui/skeleton';
-import type { Product, ProductsMeta } from '@/composables/useStorefront';
+import type {
+    Product,
+    ProductsMeta,
+    StorePack,
+} from '@/composables/useStorefront';
 import ProductCard from './ProductCard.vue';
 
 const props = defineProps<{
@@ -12,12 +16,13 @@ const props = defineProps<{
     loading: boolean;
     error: boolean;
     quantityOf: (productId: number) => number;
+    packQuantityOf?: (productId: number, presentationId: number) => number;
     /** Hay búsqueda o categoría activa: el vacío ofrece limpiar filtros. */
     filtered: boolean;
 }>();
 
 const emit = defineEmits<{
-    add: [product: Product];
+    add: [product: Product, presentation?: StorePack | null];
     decrease: [productId: number];
     'page-change': [page: number];
     retry: [];
@@ -152,7 +157,8 @@ const pageButton =
                     :product="product"
                     :quantity="quantityOf(product.id)"
                     :eager="index < 4"
-                    @add="emit('add', $event)"
+                    :pack-quantity-of="packQuantityOf"
+                    @add="(product, pack) => emit('add', product, pack)"
                     @decrease="emit('decrease', $event)"
                 />
             </li>

@@ -7,6 +7,7 @@ use App\Concerns\HasBranchScope;
 use App\Http\Requests\Purchases\UpdatePurchaseRequest;
 use App\Models\Buy;
 use App\Models\InventoryStock;
+use App\Models\ProductBarcode;
 use App\Models\Products;
 use App\Models\Provider;
 use App\Models\User;
@@ -14,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class BuyController extends Controller
@@ -64,6 +66,22 @@ class BuyController extends Controller
 
                 return $p;
             });
+
+        // Cajas y paquetes de cada producto: se piden «3 cajas x24» y el stock se lee «2 cajas + 5».
+        $presentations = ProductBarcode::query()
+            ->whereIn('product_id', $lowStockProducts->pluck('id'))
+            ->where('units_per_pack', '>', 1)
+            ->orderBy('units_per_pack')
+            ->get(['id', 'product_id', 'label', 'units_per_pack'])
+            ->groupBy('product_id');
+        $lowStockProducts->each(function ($p) use ($presentations): void {
+            $p->presentations = ($presentations->get($p->id) ?? collect())
+                ->map(fn (ProductBarcode $presentation): array => [
+                    'id' => $presentation->id,
+                    'name' => $presentation->presentationName(),
+                    'units' => (int) $presentation->units_per_pack,
+                ])->values();
+        });
 
         return Inertia::render('buys/index', [
             'buys' => $buys,
@@ -135,8 +153,10 @@ class BuyController extends Controller
             'id_provider' => 'required|exists:providers,id',
             'items' => 'required|array|min:1',
             'items.*.id_products' => ['required', Rule::exists('products', 'id')->whereNull('deleted_at')],
-            'items.*.quantity' => 'required|integer|min:1',
-            // Costo unitario de compra (sin él se usa el costo actual del producto): define la ganancia.
+            'items.*.quantity' => 'required|integer|min:1|max:100000',
+            // Por caja o paquete (docs/04 §11): quantity son cajas y unit_cost el costo de una caja.
+            'items.*.presentation_id' => 'nullable|integer',
+            // Costo de compra (sin él se usa el costo actual del producto): define la ganancia.
             'items.*.unit_cost' => 'nullable|numeric|min:0|max:1000000',
             'payment_method' => 'nullable|in:cash,card,yape,plin',
             'branch_id' => 'nullable|integer',
@@ -166,15 +186,24 @@ class BuyController extends Controller
 
             foreach ($data['items'] as $item) {
                 $product = Products::findOrFail($item['id_products']);
-                // Antes se usaba el precio de venta como costo de compra.
-                $unitCost = isset($item['unit_cost']) ? (float) $item['unit_cost'] : (float) $product->cost_price;
-                $subTotal = round($unitCost * $item['quantity'], 2);
+                $presentation = $this->purchasePresentation($product, $item['presentation_id'] ?? null);
+                $unitsPerPack = $presentation?->units_per_pack ?? 1;
+                // En unidades: recibir la compra suma 3 cajas x24 = 72 al stock.
+                $units = (int) $item['quantity'] * $unitsPerPack;
+                // Antes se usaba el precio de venta como costo de compra. Por caja, el costo escrito es
+                // el de la caja; sin costo, el actual del producto por las unidades de la caja.
+                $subTotal = isset($item['unit_cost'])
+                    ? round((float) $item['unit_cost'] * (int) $item['quantity'], 2)
+                    : round((float) $product->cost_price * $units, 2);
                 $total += $subTotal;
 
                 $buy->buyDetails()->create([
                     'id_products' => $item['id_products'],
-                    'quantity' => $item['quantity'],
-                    'unit_price' => $unitCost,
+                    'presentation_id' => $presentation?->id,
+                    'presentation_name' => $presentation?->presentationName(),
+                    'presentation_units' => $presentation?->units_per_pack,
+                    'quantity' => $units,
+                    'unit_price' => round($subTotal / max(1, $units), 2),
                     'sub_total' => $subTotal,
                 ]);
             }
@@ -184,5 +213,22 @@ class BuyController extends Controller
         });
 
         return to_route('buys.index')->with('success', 'Pedido creado correctamente.');
+    }
+
+    /** La caja o el paquete tiene que ser de ese producto: las unidades salen de aquí, no del navegador. */
+    private function purchasePresentation(Products $product, mixed $presentationId): ?ProductBarcode
+    {
+        if ($presentationId === null) {
+            return null;
+        }
+
+        $presentation = ProductBarcode::query()->whereKey((int) $presentationId)
+            ->where('product_id', $product->id)
+            ->where('units_per_pack', '>', 1)
+            ->first();
+
+        return $presentation ?? throw ValidationException::withMessages([
+            'items' => "Esa caja o paquete ya no existe para «{$product->name}». Vuelve a elegir cómo lo pides.",
+        ]);
     }
 }

@@ -5,12 +5,14 @@ namespace App\Actions\Storefront;
 use App\Inventory\StockLedger;
 use App\Models\Branch;
 use App\Models\Customer;
+use App\Models\ProductBarcode;
 use App\Models\Products;
 use App\Models\Sale;
 use App\Models\SaleDetail;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Notifications\StorefrontSalePending;
+use App\Support\AlcoholRules;
 use App\Support\Geo;
 use App\Support\Pricing;
 use Illuminate\Http\UploadedFile;
@@ -48,13 +50,22 @@ final class PlaceOnlineOrder
     {
         $limits = config('storefront');
 
-        // Mismo producto en varias líneas: se suma. Antes cada línea pasaba el control de stock por
-        // separado y el total podía dejar el stock en negativo.
-        $quantities = collect($validated['items'])
-            ->groupBy('product_id')
-            ->map(fn ($lines) => (int) $lines->sum('quantity'));
+        // Mismo producto (y misma presentación) en varias líneas: se suma. Antes cada línea pasaba el control
+        // de stock por separado y el total podía dejar el stock en negativo. Una línea es por unidad
+        // (presentation_id vacío) o por paquete: six pack, paquete x20 (docs/04 §11).
+        /** @var Collection<string, array{product_id: int, presentation_id: int|null, quantity: int}> $requested */
+        $requested = collect($validated['items'])
+            ->groupBy(fn (array $item): string => $item['product_id'].':'.($item['presentation_id'] ?? 0))
+            ->map(fn (Collection $lines): array => [
+                'product_id' => (int) $lines->first()['product_id'],
+                'presentation_id' => isset($lines->first()['presentation_id']) ? (int) $lines->first()['presentation_id'] : null,
+                'quantity' => (int) $lines->sum('quantity'),
+            ]);
 
-        if ($quantities->contains(fn (int $quantity) => $quantity > $limits['max_quantity_per_product'])) {
+        // Tope por producto en artículos: un six pack cuenta como uno, igual que una unidad.
+        $articles = $requested->groupBy('product_id')->map(fn (Collection $lines): int => (int) $lines->sum('quantity'));
+
+        if ($articles->contains(fn (int $quantity) => $quantity > $limits['max_quantity_per_product'])) {
             throw ValidationException::withMessages([
                 'items' => ["Máximo {$limits['max_quantity_per_product']} unidades por producto en un pedido online."],
             ]);
@@ -65,7 +76,7 @@ final class PlaceOnlineOrder
         $paymentCapturePath = $paymentCapture?->store('payments', $captureDisk);
 
         try {
-            $sale = DB::transaction(fn () => $this->placeOrder($validated, $quantities, $paymentCapturePath, $clientIp));
+            $sale = DB::transaction(fn () => $this->placeOrder($validated, $requested, $articles, $paymentCapturePath, $clientIp));
         } catch (Throwable $exception) {
             if ($paymentCapturePath !== null) {
                 Storage::disk($captureDisk)->delete($paymentCapturePath);
@@ -83,20 +94,50 @@ final class PlaceOnlineOrder
      * Crea el pedido dentro de la transacción: precios desde la base de datos, stock bloqueado por fila.
      *
      * @param  array<string, mixed>  $validated
-     * @param  Collection<int|string, int>  $quantities  product_id => cantidad total
+     * @param  Collection<string, array{product_id: int, presentation_id: int|null, quantity: int}>  $requested
+     * @param  Collection<int|string, int>  $articles  product_id => artículos pedidos (un paquete cuenta 1)
      */
-    private function placeOrder(array $validated, Collection $quantities, ?string $paymentCapturePath, ?string $clientIp): Sale
+    private function placeOrder(array $validated, Collection $requested, Collection $articles, ?string $paymentCapturePath, ?string $clientIp): Sale
     {
-        // Unidades apartadas por esta IP en pedidos pendientes (M1).
+        // Artículos apartados por esta IP en pedidos pendientes (M1); un paquete cuenta como uno.
         $ipPending = (int) SaleDetail::query()
             ->whereIn('id_sales', Sale::query()->where('status', 'pending_activation')->where('client_ip', $clientIp)->select('id'))
-            ->sum('quantity');
+            ->sum(DB::raw('CASE WHEN presentation_units > 1 THEN quantity / presentation_units ELSE quantity END'));
 
-        if ($ipPending + $quantities->sum() > config('storefront.max_pending_units_per_ip')) {
+        if ($ipPending + $articles->sum() > config('storefront.max_pending_units_per_ip')) {
             throw new ConflictHttpException('Tienes muchos pedidos pendientes de confirmar. Espera a que la tienda los revise o acércate al local.');
         }
 
-        $products = Products::query()->whereIn('id', $quantities->keys())->get()->keyBy('id');
+        $products = Products::query()->whereIn('id', $articles->keys())->get()->keyBy('id');
+
+        // El paquete tiene que ser de ese producto: precio y unidades salen de aquí, no del navegador.
+        $presentations = ProductBarcode::query()
+            ->whereIn('id', $requested->pluck('presentation_id')->filter()->unique())
+            ->where('units_per_pack', '>', 1)
+            ->get()->keyBy('id');
+
+        // Stock en unidades por producto: un six pack aparta 6.
+        $quantities = [];
+        foreach ($requested as $item) {
+            $presentation = $item['presentation_id'] !== null ? $presentations->get($item['presentation_id']) : null;
+            if ($item['presentation_id'] !== null && ($presentation === null || $presentation->product_id !== $item['product_id'])) {
+                throw ValidationException::withMessages([
+                    'items' => ['Uno de los paquetes del carrito ya no se vende. Actualiza tu carrito.'],
+                ]);
+            }
+            $quantities[$item['product_id']] = ($quantities[$item['product_id']] ?? 0) + $item['quantity'] * ($presentation?->units_per_pack ?? 1);
+        }
+        $quantities = collect($quantities);
+
+        // Bebidas alcohólicas: mayoría de edad confirmada, horario del distrito y ley seca (docs/04 §12).
+        if ($products->contains(fn (Products $product): bool => (bool) $product->is_alcoholic)) {
+            if (! ($validated['adult_confirmed'] ?? false)) {
+                throw ValidationException::withMessages([
+                    'adult_confirmed' => ['Tu pedido tiene bebidas alcohólicas: confirma que eres mayor de 18 años.'],
+                ]);
+            }
+            AlcoholRules::current()->ensureCanSell($products);
+        }
         $branch = $this->resolveBranch($validated, $quantities->keys()->map(fn ($id) => (int) $id)->all());
 
         // Saldos de la sucursal bloqueados (en orden de producto: sin deadlocks entre pedidos y cajas).
@@ -137,15 +178,33 @@ final class PlaceOnlineOrder
             if ($reserved + $quantity > $reservable) {
                 throw new ConflictHttpException("Por ahora no podemos apartar más unidades de «{$product->name}» en pedidos online. Inténtalo más tarde o acércate a la tienda.");
             }
+        }
 
-            $unitPrice = Pricing::finalUnitPrice($product);
-            $subTotal = round($unitPrice * $quantity, 2);
-            $lines[] = [
-                'product' => $product,
-                'quantity' => $quantity,
-                'discount' => round((float) $product->unit_price - $unitPrice, 2),
-                'sub_total' => $subTotal,
-            ];
+        // Una línea por presentación pedida; quantity en unidades (stock, anulaciones y reportes).
+        foreach ($requested as $item) {
+            $product = $products->get($item['product_id']);
+            $presentation = $item['presentation_id'] !== null ? $presentations->get($item['presentation_id']) : null;
+            if ($presentation === null) {
+                $unitPrice = Pricing::finalUnitPrice($product);
+                $subTotal = round($unitPrice * $item['quantity'], 2);
+                $lines[] = [
+                    'product' => $product,
+                    'quantity' => $item['quantity'],
+                    'discount' => round((float) $product->unit_price - $unitPrice, 2),
+                    'sub_total' => $subTotal,
+                ];
+            } else {
+                $units = $item['quantity'] * $presentation->units_per_pack;
+                $subTotal = round(Pricing::presentationPrice($product, $presentation) * $item['quantity'], 2);
+                $lines[] = [
+                    'product' => $product,
+                    'presentation' => $presentation,
+                    'quantity' => $units,
+                    // Descuento por unidad frente al precio de lista (promoción o precio del paquete).
+                    'discount' => max(0.0, round((float) $product->unit_price - $subTotal / $units, 2)),
+                    'sub_total' => $subTotal,
+                ];
+            }
             $total += $subTotal;
         }
 
@@ -191,7 +250,7 @@ final class PlaceOnlineOrder
         SaleDetail::insertLines($sale, $lines);
         $this->ledger->moveMany(
             $branch->id,
-            collect($lines)->mapWithKeys(fn (array $line) => [$line['product']->id => -$line['quantity']])->all(),
+            $quantities->map(fn (int $units): int => -$units)->all(),
             StockMovement::ONLINE_ORDER,
             $sale,
         );

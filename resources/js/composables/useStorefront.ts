@@ -72,6 +72,18 @@ export type Product = {
     image: string | null;
     category: { id: number; name: string } | null;
     branch: { id: number; name: string } | null;
+    /** Six pack, paquete x20… con su precio del servidor (docs/04 §11). */
+    presentations?: StorePack[];
+    /** Bebida alcohólica: el checkout pide confirmar la mayoría de edad. */
+    is_alcoholic?: boolean;
+};
+
+/** Paquete de un producto: «Six pack» trae 6 unidades y cuesta S/ 20. */
+export type StorePack = {
+    id: number;
+    name: string;
+    units: number;
+    price: number;
 };
 
 export type ProductsMeta = {
@@ -96,9 +108,24 @@ export type Promotion = {
 };
 
 export type CartEntry = {
+    /** Producto y presentación: «12:0» es la unidad, «12:5» el paquete 5. */
+    key: string;
     product: Product;
+    /** null = por unidad. */
+    presentation: StorePack | null;
+    /** Unidades sueltas o paquetes, según la presentación. */
     quantity: number;
 };
+
+/** Clave del carrito: la unidad y cada paquete de un producto van en líneas distintas. */
+export const cartKey = (
+    productId: number,
+    presentationId: number | null = null,
+): string => `${productId}:${presentationId ?? 0}`;
+
+/** Precio de una línea del carrito por cada unidad o paquete. */
+export const entryPrice = (row: CartEntry): number =>
+    Number(row.presentation?.price ?? row.product.final_price);
 
 /** Pedido recién registrado (201 de /api/storefront/checkout): lo que necesita la pantalla de gracias. */
 export type PlacedOrder = {
@@ -192,7 +219,9 @@ export function useStorefront() {
     const checkoutError = ref('');
     const checkoutErrors = ref<CheckoutErrors>({});
 
-    const cart = ref<Record<number, CartEntry>>({});
+    const cart = ref<Record<string, CartEntry>>({});
+    /** Con bebidas alcohólicas en el carrito, el cliente confirma que es mayor de edad. */
+    const adultConfirmed = ref(false);
     // 'online' = pagar ahora con tarjeta o Yape a través de Culqi (docs/14).
     const paymentMethod = ref<'cash' | 'card' | 'yape' | 'plin' | 'online'>(
         'cash',
@@ -244,6 +273,9 @@ export function useStorefront() {
     const filteredCategories = computed(() => categories.value);
 
     const cartItems = computed(() => Object.values(cart.value));
+    const cartHasAlcohol = computed(() =>
+        cartItems.value.some((row) => Boolean(row.product.is_alcoholic)),
+    );
 
     const selectedBranch = computed(
         () =>
@@ -310,7 +342,7 @@ export function useStorefront() {
     const cartTotal = computed(
         () =>
             cartItems.value.reduce(
-                (s, row) => s + row.quantity * Number(row.product.final_price),
+                (s, row) => s + row.quantity * entryPrice(row),
                 0,
             ) + deliveryFee.value,
     );
@@ -480,35 +512,56 @@ export function useStorefront() {
     };
 
     // ── Cart ──
-    const addToCart = (product: Product) => {
+    /** Artículos de un producto en el carrito: un six pack cuenta como uno (así lo topa el servidor). */
+    const articlesOf = (productId: number): number =>
+        cartItems.value
+            .filter((row) => row.product.id === productId)
+            .reduce((sum, row) => sum + row.quantity, 0);
+
+    const addToCart = (
+        product: Product,
+        presentation: StorePack | null = null,
+    ) => {
         placedOrder.value = null;
-        const existing = cart.value[product.id];
+        // Máximo por pedido online (lo informa el servidor; él vuelve a validarlo).
+        if (articlesOf(product.id) >= product.max_quantity) return;
+        const key = cartKey(product.id, presentation?.id);
+        const existing = cart.value[key];
         if (existing) {
-            // Máximo por pedido online (lo informa el servidor; él vuelve a validarlo).
-            if (existing.quantity >= product.max_quantity) return;
             existing.quantity += 1;
         } else {
-            cart.value[product.id] = { product, quantity: 1 };
+            cart.value[key] = { key, product, presentation, quantity: 1 };
         }
     };
 
-    const decreaseFromCart = (productId: number) => {
-        const existing = cart.value[productId];
+    /** Acepta la clave de la línea o el id del producto (su línea por unidad). */
+    const lineKey = (target: number | string): string =>
+        typeof target === 'number' ? cartKey(target) : target;
+
+    const decreaseFromCart = (target: number | string) => {
+        const key = lineKey(target);
+        const existing = cart.value[key];
         if (!existing) return;
         if (existing.quantity <= 1) {
-            delete cart.value[productId];
+            delete cart.value[key];
         } else {
             existing.quantity -= 1;
         }
     };
 
-    const removeFromCart = (productId: number) => {
-        delete cart.value[productId];
+    const removeFromCart = (target: number | string) => {
+        delete cart.value[lineKey(target)];
     };
 
-    /** Unidades de un producto en el carrito (0 si no está). */
+    /** Unidades sueltas de un producto en el carrito (0 si no está). */
     const quantityOf = (productId: number): number =>
-        cart.value[productId]?.quantity ?? 0;
+        cart.value[cartKey(productId)]?.quantity ?? 0;
+
+    /** Paquetes de un producto en el carrito. */
+    const packQuantityOf = (
+        productId: number,
+        presentationId: number,
+    ): number => cart.value[cartKey(productId, presentationId)]?.quantity ?? 0;
 
     // ── Pago en línea (Culqi Checkout) ──
     const loadScript = (src: string) =>
@@ -727,6 +780,9 @@ export function useStorefront() {
                     cartItems.value.map((row) => ({
                         product_id: row.product.id,
                         quantity: row.quantity,
+                        ...(row.presentation
+                            ? { presentation_id: row.presentation.id }
+                            : {}),
                     })),
                 ),
             );
@@ -756,6 +812,12 @@ export function useStorefront() {
             if (captchaToken.value)
                 formData.append('captcha_token', captchaToken.value);
             formData.append('voucher', voucher.value);
+            if (cartHasAlcohol.value) {
+                formData.append(
+                    'adult_confirmed',
+                    adultConfirmed.value ? '1' : '0',
+                );
+            }
             // DNI (boleta, opcional) o RUC (factura): va al comprobante y al contacto del pedido.
             if (customerDni.value)
                 formData.append('document', customerDni.value);
@@ -850,6 +912,7 @@ export function useStorefront() {
             };
             saveContact();
             cart.value = {};
+            adultConfirmed.value = false;
             operationNumber.value = '';
             paymentCapture.value = null;
             await refreshStorefrontData();
@@ -942,6 +1005,10 @@ export function useStorefront() {
         catalogError,
         reloadStorefront: refreshStorefrontData,
         quantityOf,
+        packQuantityOf,
+        articlesOf,
+        adultConfirmed,
+        cartHasAlcohol,
         checkoutLoading,
         placedOrder,
         clearPlacedOrder,

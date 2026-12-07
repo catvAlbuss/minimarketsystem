@@ -145,14 +145,16 @@ const attach = async (): Promise<void> => {
                 Comparte el precio y el stock de ese producto.
             </p>
             <label class="grid gap-1.5">
-                <span :class="labelClass">¿Qué sabor o empaque es?</span>
+                <span :class="labelClass"
+                    >¿Qué sabor, empaque o lote es? (opcional)</span
+                >
                 <input
                     ref="labelInput"
                     v-model="label"
                     type="text"
                     maxlength="40"
                     autocomplete="off"
-                    placeholder="Ej.: Fresa"
+                    placeholder="Ej.: Fresa, Lote nuevo"
                     :class="fieldClass"
                     @keydown.enter.prevent="attach"
                 />
@@ -190,7 +192,7 @@ const attach = async (): Promise<void> => {
                 class="flex items-center gap-2 font-semibold"
             >
                 <Tags aria-hidden="true" class="size-5" />
-                ¿Es otro sabor de algo que ya vendes?
+                ¿Es algo que ya vendes con otro código?
             </h3>
 
             <ul v-if="shown.length" class="space-y-2">
@@ -219,7 +221,7 @@ const attach = async (): Promise<void> => {
                             class="h-10"
                             @click="choose(product)"
                         >
-                            Sí, otro sabor
+                            Sí, es este
                         </Button>
                         <Button
                             type="button"
@@ -258,7 +260,10 @@ const attach = async (): Promise<void> => {
                 {{ shown.length ? 'Es otro, buscarlo' : 'Sí, buscarlo' }}
             </button>
             <p class="text-sm text-muted-foreground">
-                Si es un producto distinto, completa el formulario de abajo.
+                Otro sabor, un lote que llegó con otro código o el mismo
+                producto de otra planta: tócalo y se cobra igual, con el mismo
+                stock. Si es un producto distinto (otra marca u otro tamaño),
+                completa el formulario de abajo.
             </p>
         </template>
     </section>

@@ -179,9 +179,45 @@ Problema: la cerveza se vende suelta (S/ 3.80), en six pack (S/ 20) y en caja x2
 - Si el paquete no tiene precio, la ficha muestra cuánto cobrará la caja.
 - Se quitó «Precio al por mayor» de la ficha. La columna `higher_price` sigue en la base, pero ya no se muestra.
 
-**Pendiente** (etapas 2 y 3):
+**Compras por caja** (etapa 2, 2026-12-07):
 
-- Compras por caja: «3 cajas x24» entraría como 72 unidades, con el costo por caja.
-- Stock mostrado como «7 six packs + 4».
-- Selector de presentación en la tienda online.
-- Marcar bebidas alcohólicas: confirmación de mayoría de edad online y horarios según la ordenanza del distrito.
+- En Compras → reposición, cada producto con paquetes tiene «¿Cómo lo pides?»: Unidades, o una de sus cajas o paquetes. Con caja, la cantidad son cajas y el costo es **por caja**; debajo se ve «= 72 unidades».
+- `BuyController::order` acepta `items.*.presentation_id` y comprueba que la caja sea del producto. `buy_details.quantity` queda **en unidades** (3 cajas x24 = 72), y la línea guarda `presentation_id`, `presentation_name` y `presentation_units`.
+- `ReceivePurchase` calcula el costo promedio con `SUM(sub_total)`. Así S/ 25 la caja x24 da 1.0417 por unidad, y no el 1.04 redondeado de `unit_price` (decimal 10,2). En las líneas por unidad el resultado es el mismo que antes.
+- Sin costo escrito, la caja vale el costo actual por sus unidades.
+- El detalle de compras muestra «3 × Caja = 72 u.».
+
+**Stock en cajas** (etapa 2): Productos y la lista de reposición muestran debajo del stock «2 Caja + 5 u.». Lo calcula `resources/js/lib/packs.ts` de la caja más grande a la más chica. El stock guardado no cambia.
+
+**Tienda online** (etapa 3):
+
+- El catálogo (`/api/storefront/products`) trae `presentations` con el precio del servidor; solo aparecen las que el stock alcanza.
+- La tarjeta del producto muestra un botón por paquete («+ Paquete x20 · S/ 25.00»).
+- El carrito separa cada presentación en su propia línea (`cartKey`: «producto:presentación»).
+- El checkout envía `items.*.presentation_id`. `PlaceOnlineOrder` toma el precio y las unidades del servidor, como la caja.
+- El tope por producto (`max_quantity_per_product`) y el de pedidos pendientes por IP se cuentan en **artículos**: un paquete cuenta como uno. La reserva de stock sí se cuenta en unidades.
+- El seguimiento del pedido y el correo muestran «Agua · Paquete x20 × 2».
+
+## 12. Bebidas alcohólicas: mayoría de edad, horario del distrito y ley seca (2026-12-07)
+
+- **Producto**: `products.is_alcoholic` (casilla «Es bebida alcohólica (+18)» en la ficha). La tienda online muestra «+18 · Venta solo a mayores de edad».
+- **Reglas del minimarket**: `tenants.alcohol_rules` (JSON), en Configuración → Venta de alcohol. Solo la administración general las cambia.
+  - Horario permitido según la ordenanza del distrito. Puede cruzar la medianoche (10:00–02:00).
+  - Fechas de ley seca. El botón «Agregar ley seca por elecciones» toma el día y arma de 8:00 del día anterior a 8:00 del día siguiente.
+  - Las fechas pasadas se descartan al guardar.
+  - Sin reglas guardadas no hay restricción: así funcionaba antes.
+- `App\Support\AlcoholRules` evalúa la hora en **America/Lima** (la app guarda en UTC). Se aplica:
+  - en la caja (`CreatePosSale`): 422 con «… es bebida alcohólica. Ley seca (Elecciones): no se vende alcohol hasta el 13/04 a las 08:00.»;
+  - en la tienda online (`PlaceOnlineOrder`), que además exige `adult_confirmed`. El carrito muestra «Soy mayor de 18 años» solo si hay alcohol.
+- Los productos que no son alcohol nunca se bloquean.
+
+## 13. Lotes que llegan con otro código (2026-12-07)
+
+Un lote del mismo producto puede llegar con otro código de barras: cambió el empaque o lo embotelló otra planta de la región. No se pierde nada: al escanearlo, la ayuda «¿Es algo que ya vendes con otro código?» lo agrega al producto existente, con el mismo precio y el mismo stock.
+
+Una marca distinta (San Carlos y La Roca) conviene como producto aparte, para saber cuál se vende y a qué costo. Si el dueño las quiere juntas, pueden ir en un producto general con ambos códigos, como los sabores.
+
+Pendiente:
+
+- **Recibir la compra escaneando**: un código desconocido se vincula al producto del pedido en el momento.
+- **Vencimiento por lote**: hoy el producto tiene una sola fecha de vencimiento.

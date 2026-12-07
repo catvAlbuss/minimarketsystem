@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AlcoholSettingsController;
 use App\Http\Controllers\BrandingController;
 use App\Http\Controllers\DocumentLookupSettingsController;
 use App\Http\Controllers\PaymentSettingsController;
@@ -35,6 +36,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Marca de la tienda (logo, color, portada): administración general del minimarket.
     Route::get('settings/branding', [BrandingController::class, 'edit'])->name('branding.edit');
     Route::post('settings/branding', [BrandingController::class, 'update'])->name('branding.update');
+
+    // Venta de alcohol: horario del distrito y ley seca (docs/04 §12).
+    Route::get('settings/alcohol', [AlcoholSettingsController::class, 'edit'])->name('alcohol.edit');
+    Route::put('settings/alcohol', [AlcoholSettingsController::class, 'update'])->name('alcohol.update');
 
     // Pagos en línea con las llaves de Culqi del minimarket (docs/14).
     Route::get('settings/payments', [PaymentSettingsController::class, 'edit'])->name('payments.edit');

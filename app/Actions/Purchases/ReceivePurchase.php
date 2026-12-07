@@ -26,9 +26,12 @@ final class ReceivePurchase
      */
     private function updateAverageCosts(Buy $buy): void
     {
-        $lines = $buy->buyDetails()->where('unit_price', '>', 0)
+        // El costo sale del subtotal de la línea: en una caja x24 a S/ 25 el costo por unidad (1.0417) no
+        // cabe en unit_price con 2 decimales, pero el subtotal es exacto. En las líneas por unidad es igual
+        // a cantidad × costo, como antes.
+        $lines = $buy->buyDetails()->where('sub_total', '>', 0)
             ->groupBy('id_products')
-            ->get(['id_products', DB::raw('SUM(quantity) AS quantity'), DB::raw('SUM(quantity * unit_price) AS cost')]);
+            ->get(['id_products', DB::raw('SUM(quantity) AS quantity'), DB::raw('SUM(sub_total) AS cost')]);
 
         foreach ($lines as $line) {
             $product = Products::withTrashed()->whereKey($line->id_products)->lock(StockLedger::LOCK)->first();

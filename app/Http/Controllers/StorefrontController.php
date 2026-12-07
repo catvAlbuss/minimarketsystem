@@ -12,6 +12,7 @@ use App\Models\Branch;
 use App\Models\Category;
 use App\Models\InventoryStock;
 use App\Models\PaymentGatewaySetting;
+use App\Models\ProductBarcode;
 use App\Models\Products;
 use App\Models\Promotion;
 use App\Models\SaleDetail;
@@ -121,7 +122,7 @@ class StorefrontController extends Controller
             // Stock de la sucursal elegida; sin sucursal, disponible en alguna (el checkout la resuelve).
             $branchId = $validated['branch_id'] ?? null;
             $products = Products::query()
-                ->with('category:id,name')
+                ->with(['category:id,name', 'presentations:id,product_id,label,units_per_pack,price'])
                 ->where('state', 'active')
                 ->availableIn($branchId)
                 ->when($branchId !== null, fn ($query) => $query->withBranchStock($branchId), fn ($query) => $query->withTotalStock())
@@ -254,7 +255,7 @@ class StorefrontController extends Controller
                 'voucher' => $sale->voucher,
                 'items' => $sale->saleDetails->map(fn (SaleDetail $detail) => [
                     'product_id' => $detail->id_products,
-                    'name' => $detail->product?->name,
+                    'name' => $detail->displayName(),
                     'quantity' => (int) $detail->quantity,
                     'discount' => (float) $detail->discount,
                     'sub_total' => (float) $detail->sub_total,
@@ -300,6 +301,19 @@ class StorefrontController extends Controller
             // Tope fijo por pedido, sin relación con el stock (no revela cuántas unidades quedan).
             'max_quantity' => (int) $product->stock > 0 ? (int) config('storefront.max_quantity_per_product') : 0,
             'image' => $product->image,
+            // Six pack, paquete x20… con su precio del servidor (docs/04 §11). Solo los que alcanza el stock.
+            'presentations' => $product->relationLoaded('presentations')
+                ? $product->presentations
+                    ->filter(fn (ProductBarcode $presentation): bool => (int) $product->stock >= (int) $presentation->units_per_pack)
+                    ->map(fn (ProductBarcode $presentation): array => [
+                        'id' => $presentation->id,
+                        'name' => $presentation->presentationName(),
+                        'units' => (int) $presentation->units_per_pack,
+                        'price' => Pricing::presentationPrice($product, $presentation),
+                    ])->values()->all()
+                : [],
+            // Bebida alcohólica: el checkout pide confirmar la mayoría de edad (docs/04 §12).
+            'is_alcoholic' => (bool) $product->is_alcoholic,
             'category' => [
                 'id' => $product->category?->id,
                 'name' => $product->category?->name,

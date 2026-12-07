@@ -59,6 +59,7 @@ final class UpdateProductRequest extends FormRequest
             'tax_affectation' => (string) $product->tax_affectation,
             'unit_code' => (string) $product->unit_code,
             'icbper' => (bool) $product->icbper,
+            'is_alcoholic' => (bool) $product->is_alcoholic,
             'low_stock_at' => (int) $product->low_stock_at,
         ];
         $sent = [
@@ -75,6 +76,7 @@ final class UpdateProductRequest extends FormRequest
             'tax_affectation' => (string) ($this->input('tax_affectation') ?? $product->tax_affectation),
             'unit_code' => (string) ($this->input('unit_code') ?? $product->unit_code),
             'icbper' => $this->has('icbper') ? $this->boolean('icbper') : (bool) $product->icbper,
+            'is_alcoholic' => $this->has('is_alcoholic') ? $this->boolean('is_alcoholic') : (bool) $product->is_alcoholic,
             'low_stock_at' => $this->filled('low_stock_at') ? $this->integer('low_stock_at') : (int) $product->low_stock_at,
         ];
 

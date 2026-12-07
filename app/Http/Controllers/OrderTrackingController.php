@@ -29,7 +29,7 @@ class OrderTrackingController extends Controller
     {
         abort_unless(preg_match('/^[A-Za-z0-9]{40}$/', $token) === 1, 404);
         $sale = Sale::query()->where('tracking_token', $token)
-            ->with(['saleDetails' => fn ($q) => $q->select('id', 'id_sales', 'id_products', 'quantity', 'sub_total', 'product_name'), 'branch:id,name,address,opening_time,closing_time'])
+            ->with(['saleDetails' => fn ($q) => $q->select('id', 'id_sales', 'id_products', 'quantity', 'sub_total', 'product_name', 'presentation_name', 'presentation_units'), 'branch:id,name,address,opening_time,closing_time'])
             ->firstOrFail();
         $tenant = $context->getOrFail();
 
@@ -45,8 +45,9 @@ class OrderTrackingController extends Controller
                 'delivery_fee' => (float) $sale->delivery_fee,
                 'contact_name' => $sale->contact_name,
                 'items' => $sale->saleDetails->map(fn (SaleDetail $line) => [
-                    'name' => $line->product_name ?? 'Producto',
-                    'quantity' => (int) $line->quantity,
+                    // «Agua San Carlos · Paquete x20», 2 (paquetes), no 40 unidades.
+                    'name' => $line->displayName(),
+                    'quantity' => $line->soldQuantity(),
                     'sub_total' => (float) $line->sub_total,
                 ])->values(),
                 'branch' => $sale->branch?->only(['name', 'address', 'opening_time', 'closing_time']),

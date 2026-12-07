@@ -59,6 +59,9 @@ export interface BuyDetail {
     quantity: number;
     unit_price: number;
     sub_total: number;
+    /** Pedido por caja: quantity sigue en unidades (3 cajas x24 = 72). */
+    presentation_name?: string | null;
+    presentation_units?: number | null;
     buy?: Buy;
     product?: Pick<Product, 'id' | 'code' | 'name'>;
 }
@@ -75,4 +78,13 @@ export interface Product {
     expiration_date: string;
     promotion_discount: number;
     state: 'active' | 'inactive';
+    /** Cajas y paquetes en los que se puede pedir (lista de reposición). */
+    presentations?: PurchasePack[];
+}
+
+/** Caja o paquete de un producto (docs/04 §11): «Caja x24» trae 24 unidades. */
+export interface PurchasePack {
+    id: number;
+    name: string;
+    units: number;
 }

@@ -110,7 +110,9 @@
 - [x] **Productos repetitivos**: «¿Es otro sabor de…?» con el producto parecido adivinado (mismo precio y stock), «Otro tamaño» copia los datos, sabores y empaques con nombre corto en la ficha, y mínimo de stock por producto en lugar del 5 fijo ✅ (2026-12-03, [04 §10](04-lector-codigo-barras.md)).
 - [ ] Grupos con stock por sabor (alertas agrupadas, precio del grupo, selector de sabor en la tienda online), [04 §10](04-lector-codigo-barras.md).
 - [x] **Venta por unidad y por paquete** (six pack, caja, paquete x20) con su propio precio; el stock sigue en unidades, «¿Cómo lo lleva?» en la caja y el ticket muestra el paquete ✅ (2026-12-07, [04 §11](04-lector-codigo-barras.md)).
-- [ ] Paquetes, etapa 2: compras por caja y stock mostrado como «7 six packs + 4»; etapa 3: selector en la tienda online y marca de bebidas alcohólicas.
+- [x] Paquetes, etapa 2: compras por caja (3 cajas x24 = 72 u., costo por caja) y stock mostrado como «2 Caja + 5 u.» ✅ (2026-12-07, [04 §11](04-lector-codigo-barras.md)).
+- [x] Paquetes, etapa 3: paquetes en la tienda online y bebidas alcohólicas (+18 online, horario del distrito y ley seca en caja y web) ✅ (2026-12-07, [04 §11–12](04-lector-codigo-barras.md)).
+- [ ] Recibir la compra escaneando (vincular códigos nuevos de un lote) y vencimiento por lote ([04 §13](04-lector-codigo-barras.md)).
 - [x] Catálogo maestro por EAN (`global_products`) con Open Food Facts para sugerir nombre y foto ✅ (2026-12-02). Pendiente: que el catálogo crezca con los nombres que registran los minimarkets (con revisión), porque Open Food Facts cubre solo parte de los productos peruanos.
 - [x] Alta de producto solo con nombre, código, precio y stock (categoría «General», sin descripción ni vencimiento obligatorios) ✅ (2026-12-02).
 

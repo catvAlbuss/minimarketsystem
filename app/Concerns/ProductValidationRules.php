@@ -51,6 +51,8 @@ trait ProductValidationRules
             'tax_affectation' => ['nullable', 'in:10,20,30'],
             'unit_code' => ['nullable', 'in:NIU,KGM,LTR,ZZ'],
             'icbper' => ['nullable', 'boolean'],
+            // Bebida alcohólica: mayoría de edad en la tienda online, horario y ley seca (docs/04 §12).
+            'is_alcoholic' => ['nullable', 'boolean'],
             // Desde cuántas unidades se avisa que hay poco (Compras, Tablero, caja). Por defecto, 5.
             'low_stock_at' => ['nullable', 'integer', 'min:0', 'max:100000'],
             // Otros códigos: sabores que se cobran igual, el pack (x6, x12) o el del proveedor, docs/04 §10.

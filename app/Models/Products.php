@@ -44,12 +44,14 @@ class Products extends Model
         'unit_code',
         'icbper',
         'low_stock_at',
+        // Bebida alcohólica: mayoría de edad online, horario del distrito y ley seca (docs/04 §12).
+        'is_alcoholic',
     ];
 
     /** Precio final al público: IGV incluido y promoción aplicada (App\Support\Pricing). */
     protected function casts(): array
     {
-        return ['stock' => 'integer', 'low_stock_at' => 'integer'];
+        return ['stock' => 'integer', 'low_stock_at' => 'integer', 'is_alcoholic' => 'boolean'];
     }
 
     protected function finalPrice(): Attribute

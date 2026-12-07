@@ -57,6 +57,7 @@ import { useAlerts } from '@/composables/useAlerts';
 import { useBarcodeScanner } from '@/composables/useBarcodeScanner';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { formatMoney } from '@/lib/format';
+import { stockBreakdown } from '@/lib/packs';
 import { routeInk } from '@/lib/routeColors';
 import { index as productsIndex } from '@/routes/products';
 import { type BreadcrumbItem } from '@/types';
@@ -87,6 +88,7 @@ type Products = {
     tax_affectation?: TaxAffectation | null;
     unit_code?: UnitCode | null;
     icbper?: boolean | number | null;
+    is_alcoholic?: boolean | null;
     category?: Category | null;
     low_stock_at?: number;
     barcodes?: {
@@ -96,6 +98,18 @@ type Products = {
         price?: number | string | null;
     }[];
 };
+
+/** Stock como se cuenta en el almacén: «7 Six pack + 4 u.» (docs/04 §11). */
+const packStock = (product: Products): string | null =>
+    stockBreakdown(
+        Number(product.stock),
+        (product.barcodes ?? [])
+            .filter((code) => Number(code.units_per_pack) > 1)
+            .map((code) => ({
+                name: code.label || `Pack x${code.units_per_pack}`,
+                units: Number(code.units_per_pack),
+            })),
+    );
 
 type PaginatedProducts = {
     data: Products[];
@@ -249,6 +263,7 @@ const form = useForm({
     tax_affectation: '10' as TaxAffectation,
     unit_code: 'NIU' as UnitCode,
     icbper: false,
+    is_alcoholic: false,
     // Desde cuántas unidades avisar que queda poco (Compras, Tablero y caja).
     low_stock_at: 5 as number | '',
     // Sabores y empaques que se cobran igual: otro sabor, el pack (x6, x12) o el código del proveedor.
@@ -321,6 +336,7 @@ const startEdit = (products: Products): void => {
     form.tax_affectation = products.tax_affectation ?? '10';
     form.unit_code = products.unit_code ?? 'NIU';
     form.icbper = Boolean(products.icbper);
+    form.is_alcoholic = Boolean(products.is_alcoholic);
     form.branch_id = props.stock_branch_id;
     form.low_stock_at = products.low_stock_at ?? 5;
     form.barcodes = (products.barcodes ?? []).map((b) => ({
@@ -1053,6 +1069,11 @@ const packRows = computed(() =>
                                             :stock="p.stock"
                                             :low-at="p.low_stock_at"
                                         />
+                                        <span
+                                            v-if="packStock(p)"
+                                            class="mt-1 block text-xs text-muted-foreground"
+                                            >{{ packStock(p) }}</span
+                                        >
                                     </td>
                                     <td class="px-4 py-2.5">
                                         <ExpiryBadge
@@ -1140,6 +1161,11 @@ const packRows = computed(() =>
                                             :stock="p.stock"
                                             :low-at="p.low_stock_at"
                                         />
+                                        <span
+                                            v-if="packStock(p)"
+                                            class="text-xs text-muted-foreground"
+                                            >{{ packStock(p) }}</span
+                                        >
                                         <ExpiryBadge
                                             v-if="p.expiration_date"
                                             :date="p.expiration_date"
@@ -1756,7 +1782,7 @@ const packRows = computed(() =>
                 <!-- Facturación -->
                 <fieldset class="grid gap-4 sm:grid-cols-2">
                     <legend class="plate-title mb-3 text-lg">
-                        Boleta y factura
+                        Boleta, factura y alcohol
                     </legend>
                     <FieldBlock
                         label="Impuesto (IGV)"
@@ -1817,6 +1843,27 @@ const packRows = computed(() =>
                         </span>
                     </label>
                     <InputError :message="errors.icbper" />
+                    <label
+                        class="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border px-3 py-3 sm:col-span-2"
+                    >
+                        <input
+                            v-model="form.is_alcoholic"
+                            type="checkbox"
+                            class="mt-0.5 size-5 shrink-0 accent-brand"
+                        />
+                        <span>
+                            <span class="block text-sm font-semibold"
+                                >Es bebida alcohólica (+18)</span
+                            >
+                            <span class="block text-sm text-muted-foreground"
+                                >En la tienda online se pide confirmar la
+                                mayoría de edad, y se respetan el horario y la
+                                ley seca de Configuración → Venta de
+                                alcohol.</span
+                            >
+                        </span>
+                    </label>
+                    <InputError :message="errors.is_alcoholic" />
                 </fieldset>
 
                 <!-- Imagen y estado -->

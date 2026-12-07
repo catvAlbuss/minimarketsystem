@@ -34,11 +34,18 @@ import { Button } from '@/components/ui/button';
 import { useAlerts } from '@/composables/useAlerts';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { formatInteger, formatMoney } from '@/lib/format';
+import { stockBreakdown } from '@/lib/packs';
 import { routeInk } from '@/lib/routeColors';
 import buyDetailsRoutes from '@/routes/buy_details';
 import buysRoutes from '@/routes/buys';
 import { type BreadcrumbItem } from '@/types';
-import type { Provider, StaffMember as User, Buy, Product } from '@/types/buys';
+import type {
+    Provider,
+    StaffMember as User,
+    Buy,
+    Product,
+    PurchasePack,
+} from '@/types/buys';
 
 const breadcrumbs: BreadcrumbItem[] = [
     { title: 'Compras', href: buysRoutes.index.url() },
@@ -136,6 +143,8 @@ const submit = (): void => {
 const targetRestockTo = ref(20);
 const selectedProductIds = ref<number[]>([]);
 const restockByProduct = reactive<Record<number, number | ''>>({});
+// Cómo se pide cada producto: por unidad ('') o por una de sus cajas/paquetes (su id), docs/04 §11.
+const packByProduct = reactive<Record<number, number | ''>>({});
 // Costo unitario de compra por producto (opcional: sin él se usa el costo actual del producto).
 const costByProduct = reactive<Record<number, number | string | null>>({});
 
@@ -143,7 +152,12 @@ const orderForm = useForm<{
     branch_id: number | null;
     id_provider: number | string;
     payment_method: string;
-    items: { id_products: number; quantity: number; unit_cost?: number }[];
+    items: {
+        id_products: number;
+        quantity: number;
+        presentation_id?: number;
+        unit_cost?: number;
+    }[];
 }>({
     branch_id: props.stock_branch_id,
     id_provider: props.providers?.[0]?.id ?? '',
@@ -159,8 +173,21 @@ const orderItemErrors = computed(() =>
         .map(([, message]) => message as string),
 );
 
-const suggestedQuantity = (product: Product): number =>
-    Math.max(1, Number(targetRestockTo.value) - Number(product.stock || 0));
+/** La caja o el paquete elegido para pedir el producto; null = por unidad. */
+const packOf = (product: Product): PurchasePack | null =>
+    product.presentations?.find(
+        (pack) => pack.id === Number(packByProduct[product.id]),
+    ) ?? null;
+
+/** Cajas que alcanzan para llegar al stock objetivo (o unidades, si se pide por unidad). */
+const suggestedQuantity = (product: Product): number => {
+    const missing = Math.max(
+        1,
+        Number(targetRestockTo.value) - Number(product.stock || 0),
+    );
+
+    return Math.ceil(missing / (packOf(product)?.units ?? 1));
+};
 
 const quantityOf = (product: Product): number => {
     const raw = Number(restockByProduct[product.id]);
@@ -178,6 +205,19 @@ const costOf = (product: Product): number | null => {
     const value = Number(raw);
 
     return Number.isFinite(value) && value >= 0 ? value : null;
+};
+
+/** Unidades que entran al stock: 3 cajas x24 = 72. */
+const unitsOf = (product: Product): number =>
+    quantityOf(product) * (packOf(product)?.units ?? 1);
+
+/** Cambia entre unidades y cajas: la cantidad y el costo escritos eran de la otra forma. */
+const setPack = (product: Product, event: Event): void => {
+    const value = (event.target as HTMLSelectElement).value;
+    packByProduct[product.id] = value === '' ? '' : Number(value);
+    restockByProduct[product.id] = '';
+    costByProduct[product.id] = null;
+    ensureSelected(product.id);
 };
 
 const subtotalOf = (product: Product): number | null => {
@@ -235,10 +275,7 @@ const selectedProducts = computed(() =>
 );
 const selectedItemsCount = computed(() => selectedProducts.value.length);
 const selectedTotalUnits = computed(() =>
-    selectedProducts.value.reduce(
-        (sum, product) => sum + quantityOf(product),
-        0,
-    ),
+    selectedProducts.value.reduce((sum, product) => sum + unitsOf(product), 0),
 );
 const selectedKnownTotal = computed(() =>
     selectedProducts.value.reduce(
@@ -276,13 +313,16 @@ const createOrder = async (): Promise<void> => {
     const items = selectedProducts.value.map((product) => {
         const cost = costOf(product);
 
+        const pack = packOf(product);
+
         return {
             id_products: product.id,
             quantity: quantityOf(product),
+            ...(pack === null ? {} : { presentation_id: pack.id }),
             ...(cost === null ? {} : { unit_cost: cost }),
         };
     });
-    const totalUnits = items.reduce((sum, item) => sum + item.quantity, 0);
+    const totalUnits = selectedTotalUnits.value;
 
     const estimate =
         selectedWithoutCost.value === items.length
@@ -312,6 +352,9 @@ const createOrder = async (): Promise<void> => {
             );
             Object.keys(costByProduct).forEach(
                 (key) => delete costByProduct[Number(key)],
+            );
+            Object.keys(packByProduct).forEach(
+                (key) => delete packByProduct[Number(key)],
             );
         },
         onError: () =>
@@ -547,7 +590,7 @@ const deleteBuy = async (buy: Buy): Promise<void> => {
                                     <th scope="col" class="px-4 py-3">Stock</th>
                                     <th
                                         scope="col"
-                                        class="w-32 px-4 py-3 text-right"
+                                        class="w-44 px-4 py-3 text-right"
                                     >
                                         Cantidad
                                     </th>
@@ -555,7 +598,7 @@ const deleteBuy = async (buy: Buy): Promise<void> => {
                                         scope="col"
                                         class="w-44 px-4 py-3 text-right"
                                     >
-                                        Costo unitario
+                                        Costo (unidad o caja)
                                     </th>
                                     <th
                                         scope="col"
@@ -607,37 +650,100 @@ const deleteBuy = async (buy: Buy): Promise<void> => {
                                     </td>
                                     <td class="px-4 py-1.5">
                                         <StockBadge :stock="product.stock" />
-                                    </td>
-                                    <td class="px-4 py-1.5">
-                                        <input
-                                            :value="
-                                                restockByProduct[product.id] ??
-                                                ''
-                                            "
-                                            type="number"
-                                            inputmode="numeric"
-                                            min="1"
-                                            :placeholder="
-                                                String(
-                                                    suggestedQuantity(product),
+                                        <p
+                                            v-if="
+                                                stockBreakdown(
+                                                    product.stock,
+                                                    product.presentations,
                                                 )
                                             "
-                                            :aria-label="`Cantidad de ${product.name}`"
-                                            :class="[
-                                                fieldClass,
-                                                'text-right tabular-nums placeholder:text-foreground',
-                                            ]"
-                                            @input="
-                                                setQuantity(product, $event)
-                                            "
-                                        />
+                                            class="mt-1 text-xs text-muted-foreground"
+                                        >
+                                            {{
+                                                stockBreakdown(
+                                                    product.stock,
+                                                    product.presentations,
+                                                )
+                                            }}
+                                        </p>
+                                    </td>
+                                    <td class="px-4 py-1.5">
+                                        <div class="flex gap-2">
+                                            <input
+                                                :value="
+                                                    restockByProduct[
+                                                        product.id
+                                                    ] ?? ''
+                                                "
+                                                type="number"
+                                                inputmode="numeric"
+                                                min="1"
+                                                :placeholder="
+                                                    String(
+                                                        suggestedQuantity(
+                                                            product,
+                                                        ),
+                                                    )
+                                                "
+                                                :aria-label="`Cantidad de ${product.name}`"
+                                                :class="[
+                                                    fieldClass,
+                                                    'min-w-16 text-right tabular-nums placeholder:text-foreground',
+                                                ]"
+                                                @input="
+                                                    setQuantity(product, $event)
+                                                "
+                                            />
+                                            <select
+                                                v-if="
+                                                    product.presentations
+                                                        ?.length
+                                                "
+                                                :value="
+                                                    packByProduct[product.id] ??
+                                                    ''
+                                                "
+                                                :aria-label="`Cómo pides ${product.name}`"
+                                                :class="[fieldClass, 'w-auto']"
+                                                @change="
+                                                    setPack(product, $event)
+                                                "
+                                            >
+                                                <option value="">
+                                                    Unidades
+                                                </option>
+                                                <option
+                                                    v-for="pack in product.presentations"
+                                                    :key="pack.id"
+                                                    :value="pack.id"
+                                                >
+                                                    {{ pack.name }} (x{{
+                                                        pack.units
+                                                    }})
+                                                </option>
+                                            </select>
+                                        </div>
+                                        <p
+                                            v-if="packOf(product)"
+                                            class="mt-1 text-right text-xs text-muted-foreground tabular-nums"
+                                        >
+                                            =
+                                            {{
+                                                formatInteger(unitsOf(product))
+                                            }}
+                                            unidades
+                                        </p>
                                     </td>
                                     <td class="px-4 py-1.5">
                                         <MoneyField
                                             :id="`cost-${product.id}`"
                                             v-model="costByProduct[product.id]"
                                             placeholder="Actual"
-                                            :label="`Costo unitario de ${product.name}`"
+                                            :label="
+                                                packOf(product)
+                                                    ? `Costo de una ${packOf(product)?.name} de ${product.name}`
+                                                    : `Costo unitario de ${product.name}`
+                                            "
                                             @update:model-value="
                                                 ensureSelected(product.id)
                                             "
@@ -692,6 +798,22 @@ const deleteBuy = async (buy: Buy): Promise<void> => {
                                         class="block text-xs text-muted-foreground tabular-nums"
                                         >{{ product.code }}</span
                                     >
+                                    <span
+                                        v-if="
+                                            stockBreakdown(
+                                                product.stock,
+                                                product.presentations,
+                                            )
+                                        "
+                                        class="block text-xs text-muted-foreground"
+                                        >Hay
+                                        {{
+                                            stockBreakdown(
+                                                product.stock,
+                                                product.presentations,
+                                            )
+                                        }}</span
+                                    >
                                 </span>
                                 <StockBadge :stock="product.stock" />
                             </label>
@@ -699,8 +821,34 @@ const deleteBuy = async (buy: Buy): Promise<void> => {
                                 v-if="isSelected(product.id)"
                                 class="grid grid-cols-2 gap-3 pl-8"
                             >
+                                <label
+                                    v-if="product.presentations?.length"
+                                    class="col-span-2 grid gap-1.5"
+                                >
+                                    <span :class="labelClass"
+                                        >¿Cómo lo pides?</span
+                                    >
+                                    <select
+                                        :value="packByProduct[product.id] ?? ''"
+                                        :class="fieldClass"
+                                        @change="setPack(product, $event)"
+                                    >
+                                        <option value="">Unidades</option>
+                                        <option
+                                            v-for="pack in product.presentations"
+                                            :key="pack.id"
+                                            :value="pack.id"
+                                        >
+                                            {{ pack.name }} (x{{ pack.units }})
+                                        </option>
+                                    </select>
+                                </label>
                                 <label class="grid gap-1.5">
-                                    <span :class="labelClass">Cantidad</span>
+                                    <span :class="labelClass">{{
+                                        packOf(product)
+                                            ? `Cuántas (${packOf(product)?.name})`
+                                            : 'Cantidad'
+                                    }}</span>
                                     <input
                                         :value="
                                             restockByProduct[product.id] ?? ''
@@ -719,9 +867,11 @@ const deleteBuy = async (buy: Buy): Promise<void> => {
                                     />
                                 </label>
                                 <label class="grid gap-1.5">
-                                    <span :class="labelClass"
-                                        >Costo unitario</span
-                                    >
+                                    <span :class="labelClass">{{
+                                        packOf(product)
+                                            ? 'Costo por caja'
+                                            : 'Costo unitario'
+                                    }}</span>
                                     <MoneyField
                                         :id="`cost-m-${product.id}`"
                                         v-model="costByProduct[product.id]"
@@ -731,6 +881,10 @@ const deleteBuy = async (buy: Buy): Promise<void> => {
                                 <p
                                     class="col-span-2 text-right text-sm tabular-nums"
                                 >
+                                    <template v-if="packOf(product)"
+                                        >{{ formatInteger(unitsOf(product)) }}
+                                        unidades ·
+                                    </template>
                                     Subtotal:
                                     <strong
                                         v-if="subtotalOf(product) !== null"

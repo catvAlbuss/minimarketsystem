@@ -73,6 +73,7 @@ final class UpdateProduct
                 'tax_affectation' => $data['tax_affectation'] ?? $product->tax_affectation,
                 'unit_code' => $data['unit_code'] ?? $product->unit_code,
                 'icbper' => $data['icbper'] ?? $product->icbper,
+                'is_alcoholic' => $data['is_alcoholic'] ?? $product->is_alcoholic,
                 'low_stock_at' => $data['low_stock_at'] ?? $product->low_stock_at,
             ]);
             if (array_key_exists('barcodes', $data)) {

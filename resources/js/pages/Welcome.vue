@@ -20,8 +20,9 @@ import ProductShelf from '@/components/storefront/ProductShelf.vue';
 import StoreFooter from '@/components/storefront/StoreFooter.vue';
 import StoreHeader from '@/components/storefront/StoreHeader.vue';
 import StoreHero from '@/components/storefront/StoreHero.vue';
-import type { Product } from '@/composables/useStorefront';
+import type { Product, StorePack } from '@/composables/useStorefront';
 import {
+    cartKey,
     useClosingCountdown,
     useStorefront,
 } from '@/composables/useStorefront';
@@ -109,6 +110,10 @@ const {
     catalogError,
     reloadStorefront,
     quantityOf,
+    packQuantityOf,
+    articlesOf,
+    adultConfirmed,
+    cart,
     checkoutLoading,
     placedOrder,
     clearPlacedOrder,
@@ -235,20 +240,24 @@ const scrollToSection = (id: string) => {
         ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
 
-const onAdd = (product: Product) => {
-    const before = quantityOf(product.id);
-    addToCart(product);
-    if (quantityOf(product.id) === before) {
+const onAdd = (product: Product, presentation: StorePack | null = null) => {
+    const before = articlesOf(product.id);
+    addToCart(product, presentation);
+    if (articlesOf(product.id) === before) {
         announcement.value = `Llegaste al máximo de ${product.name} por pedido.`;
         return;
     }
     cartBump.value++;
-    announcement.value = `${product.name}: ${quantityOf(product.id)} en tu carrito.`;
+    announcement.value = presentation
+        ? `${product.name}, ${presentation.name}: ${packQuantityOf(product.id, presentation.id)} en tu carrito.`
+        : `${product.name}: ${quantityOf(product.id)} en tu carrito.`;
 };
 
-const onDecrease = (productId: number) => {
-    decreaseFromCart(productId);
-    const left = quantityOf(productId);
+/** Recibe el id del producto (su unidad suelta) o la clave de la línea del carrito. */
+const onDecrease = (target: number | string) => {
+    decreaseFromCart(target);
+    const key = typeof target === 'number' ? cartKey(target) : target;
+    const left = cart.value[key]?.quantity ?? 0;
     announcement.value =
         left === 0 ? 'Producto quitado del carrito.' : `${left} en tu carrito.`;
 };
@@ -425,6 +434,7 @@ const goOffers = () => {
                 :loading="loadingCatalog"
                 :error="catalogError"
                 :quantity-of="quantityOf"
+                :pack-quantity-of="packQuantityOf"
                 :filtered="!isHome"
                 @add="onAdd"
                 @decrease="onDecrease"
@@ -509,6 +519,7 @@ const goOffers = () => {
             v-model:operation-number="operationNumber"
             v-model:payment-capture="paymentCapture"
             v-model:captcha-token="captchaToken"
+            v-model:adult-confirmed="adultConfirmed"
             :open="cartOpen"
             :cart-items="cartItems"
             :cart-total="cartTotal"

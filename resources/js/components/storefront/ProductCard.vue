@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { TriangleAlert } from 'lucide-vue-next';
+import { Plus, TriangleAlert } from 'lucide-vue-next';
 import { computed } from 'vue';
-import type { Product } from '@/composables/useStorefront';
+import type { Product, StorePack } from '@/composables/useStorefront';
 import AddToCart from './AddToCart.vue';
 import DiscountSeal from './DiscountSeal.vue';
+import { soles } from './format';
 import PriceTag from './PriceTag.vue';
 import ProductImage from './ProductImage.vue';
 
@@ -16,12 +17,21 @@ const props = defineProps<{
     quantity: number;
     /** Carga la imagen sin esperar (primeras tarjetas visibles). */
     eager?: boolean;
+    /** Paquetes de este producto en el carrito (six pack, paquete x20). */
+    packQuantityOf?: (productId: number, presentationId: number) => number;
 }>();
 
 const emit = defineEmits<{
-    add: [product: Product];
+    add: [product: Product, presentation?: StorePack | null];
     decrease: [productId: number];
 }>();
+
+/** Six pack, paquete x20…: se agregan con su propio botón y su precio (docs/04 §11). */
+const packs = computed(() =>
+    props.product.availability === 'out'
+        ? []
+        : (props.product.presentations ?? []),
+);
 
 const isOut = computed(() => props.product.availability === 'out');
 const hasDiscount = computed(
@@ -73,6 +83,12 @@ const nameId = computed(() => `product-${props.product.id}-name`);
                     :regular="hasDiscount ? product.unit_price : null"
                 />
                 <p
+                    v-if="product.is_alcoholic"
+                    class="text-xs font-semibold text-muted-foreground"
+                >
+                    +18 · Venta solo a mayores de edad
+                </p>
+                <p
                     v-if="product.availability === 'low'"
                     class="flex items-center gap-1 text-xs font-semibold"
                 >
@@ -90,6 +106,32 @@ const nameId = computed(() => `product-${props.product.id}-name`);
                 @add="emit('add', $event)"
                 @decrease="emit('decrease', $event)"
             />
+            <ul v-if="packs.length" class="space-y-1.5">
+                <li v-for="pack in packs" :key="pack.id">
+                    <button
+                        type="button"
+                        class="flex min-h-11 w-full items-center gap-2 rounded-full border border-border px-3 text-left text-sm hover:border-brand hover:bg-brand/5"
+                        :aria-label="`Agregar ${pack.name} de ${product.name} (${pack.units} unidades) a ${soles(pack.price)}`"
+                        @click="emit('add', product, pack)"
+                    >
+                        <Plus
+                            class="size-4 shrink-0 text-brand"
+                            aria-hidden="true"
+                        />
+                        <span class="min-w-0 flex-1 truncate font-semibold"
+                            >{{ pack.name }} x{{ pack.units }}</span
+                        >
+                        <span class="font-bold tabular-nums">{{
+                            soles(pack.price)
+                        }}</span>
+                        <span
+                            v-if="packQuantityOf?.(product.id, pack.id)"
+                            class="rounded-full bg-brand px-1.5 text-xs font-bold text-brand-foreground tabular-nums"
+                            >{{ packQuantityOf(product.id, pack.id) }}</span
+                        >
+                    </button>
+                </li>
+            </ul>
         </div>
     </article>
 </template>

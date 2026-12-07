@@ -42,9 +42,11 @@ import type {
     OnlinePayments,
     PlacedOrder,
     Product,
+    StorePack,
 } from '@/composables/useStorefront';
 import {
     DNI_PATTERN,
+    entryPrice,
     EMAIL_PATTERN,
     normalizePhone,
     PHONE_PATTERN,
@@ -97,12 +99,15 @@ const props = defineProps<{
     deliveryConfig: DeliveryConfig;
     // Pago en línea con Culqi, si la tienda lo activó (docs/14).
     onlinePayments?: OnlinePayments;
+    /** Bebidas alcohólicas en el carrito: «Soy mayor de 18 años» (docs/04 §12). */
+    adultConfirmed?: boolean;
 }>();
 
 const emit = defineEmits<{
-    add: [product: Product];
-    decrease: [productId: number];
-    remove: [productId: number];
+    add: [product: Product, presentation: StorePack | null];
+    decrease: [key: string];
+    remove: [key: string];
+    'update:adultConfirmed': [v: boolean];
     checkout: [];
     /** Sale de la pantalla de "pedido recibido". */
     finish: [];
@@ -205,10 +210,11 @@ const chosenBranch = computed(
 
 const subtotal = computed(() =>
     props.cartItems.reduce(
-        (sum, row) => sum + row.quantity * Number(row.product.final_price),
+        (sum, row) => sum + row.quantity * entryPrice(row),
         0,
     ),
 );
+/** Ahorro frente al precio de lista: promoción, o el paquete más barato que sus unidades sueltas. */
 const savings = computed(() =>
     props.cartItems.reduce(
         (sum, row) =>
@@ -216,12 +222,22 @@ const savings = computed(() =>
             row.quantity *
                 Math.max(
                     0,
-                    Number(row.product.unit_price) -
-                        Number(row.product.final_price),
+                    Number(row.product.unit_price) *
+                        (row.presentation?.units ?? 1) -
+                        entryPrice(row),
                 ),
         0,
     ),
 );
+const hasAlcohol = computed(() =>
+    props.cartItems.some((row) => Boolean(row.product.is_alcoholic)),
+);
+const needsAdult = computed(() => hasAlcohol.value && !props.adultConfirmed);
+/** Artículos de un producto en el carrito (unidades sueltas y paquetes): el tope es por producto. */
+const articlesOf = (productId: number): number =>
+    props.cartItems
+        .filter((row) => row.product.id === productId)
+        .reduce((sum, row) => sum + row.quantity, 0);
 
 /** Validación en el navegador con los mismos criterios que CheckoutRequest. */
 const fieldErrors = computed(() => ({
@@ -275,7 +291,7 @@ type ClientField = keyof typeof fieldErrors.value;
 
 /** Qué errores del servidor se muestran junto a cada campo. */
 const serverKeys: Record<
-    ClientField | 'delivery' | 'captcha' | 'payment',
+    ClientField | 'delivery' | 'captcha' | 'payment' | 'adult',
     string[]
 > = {
     branch: ['branch_id', 'stock'],
@@ -291,6 +307,7 @@ const serverKeys: Record<
     capture: ['payment_capture'],
     captcha: ['captcha_token'],
     payment: ['payment', 'payment_method'],
+    adult: ['adult_confirmed'],
 };
 const step1Keys = (key: string) => key === 'items' || key.startsWith('items.');
 const step2Keys = new Set([
@@ -390,7 +407,7 @@ const goTo = (target: Step) => {
 
 const confirm = () => {
     showErrors.value = true;
-    if (!hasPaymentInfo.value || !captchaReady.value) {
+    if (!hasPaymentInfo.value || !captchaReady.value || needsAdult.value) {
         focusFirstError();
         return;
     }
@@ -767,7 +784,7 @@ const primaryButton =
                         >
                             <li
                                 v-for="row in cartItems"
-                                :key="row.product.id"
+                                :key="row.key"
                                 class="flex gap-3 py-3"
                             >
                                 <span
@@ -792,14 +809,22 @@ const primaryButton =
                                             class="line-clamp-2 flex-1 text-sm leading-tight font-medium"
                                         >
                                             {{ row.product.name }}
+                                            <span
+                                                v-if="row.presentation"
+                                                class="mt-0.5 block text-xs font-semibold text-brand"
+                                                >{{
+                                                    row.presentation.name
+                                                }}
+                                                (x{{
+                                                    row.presentation.units
+                                                }})</span
+                                            >
                                         </p>
                                         <button
                                             type="button"
                                             class="-mt-2 -mr-2 flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-destructive"
                                             :aria-label="`Eliminar ${row.product.name}`"
-                                            @click="
-                                                emit('remove', row.product.id)
-                                            "
+                                            @click="emit('remove', row.key)"
                                         >
                                             <Trash2
                                                 class="size-4"
@@ -820,10 +845,7 @@ const primaryButton =
                                                 class="flex w-11 items-center justify-center hover:bg-secondary"
                                                 :aria-label="`Quitar una unidad de ${row.product.name}`"
                                                 @click="
-                                                    emit(
-                                                        'decrease',
-                                                        row.product.id,
-                                                    )
+                                                    emit('decrease', row.key)
                                                 "
                                             >
                                                 <Minus
@@ -839,12 +861,18 @@ const primaryButton =
                                                 type="button"
                                                 class="flex w-11 items-center justify-center hover:bg-secondary disabled:opacity-40"
                                                 :disabled="
-                                                    row.quantity >=
+                                                    articlesOf(
+                                                        row.product.id,
+                                                    ) >=
                                                     row.product.max_quantity
                                                 "
                                                 :aria-label="`Agregar una unidad de ${row.product.name}`"
                                                 @click="
-                                                    emit('add', row.product)
+                                                    emit(
+                                                        'add',
+                                                        row.product,
+                                                        row.presentation,
+                                                    )
                                                 "
                                             >
                                                 <Plus
@@ -859,17 +887,14 @@ const primaryButton =
                                             {{
                                                 soles(
                                                     row.quantity *
-                                                        Number(
-                                                            row.product
-                                                                .final_price,
-                                                        ),
+                                                        entryPrice(row),
                                                 )
                                             }}
                                         </p>
                                     </div>
                                     <p
                                         v-if="
-                                            row.quantity >=
+                                            articlesOf(row.product.id) >=
                                             row.product.max_quantity
                                         "
                                         class="mt-1 text-xs text-muted-foreground"
@@ -1703,6 +1728,62 @@ const primaryButton =
                                     }}
                                 </p>
                             </fieldset>
+
+                            <div
+                                v-if="hasAlcohol"
+                                class="rounded-lg border p-3"
+                                :class="
+                                    showErrors && needsAdult
+                                        ? 'border-destructive'
+                                        : ''
+                                "
+                            >
+                                <label
+                                    class="flex min-h-11 cursor-pointer items-start gap-3"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        class="mt-0.5 size-5 shrink-0 accent-[var(--brand)]"
+                                        :checked="adultConfirmed"
+                                        :aria-invalid="
+                                            showErrors && needsAdult
+                                                ? 'true'
+                                                : undefined
+                                        "
+                                        @change="
+                                            emit(
+                                                'update:adultConfirmed',
+                                                (
+                                                    $event.target as HTMLInputElement
+                                                ).checked,
+                                            )
+                                        "
+                                    />
+                                    <span>
+                                        <span class="block font-semibold"
+                                            >Soy mayor de 18 años</span
+                                        >
+                                        <span
+                                            class="block text-sm text-muted-foreground"
+                                            >Tu pedido tiene bebidas
+                                            alcohólicas. Al entregarlo se puede
+                                            pedir tu DNI.</span
+                                        >
+                                    </span>
+                                </label>
+                                <p
+                                    v-if="
+                                        (showErrors && needsAdult) ||
+                                        errorFor('adult')
+                                    "
+                                    :class="errorText"
+                                >
+                                    {{
+                                        errorFor('adult') ||
+                                        'Confirma que eres mayor de 18 años para pedir bebidas alcohólicas.'
+                                    }}
+                                </p>
+                            </div>
 
                             <TurnstileWidget
                                 v-if="turnstileSiteKey"

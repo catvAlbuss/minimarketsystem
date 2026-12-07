@@ -10,6 +10,7 @@ use App\Models\Sale;
 use App\Models\SaleDetail;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Support\AlcoholRules;
 use App\Support\Pricing;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -64,6 +65,8 @@ final class CreatePosSale
             if ($products->count() !== $productIdList->count()) {
                 throw ValidationException::withMessages(['items' => 'Uno de los productos ya no existe.']);
             }
+            // Bebidas alcohólicas: horario del distrito y ley seca (docs/04 §12). Sin reglas, no cambia nada.
+            AlcoholRules::current()->ensureCanSell($products);
 
             // El paquete tiene que ser de ese producto (el precio y las unidades salen de aquí, no del navegador).
             $presentations = ProductBarcode::query()

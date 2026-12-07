@@ -54,6 +54,10 @@ final class CheckoutRequest extends FormRequest
             'items' => ['required', 'array', 'min:1', 'max:'.$limits['max_lines_per_order']],
             'items.*.product_id' => ['required', 'integer'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:'.$limits['max_quantity_per_product']],
+            // Por paquete (six pack, paquete x20): quantity son paquetes; precio y unidades los pone el servidor.
+            'items.*.presentation_id' => ['nullable', 'integer'],
+            // Bebidas alcohólicas en el carrito: el cliente confirma que es mayor de edad (docs/04 §12).
+            'adult_confirmed' => ['nullable', 'boolean'],
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'payment_method' => ['nullable', 'in:cash,card,yape,plin'],
             'voucher' => ['nullable', 'in:ticket,invoice'],

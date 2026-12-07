@@ -69,6 +69,16 @@ const totalAmount = computed(() =>
     ),
 );
 
+/** Pedido por caja: «3 × Caja x24» (quantity está en unidades). */
+const packLabel = (detail: BuyDetail): string | null => {
+    const units = Number(detail.presentation_units ?? 0);
+    if (units <= 1) {
+        return null;
+    }
+
+    return `${Math.floor(Number(detail.quantity) / units)} × ${detail.presentation_name ?? `Caja x${units}`}`;
+};
+
 const STATUS: Record<string, { label: string; tone: 'ok' | 'warn' | 'muted' }> =
     {
         delivered: { label: 'Entregado', tone: 'ok' },
@@ -240,6 +250,11 @@ const formatDate = (value?: string): string => {
                                 </td>
                                 <td class="px-4 py-2.5 text-right tabular-nums">
                                     {{ formatInteger(detail.quantity) }}
+                                    <span
+                                        v-if="packLabel(detail)"
+                                        class="block text-xs text-muted-foreground"
+                                        >{{ packLabel(detail) }}</span
+                                    >
                                 </td>
                                 <td
                                     class="px-4 py-2.5 text-right whitespace-nowrap text-muted-foreground tabular-nums"
@@ -299,8 +314,17 @@ const formatDate = (value?: string): string => {
                                 <p
                                     class="text-sm text-muted-foreground tabular-nums"
                                 >
-                                    {{ formatInteger(detail.quantity) }} ×
-                                    {{ formatMoney(detail.unit_price) }}
+                                    <template v-if="packLabel(detail)"
+                                        >{{ packLabel(detail) }} =
+                                        {{ formatInteger(detail.quantity) }}
+                                        u.</template
+                                    >
+                                    <template v-else
+                                        >{{ formatInteger(detail.quantity) }} ×
+                                        {{
+                                            formatMoney(detail.unit_price)
+                                        }}</template
+                                    >
                                 </p>
                             </div>
                             <div class="text-right">
