@@ -10,6 +10,7 @@ import {
 } from 'lucide-vue-next';
 import { computed, reactive, ref } from 'vue';
 import BuyController from '@/actions/App/Http/Controllers/BuyController';
+import GoodsReceiptController from '@/actions/App/Http/Controllers/GoodsReceiptController';
 import BusyBar from '@/components/catalog/BusyBar.vue';
 import EmptyBlock from '@/components/catalog/EmptyBlock.vue';
 import FieldBlock from '@/components/catalog/FieldBlock.vue';
@@ -442,11 +443,19 @@ const deleteBuy = async (buy: Buy): Promise<void> => {
                 <Button
                     v-if="can('create buys')"
                     type="button"
+                    variant="outline"
                     :class="touchButton"
                     @click="openBuySheet"
                 >
                     <Plus aria-hidden="true" class="size-5" />
                     Registrar compra
+                </Button>
+                <!-- Lo de todos los días: escanear lo que llegó y cuánto costó (docs/04 §14). -->
+                <Button v-if="can('create buys')" as-child :class="touchButton">
+                    <Link :href="GoodsReceiptController.create.url()">
+                        <PackageCheck aria-hidden="true" class="size-5" />
+                        Llegó mercadería
+                    </Link>
                 </Button>
             </RoutePlate>
 

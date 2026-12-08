@@ -32,13 +32,24 @@ watch(autoPrint, (value) =>
 );
 watch(paper, (value) => localStorage.setItem('pos.paper', value));
 
+/**
+ * Imprime en un marco oculto, sin abrir otra ventana: el navegador no lo bloquea aunque se imprima solo
+ * después de cobrar. Con Chrome abierto en modo caja (--kiosk-printing, docs/15) sale directo a la
+ * ticketera predeterminada, sin preguntar.
+ */
 const print = () => {
     if (!props.saleId) return;
-    window.open(
-        `/sales/${props.saleId}/ticket?print=1&paper=${paper.value}`,
-        'ticket',
-        'width=420,height=680',
-    );
+    document.getElementById('pos-ticket-print')?.remove();
+    const frame = document.createElement('iframe');
+    frame.id = 'pos-ticket-print';
+    frame.title = 'Ticket para imprimir';
+    frame.setAttribute('aria-hidden', 'true');
+    frame.style.cssText =
+        'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+    frame.src = `/sales/${props.saleId}/ticket?print=1&paper=${paper.value}`;
+    document.body.appendChild(frame);
+    // Se quita solo: el siguiente ticket crea el suyo.
+    setTimeout(() => frame.remove(), 60_000);
 };
 
 // Al abrirse tras cobrar: si el equipo tiene "imprimir siempre", sale el ticket solo.

@@ -20,6 +20,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
     quantity: [key: string, quantity: number];
+    /** Cambia cómo se cobra la línea: null = unidad, o el id del paquete. */
+    presentation: [key: string, presentationId: number | null];
     remove: [key: string];
     clear: [];
     checkout: [];
@@ -116,13 +118,45 @@ const onQuantityBlur = (item: PosCartItem, event: Event) => {
                         <p class="truncate font-semibold text-foreground">
                             {{ item.name }}
                         </p>
-                        <p
-                            v-if="item.presentation"
-                            class="text-sm font-semibold text-foreground"
+                        <div
+                            v-if="item.sale_presentations?.length"
+                            role="group"
+                            :aria-label="`Cómo se cobra ${item.name}`"
+                            class="my-1 flex flex-wrap gap-1"
                         >
-                            {{ item.presentation.name }} ·
-                            {{ item.presentation.units }} u.
-                        </p>
+                            <button
+                                v-for="option in [
+                                    { id: null, label: 'Unidad' },
+                                    ...item.sale_presentations.map((p) => ({
+                                        id: p.id,
+                                        label: `${p.name} x${p.units}`,
+                                    })),
+                                ]"
+                                :key="option.id ?? 0"
+                                type="button"
+                                class="min-h-9 rounded-full border px-3 text-sm font-semibold transition-colors disabled:opacity-40"
+                                :class="
+                                    (item.presentation?.id ?? null) ===
+                                    option.id
+                                        ? 'border-brand bg-brand text-brand-foreground'
+                                        : 'border-border bg-background text-foreground hover:bg-accent'
+                                "
+                                :aria-pressed="
+                                    (item.presentation?.id ?? null) ===
+                                    option.id
+                                "
+                                :disabled="disabled"
+                                @click="
+                                    emit(
+                                        'presentation',
+                                        item.line_key,
+                                        option.id,
+                                    )
+                                "
+                            >
+                                {{ option.label }}
+                            </button>
+                        </div>
                         <p class="text-sm text-muted-foreground tabular-nums">
                             S/ {{ amount(item.final_price) }}
                             {{ item.presentation ? 'c/paquete' : 'c/u' }}

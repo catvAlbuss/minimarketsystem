@@ -10,6 +10,7 @@ import {
     Home,
     ListOrdered,
     Package,
+    PackageCheck,
     Palette,
     Receipt,
     ScanBarcode,
@@ -148,6 +149,13 @@ export const NAV_SECTIONS: NavSection[] = [
         label: 'Compras',
         hint: 'Reponer y recibir mercadería',
         items: [
+            {
+                title: 'Llegó mercadería',
+                href: '/buys/receive',
+                icon: PackageCheck,
+                keywords: 'ingreso recibir lote costo invertido escanear',
+                permission: 'create buys',
+            },
             {
                 title: 'Compras a proveedores',
                 href: '/buys',

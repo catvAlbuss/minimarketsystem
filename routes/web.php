@@ -8,6 +8,7 @@ use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExpenseController;
+use App\Http\Controllers\GoodsReceiptController;
 use App\Http\Controllers\ImpersonationController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\InventoryCountController;
@@ -97,6 +98,11 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
 
         // ── Compras ─────────────────────────────────────────────────────────
         Route::post('buys/order', [BuyController::class, 'order'])->middleware('permission:create buys')->name('buys.order');
+        // «Llegó mercadería»: escanear, cuántas y cuánto costó; entra al stock en el acto (docs/04 §14).
+        Route::get('buys/receive', [GoodsReceiptController::class, 'create'])->middleware('permission:create buys')->name('buys.receive');
+        Route::get('buys/receive/product', [GoodsReceiptController::class, 'product'])
+            ->middleware(['permission:create buys', 'throttle:inventory-scan'])->name('buys.receive.product');
+        Route::post('buys/receive', [GoodsReceiptController::class, 'store'])->middleware('permission:create buys')->name('buys.receive.store');
         Route::get('buy_details', [BuyDetailController::class, 'index'])->middleware('permission:view buys')->name('buy_details.index');
         Route::resource('buys', BuyController::class)
             ->only(['index', 'store', 'update', 'destroy'])
@@ -131,6 +137,12 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             ->middleware(['permission:edit products', 'throttle:inventory-scan'])
             ->whereNumber('product')
             ->name('products.barcodes.attach');
+
+        // Precio de venta desde el aviso de costo, e historial de lo que costó cada lote.
+        Route::patch('products/{product}/price', [ProductsController::class, 'updatePrice'])
+            ->middleware('permission:edit products')->whereNumber('product')->name('products.price');
+        Route::get('products/{product}/purchases', [ProductsController::class, 'purchases'])
+            ->middleware('permission:view buys')->whereNumber('product')->name('products.purchases');
 
         // Categoría nueva desde la ficha del producto.
         Route::post('categories/quick', [CategoryController::class, 'quickStore'])

@@ -28,6 +28,8 @@ export type PosCartItem = PosProduct & {
     /** Producto + presentación: la unidad y el six pack del mismo producto son líneas distintas. */
     line_key: string;
     presentation: PosPresentation | null;
+    /** Precio de una unidad suelta: hace falta para pasar la línea de six pack a unidad. */
+    unit_final_price: number;
     /** Cuántas se pueden llevar en esta línea con el stock que dejan las demás del mismo producto. */
     max_quantity: number;
     cart_quantity: number;

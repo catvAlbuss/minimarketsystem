@@ -329,3 +329,17 @@ El script:
 - El minimarket se crea con la prueba gratuita del plan (`TENANCY_TRIAL_PLAN`, 14 días). Al vencer queda en solo lectura.
 - No hay panel de plataforma.
 - Los datos viven solo en esa PC. Para el inventario real usa el VPS, al que se entra desde cualquier navegador sin instalar nada.
+
+## Ticketera: el ticket sale solo al cobrar
+
+1. Instala el driver de la ticketera y déjala como **impresora predeterminada** de Windows (Configuración → Impresoras; desactiva «Permitir que Windows administre la impresora predeterminada»). Imprime una página de prueba.
+2. En la PC de la caja, desde la carpeta del proyecto (o copiando solo el script):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\tienda\caja-windows.ps1 -Url https://minimarket.gespro.io
+   ```
+   En modo tienda, usa la URL que mostró `instalar.sh` (p. ej. `https://192.168.1.50`).
+3. Abre **«Hyper Caja»** del escritorio, inicia sesión, cobra una venta y marca **«Imprimir siempre al cobrar»** con el ancho de papel (80 o 58 mm).
+
+El acceso directo abre Chrome con `--kiosk-printing` y un perfil propio (`%LOCALAPPDATA%\HyperCaja`), así no depende de otro Chrome abierto. La caja imprime el ticket en un marco oculto: no abre ventanas ni la bloquea el navegador.
+
+Si sale la ventana de «Imprimir»: Chrome no arrancó desde el acceso directo (ciérralo por completo y ábrelo desde «Hyper Caja»).

@@ -94,7 +94,10 @@
         <script>
             // Imprime al abrir y cierra la ventana al terminar (con Chrome --kiosk-printing no pide confirmación).
             window.addEventListener('load', () => setTimeout(() => window.print(), 150));
-            window.addEventListener('afterprint', () => setTimeout(() => window.close(), 300));
+            // En la caja se imprime dentro de un marco oculto: ahí no hay ventana que cerrar.
+            if (window.self === window.top) {
+                window.addEventListener('afterprint', () => setTimeout(() => window.close(), 300));
+            }
         </script>
     @endif
 </body>

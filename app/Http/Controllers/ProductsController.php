@@ -11,9 +11,11 @@ use App\Concerns\HasBranchScope;
 use App\Http\Requests\Products\AttachProductBarcodeRequest;
 use App\Http\Requests\Products\StoreProductRequest;
 use App\Http\Requests\Products\UpdateProductRequest;
+use App\Models\BuyDetail;
 use App\Models\Category;
 use App\Models\Products;
 use App\Support\Barcode;
+use App\Support\Pricing;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -69,6 +71,9 @@ class ProductsController extends Controller
 
     /** Resultados del buscador de productos (promociones, proveedores): pocos y livianos. */
     public const LOOKUP_RESULTS = 20;
+
+    /** Lotes recientes en el historial de compras de un producto. */
+    public const PURCHASE_HISTORY = 10;
 
     /**
      * Buscador de productos para formularios (componente ProductPicker). Reemplaza a las props que
@@ -143,6 +148,56 @@ class ProductsController extends Controller
             'code' => $code,
             'label' => $label === '' ? null : $label,
         ], 201);
+    }
+
+    /**
+     * Solo el precio de venta (docs/04 §14): desde el aviso de «Llegó mercadería» cuando un lote salió más
+     * caro. Misma regla que editar la ficha: Policy de la sucursal.
+     */
+    public function updatePrice(Request $request, Products $product): JsonResponse
+    {
+        $this->authorize('update', $product);
+        $data = $request->validate(['unit_price' => ['required', 'numeric', 'min:0.01', 'max:1000000']], [
+            'unit_price.min' => 'El precio debe ser mayor que 0.',
+        ]);
+
+        $product->update(['unit_price' => round((float) $data['unit_price'], 2)]);
+
+        return response()->json([
+            'message' => "Nuevo precio de «{$product->name}»: S/ ".number_format((float) $product->unit_price, 2),
+            'data' => ['id' => $product->id, 'unit_price' => (float) $product->unit_price, 'final_price' => Pricing::finalUnitPrice($product)],
+        ]);
+    }
+
+    /**
+     * Lo que costó cada lote recibido de un producto, del más reciente al más antiguo (docs/04 §14). El
+     * personal de sucursal ve los de su sucursal.
+     */
+    public function purchases(Products $product): JsonResponse
+    {
+        $lines = BuyDetail::query()
+            ->join('buys', 'buys.id', '=', 'buy_details.id_buys')
+            ->leftJoin('providers', 'providers.id', '=', 'buys.id_provider')
+            ->where('buy_details.id_products', $product->id)
+            ->whereNotNull('buys.received_at')
+            ->when(! $this->isGlobalUser(), fn ($query) => $query->where('buys.branch_id', $this->currentBranchId()))
+            ->orderByDesc('buys.received_at')
+            ->limit(self::PURCHASE_HISTORY)
+            ->get([
+                'buys.received_at', 'providers.company_name AS provider', 'buy_details.quantity',
+                'buy_details.presentation_name', 'buy_details.presentation_units', 'buy_details.sub_total',
+            ]);
+
+        return response()->json(['data' => $lines->map(fn ($line): array => [
+            'date' => $line->received_at,
+            'provider' => $line->provider,
+            'units' => (int) $line->quantity,
+            'presentation' => $line->presentation_units > 1
+                ? intdiv((int) $line->quantity, (int) $line->presentation_units).' × '.$line->presentation_name
+                : null,
+            'unit_cost' => $line->quantity > 0 ? round((float) $line->sub_total / (int) $line->quantity, 4) : 0,
+            'total' => (float) $line->sub_total,
+        ])->values()]);
     }
 
     public function store(StoreProductRequest $request, CreateProduct $createProduct)

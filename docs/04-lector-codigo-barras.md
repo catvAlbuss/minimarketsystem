@@ -221,3 +221,45 @@ Pendiente:
 
 - **Recibir la compra escaneando**: un código desconocido se vincula al producto del pedido en el momento.
 - **Vencimiento por lote**: hoy el producto tiene una sola fecha de vencimiento.
+
+## 14. Vender y registrar sin confusión: «Se cobra como», «Llegó mercadería» y ticket automático (2026-12-08)
+
+**Caja: «Se cobra como»** (problema: se escaneaba el six pack y no había cómo cobrar una sola lata).
+
+- Cada línea del ticket con paquetes muestra los botones **Unidad · Six pack x6 · Caja x24**.
+- Tocar uno cambia cómo se cobra esa línea y conserva la cantidad: 1 six pack pasa a 1 unidad. Si no alcanza el stock, la línea queda como estaba.
+- El servidor vuelve a calcular precio y stock al cobrar, como siempre.
+
+**«Llegó mercadería»** (`/buys/receive`, permiso `create buys`, en el menú Compras):
+
+1. Se escanea cada producto que llegó; el código del paquete entra ya «por paquete». Sin código, se busca por nombre.
+2. Se indica cómo llegó (unidades o paquete) y cuántos.
+3. Se indica **cuánto se pagó**: por unidad, por paquete o el total del lote.
+4. Al guardar (`ReceiveGoods`), se crea la compra **ya recibida** (`ING-…`, proveedor opcional: `buys.id_provider` pasó a ser nullable). Eso hace tres cosas:
+   - el stock entra al kardex;
+   - el costo del producto se promedia (lotes a 10, 20 y 5 → promedio ponderado por unidades);
+   - lo invertido queda en el detalle de compras.
+
+Avisos de costo:
+
+- Mientras se escribe: «Más caro que antes» o «Te cuesta más de lo que lo vendes».
+- Al guardar: si el lote subió más de 5 % o cuesta más que el precio de venta, sugiere el precio que mantiene la ganancia en % que tenía el producto. Si no había costo anterior, sugiere un 25 %. Redondea a 10 céntimos hacia arriba.
+- El botón «Vender a S/ X» cambia solo el precio (`PATCH products/{id}/price`, Policy `update`).
+
+Ficha del producto:
+
+- **«Lo que te costó cada lote»**: los últimos 10 ingresos recibidos, con fecha, proveedor y costo por unidad (`GET products/{id}/purchases`, permiso `view buys`).
+- Las etiquetas dicen **«Precio de venta (lo que cobras)»** y **«Costo (lo que te costó)»**.
+
+**Ticket automático:**
+
+- La caja imprime en un marco oculto (no abre ventanas, así que el navegador no lo bloquea después de cobrar).
+- Con el acceso directo `scripts/tienda/caja-windows.ps1` (Chrome con `--kiosk-printing`) sale directo a la ticketera predeterminada. Ver docs/15 «Ticketera».
+
+**Preparado para vender por kilo (más adelante):** hoy el stock y las cantidades son enteros (unidades). Los productos a granel (arroz, azúcar, papa) ya tienen `unit_code = KGM`, y «Llegó mercadería» muestra «kg» para ellos. Para venderlos por peso falta:
+
+- pasar `inventory_stocks.quantity`, `stock_movements`, `sale_details.quantity` y `buy_details.quantity` a decimal (3 decimales);
+- aceptar cantidades con decimales en caja, compras y tienda online;
+- leer el peso de la balanza o de etiquetas con precio embebido (EAN 2x).
+
+Los paquetes y el costo promedio no cambian: ya trabajan con «unidades base» del producto.

@@ -312,8 +312,41 @@ const openCreate = (): void => {
     sheetOpen.value = true;
 };
 
+/** Lotes recibidos del producto con lo que costó cada uno (null mientras carga). */
+type PurchaseLot = {
+    date: string;
+    provider: string | null;
+    units: number;
+    presentation: string | null;
+    unit_cost: number;
+    total: number;
+};
+const purchases = ref<PurchaseLot[] | null>(null);
+const loadPurchases = async (productId: number): Promise<void> => {
+    purchases.value = null;
+    try {
+        const { data } = await axios.get<{ data: PurchaseLot[] }>(
+            ProductsController.purchases.url(productId),
+        );
+        if (editingId.value === productId) {
+            purchases.value = data.data;
+        }
+    } catch {
+        purchases.value = [];
+    }
+};
+const formatShortDate = (value: string): string =>
+    new Date(value).toLocaleDateString('es-PE', {
+        day: '2-digit',
+        month: 'short',
+        year: '2-digit',
+    });
+
 const startEdit = (products: Products): void => {
     editingId.value = products.id;
+    if (can('view buys')) {
+        void loadPurchases(products.id);
+    }
     codeOwner.value = null;
     suggestionSource.value = null;
     newCode.value = null;
@@ -1414,9 +1447,9 @@ const packRows = computed(() =>
                         Precio y ganancia
                     </legend>
                     <FieldBlock
-                        label="Precio de venta"
+                        label="Precio de venta (lo que cobras)"
                         for="unit_price"
-                        hint="Con IGV incluido, como lo paga el cliente."
+                        hint="Por unidad, con IGV incluido, como lo paga el cliente."
                         :error="form.errors.unit_price"
                     >
                         <MoneyField
@@ -1428,10 +1461,10 @@ const packRows = computed(() =>
                         />
                     </FieldBlock>
                     <FieldBlock
-                        label="Costo unitario"
+                        label="Costo (lo que te costó)"
                         for="cost_price"
                         optional
-                        hint="Lo que te cuesta cada unidad. Se actualiza al recibir compras."
+                        hint="Por unidad. Se calcula solo al registrar «Llegó mercadería»: el promedio de lo que pagaste."
                         :error="errors.cost_price"
                     >
                         <MoneyField
@@ -1532,6 +1565,48 @@ const packRows = computed(() =>
                                 <template v-else>No ganas ni pierdes.</template>
                             </p>
                         </div>
+                    </div>
+                    <!-- Lo que costó cada lote (docs/04 §14) -->
+                    <div
+                        v-if="editingId && can('view buys')"
+                        class="space-y-2 sm:col-span-2"
+                    >
+                        <p :class="labelClass">Lo que te costó cada lote</p>
+                        <p
+                            v-if="purchases === null"
+                            class="text-sm text-muted-foreground"
+                        >
+                            Cargando…
+                        </p>
+                        <p
+                            v-else-if="purchases.length === 0"
+                            class="text-sm text-muted-foreground"
+                        >
+                            Aún no hay ingresos con costo. Regístralos en
+                            Compras → «Llegó mercadería».
+                        </p>
+                        <ul v-else class="divide-y rounded-md border text-sm">
+                            <li
+                                v-for="(lot, index) in purchases"
+                                :key="index"
+                                class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2"
+                            >
+                                <span class="w-24 text-muted-foreground">{{
+                                    formatShortDate(lot.date)
+                                }}</span>
+                                <span class="min-w-0 flex-1 tabular-nums"
+                                    >{{ lot.presentation ?? `${lot.units} u.` }}
+                                    <span
+                                        v-if="lot.provider"
+                                        class="text-muted-foreground"
+                                        >· {{ lot.provider }}</span
+                                    ></span
+                                >
+                                <span class="font-semibold tabular-nums"
+                                    >{{ formatMoney(lot.unit_cost) }} c/u</span
+                                >
+                            </li>
+                        </ul>
                     </div>
                 </fieldset>
 

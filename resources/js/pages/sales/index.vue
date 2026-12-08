@@ -253,6 +253,7 @@ const addToCart = (
         // Stock y precio más recientes que mandó el servidor.
         stock: product.stock,
         final_price: price,
+        unit_final_price: Number(product.final_price),
         max_quantity: max,
         cart_quantity: total,
         cart_total: total * Number(price),
@@ -291,6 +292,30 @@ const setQuantity = (key: string, quantity: number) => {
 const removeFromCart = (key: string) => {
     cart.value = cart.value.filter((i) => i.line_key !== key);
     refreshMaxima();
+};
+
+/**
+ * «Se cobra como»: pasa una línea de six pack a unidad (o al revés) sin borrarla. La cantidad se
+ * conserva (1 six pack → 1 unidad). Si no alcanza el stock, la línea queda como estaba.
+ */
+const changePresentation = (key: string, presentationId: number | null) => {
+    const index = cart.value.findIndex((i) => i.line_key === key);
+    if (index < 0) return;
+    const item = cart.value[index];
+    const presentation =
+        presentationId === null
+            ? null
+            : (item.sale_presentations?.find((p) => p.id === presentationId) ??
+              null);
+    if ((presentation?.id ?? null) === (item.presentation?.id ?? null)) return;
+
+    const product: PosProduct = { ...item, final_price: item.unit_final_price };
+    cart.value.splice(index, 1);
+    refreshMaxima();
+    if (!addToCart(product, item.cart_quantity, presentation)) {
+        cart.value.splice(index, 0, item);
+        refreshMaxima();
+    }
 };
 
 // --- ¿Cómo lo lleva? (producto con paquetes: unidad, six pack, caja) ---
@@ -788,6 +813,7 @@ const skeletonTiles = 12;
                     :last-added-id="lastAddedId"
                     :last-added-tick="lastAddedTick"
                     @quantity="setQuantity"
+                    @presentation="changePresentation"
                     @remove="removeFromCart"
                     @clear="clearCart"
                     @checkout="openCheckout"
@@ -809,6 +835,7 @@ const skeletonTiles = 12;
                     :last-added-id="lastAddedId"
                     :last-added-tick="lastAddedTick"
                     @quantity="setQuantity"
+                    @presentation="changePresentation"
                     @remove="removeFromCart"
                     @clear="clearCart"
                     @checkout="openCheckout"
