@@ -85,6 +85,8 @@ const rows = ref<Row[]>([]);
 const code = ref('');
 const codeInput = ref<HTMLInputElement | null>(null);
 const scanError = ref('');
+/** Último código que no existe: el enlace abre su alta en Productos. */
+const unknownCode = ref<string | null>(null);
 const searching = ref(false);
 const saving = ref(false);
 const search = ref('');
@@ -193,6 +195,7 @@ const addProduct = (product: ReceivedProduct): void => {
 
 const fetchProduct = async (query: { code?: string; id?: number }) => {
     scanError.value = '';
+    unknownCode.value = null;
     try {
         const { data } = await axios.get<{ data: ReceivedProduct }>(
             GoodsReceiptController.product.url({
@@ -201,6 +204,9 @@ const fetchProduct = async (query: { code?: string; id?: number }) => {
         );
         addProduct(data.data);
     } catch (failure) {
+        if (axios.isAxiosError(failure) && failure.response?.status === 404) {
+            unknownCode.value = query.code ?? null;
+        }
         scanError.value =
             (axios.isAxiosError(failure) && failure.response?.data?.message) ||
             'No se pudo buscar el producto. Revisa la conexión.';
@@ -542,10 +548,13 @@ const usePrice = async (alert: PriceAlert) => {
                 >
                     <CircleAlert aria-hidden="true" class="size-4 shrink-0" />
                     {{ scanError }}
-                    <Link
-                        href="/products"
+                    <a
+                        v-if="unknownCode"
+                        :href="`/products?scan=${encodeURIComponent(unknownCode)}`"
+                        target="_blank"
+                        rel="noopener"
                         class="ml-auto underline underline-offset-2"
-                        >Ir a Productos</Link
+                        >Registrarlo (se abre aparte)</a
                     >
                 </p>
             </section>

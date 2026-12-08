@@ -113,7 +113,7 @@
 - [x] Paquetes, etapa 2: compras por caja (3 cajas x24 = 72 u., costo por caja) y stock mostrado como «2 Caja + 5 u.» ✅ (2026-12-07, [04 §11](04-lector-codigo-barras.md)).
 - [x] Paquetes, etapa 3: paquetes en la tienda online y bebidas alcohólicas (+18 online, horario del distrito y ley seca en caja y web) ✅ (2026-12-07, [04 §11–12](04-lector-codigo-barras.md)).
 - [x] «Se cobra como» en la caja (six pack ⇄ unidad), **«Llegó mercadería»** con costo por unidad/paquete/total, avisos de costo con precio sugerido, historial de costos por lote y ticket automático en la ticketera ✅ (2026-12-08, [04 §14](04-lector-codigo-barras.md)).
-- [ ] Ficha del producto con una sola tabla «¿Cómo lo vendes?» (unidad, paquetes, precio, costo, ganancia) y panel «Mi negocio» (invertido, vendido, ganado, por ganar).
+- [x] Ficha con «¿Cómo lo vendes?» (unidad y paquetes con precio, costo y ganancia), «Tu inversión» en el tablero (invertido, ganado, en el almacén, por ganar) y filtro «Sin costo» ✅ (2026-12-08, [04 §15](04-lector-codigo-barras.md)).
 - [ ] Venta por kilo (stock decimal, balanza) — preparado, ver [04 §14](04-lector-codigo-barras.md).
 - [ ] Vincular en «Llegó mercadería» un código desconocido al producto del lote, y vencimiento por lote ([04 §13](04-lector-codigo-barras.md)).
 - [x] Catálogo maestro por EAN (`global_products`) con Open Food Facts para sugerir nombre y foto ✅ (2026-12-02). Pendiente: que el catálogo crezca con los nombres que registran los minimarkets (con revisión), porque Open Food Facts cubre solo parte de los productos peruanos.

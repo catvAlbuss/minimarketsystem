@@ -76,6 +76,16 @@ export type ExecutiveData = {
     expenses: Record<string, number>;
     expense_labels: Record<string, string>;
     alerts: { pending_orders: number; out_of_stock: number };
+    /** Lo invertido este mes y lo que hay en el almacén (docs/04 §15). */
+    investment?: {
+        month: number;
+        stock: {
+            at_cost: number;
+            at_price: number;
+            to_earn: number;
+            without_cost: number;
+        };
+    };
 };
 
 const props = defineProps<{
@@ -301,6 +311,84 @@ const differenceText = (value: number) =>
                     </p>
                 </div>
             </div>
+        </section>
+
+        <!-- Mi negocio: lo invertido, lo ganado y lo que queda por ganar -->
+        <section
+            v-if="data.investment"
+            aria-label="Tu inversión"
+            class="space-y-3"
+        >
+            <RoutePlate
+                title="Tu inversión"
+                subtitle="Este mes, y lo que tienes hoy en el almacén."
+            />
+            <dl class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <div class="rounded-lg border bg-card p-4">
+                    <dt class="text-sm font-semibold text-muted-foreground">
+                        Invertiste en mercadería
+                    </dt>
+                    <dd class="figure-poster mt-1 text-3xl">
+                        {{ formatMoney(data.investment.month) }}
+                    </dd>
+                    <dd class="mt-1 text-sm text-muted-foreground">
+                        Lo que llegó este mes
+                    </dd>
+                </div>
+                <div class="rounded-lg border bg-card p-4">
+                    <dt class="text-sm font-semibold text-muted-foreground">
+                        Ganaste vendiendo
+                    </dt>
+                    <dd
+                        class="figure-poster mt-1 text-3xl"
+                        :class="
+                            data.month.gross >= 0
+                                ? 'text-success'
+                                : 'text-destructive'
+                        "
+                    >
+                        {{ formatMoney(data.month.gross) }}
+                    </dd>
+                    <dd class="mt-1 text-sm text-muted-foreground">
+                        Vendiste {{ formatMoney(data.month.revenue) }} que te
+                        costó {{ formatMoney(data.month.cost) }}
+                    </dd>
+                </div>
+                <div class="rounded-lg border bg-card p-4">
+                    <dt class="text-sm font-semibold text-muted-foreground">
+                        En tu almacén
+                    </dt>
+                    <dd class="figure-poster mt-1 text-3xl">
+                        {{ formatMoney(data.investment.stock.at_cost) }}
+                    </dd>
+                    <dd class="mt-1 text-sm text-muted-foreground">
+                        Lo que te costó lo que tienes. Vendido todo:
+                        {{ formatMoney(data.investment.stock.at_price) }}
+                    </dd>
+                </div>
+                <div class="rounded-lg border bg-card p-4">
+                    <dt class="text-sm font-semibold text-muted-foreground">
+                        Por ganar
+                    </dt>
+                    <dd class="figure-poster mt-1 text-3xl text-success">
+                        {{ formatMoney(data.investment.stock.to_earn) }}
+                    </dd>
+                    <dd class="mt-1 text-sm text-muted-foreground">
+                        Si vendes todo lo del almacén
+                    </dd>
+                </div>
+            </dl>
+            <Link
+                v-if="data.investment.stock.without_cost > 0"
+                href="/products?without_cost=1"
+                class="flex flex-wrap items-center gap-2 rounded-lg bg-now p-4 font-semibold text-now-foreground underline-offset-4 hover:underline"
+            >
+                <AlertTriangle class="size-5 shrink-0" />
+                {{ data.investment.stock.without_cost }} producto{{
+                    data.investment.stock.without_cost > 1 ? 's' : ''
+                }}
+                sin costo: la ganancia sale incompleta. Complétalos aquí →
+            </Link>
         </section>
 
         <!-- Últimos 14 días -->

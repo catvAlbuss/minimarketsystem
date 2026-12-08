@@ -263,3 +263,14 @@ Ficha del producto:
 - leer el peso de la balanza o de etiquetas con precio embebido (EAN 2x).
 
 Los paquetes y el costo promedio no cambian: ya trabajan con «unidades base» del producto.
+
+## 15. «Tu inversión», «¿Cómo lo vendes?» y productos sin costo (2026-12-08)
+
+- **Tablero de gerencia → «Tu inversión»**:
+  - **Invertiste en mercadería**: compras recibidas en el mes (`ProfitReport::invested()`, por `buys.received_at`).
+  - **Ganaste vendiendo**: lo vendido menos lo que costó lo vendido.
+  - **En tu almacén**: stock × costo. Muestra también lo que se cobraría vendiéndolo todo, al precio final con promoción.
+  - **Por ganar**: la diferencia entre las dos cifras de «En tu almacén» (`ProfitReport::stockValue()`).
+  - Si hay productos activos con stock y sin costo, un aviso lleva a **Productos → «Sin costo»** (`?without_cost=1`) para completarlos.
+- **Ficha del producto → «¿Cómo lo vendes?»**: tabla con la unidad y cada paquete (trae, cobras, te cuesta, ganas). Es solo de lectura y se calcula mientras se escribe. El precio de un paquete sin precio propio se muestra igual que lo cobra la caja: unidades × precio final.
+- **«Llegó mercadería» con un código desconocido**: «Registrarlo» abre Productos en otra pestaña con el alta y el código puesto (`/products?scan=…`), sin perder lo que ya se estaba ingresando.

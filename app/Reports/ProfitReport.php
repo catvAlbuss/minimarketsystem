@@ -6,6 +6,7 @@ use App\Models\Branch;
 use App\Models\Buy;
 use App\Models\CashSession;
 use App\Models\Expense;
+use App\Models\InventoryStock;
 use App\Models\Sale;
 use App\Models\SaleDetail;
 use App\Models\User;
@@ -79,6 +80,44 @@ final class ProfitReport
             'sales' => $this->sales()->count(),
             'margin' => $revenue > 0 ? round(($gross - $expenses) / $revenue * 100, 1) : null,
         ];
+    }
+
+    /**
+     * Lo invertido en mercadería en el período (docs/04 §14): compras recibidas, por la fecha en que
+     * entraron al stock (pedidos de Compras y «Llegó mercadería»).
+     */
+    public function invested(): float
+    {
+        $query = Buy::query()->whereNotNull('received_at');
+        $this->period->apply($query, 'received_at');
+
+        return round((float) $query->when($this->branchId, fn ($q) => $q->where('branch_id', $this->branchId))->sum('total'), 2);
+    }
+
+    /**
+     * Lo que hay en el almacén hoy (no depende del período): cuánto costó y en cuánto se vendería, y
+     * cuántos productos con stock no tienen costo (la ganancia sale incompleta sin él).
+     *
+     * @return array{at_cost: float, at_price: float, to_earn: float, without_cost: int}
+     */
+    public function stockValue(): array
+    {
+        $row = InventoryStock::query()
+            ->join('products', 'products.id', '=', 'inventory_stocks.product_id')
+            ->whereNull('products.deleted_at')
+            ->where('products.state', 'active')
+            ->where('inventory_stocks.quantity', '>', 0)
+            ->when($this->branchId, fn ($q) => $q->where('inventory_stocks.branch_id', $this->branchId))
+            ->selectRaw('COALESCE(SUM(inventory_stocks.quantity * products.cost_price), 0) AS at_cost')
+            // Mismo precio que cobra la caja: lista menos la promoción en % (Pricing::finalUnitPrice).
+            ->selectRaw('COALESCE(SUM(inventory_stocks.quantity * products.unit_price * (100 - LEAST(GREATEST(products.promotion_discount, 0), 100)) / 100.0), 0) AS at_price')
+            ->selectRaw('COUNT(DISTINCT products.id) FILTER (WHERE products.cost_price <= 0) AS without_cost')
+            ->first();
+
+        $atCost = round((float) $row->at_cost, 2);
+        $atPrice = round((float) $row->at_price, 2);
+
+        return ['at_cost' => $atCost, 'at_price' => $atPrice, 'to_earn' => round($atPrice - $atCost, 2), 'without_cost' => (int) $row->without_cost];
     }
 
     /**

@@ -132,6 +132,7 @@ type props = {
         branch_id?: number | null;
         category_id?: number | null;
         state?: string | null;
+        without_cost?: boolean;
     };
 };
 
@@ -174,12 +175,15 @@ const filters = reactive({
     search: props.filters?.search ?? '',
     category_id: props.filters?.category_id ?? ('' as number | ''),
     state: props.filters?.state ?? '',
+    /** Solo los que no tienen costo: sin él la ganancia sale incompleta. */
+    without_cost: Boolean(props.filters?.without_cost),
 });
 const hasFilters = computed(
     () =>
         filters.search !== '' ||
         filters.category_id !== '' ||
-        filters.state !== '',
+        filters.state !== '' ||
+        filters.without_cost,
 );
 
 const visitList = (branchId: number | string | null = props.stock_branch_id) =>
@@ -189,6 +193,7 @@ const visitList = (branchId: number | string | null = props.stock_branch_id) =>
             search: filters.search || undefined,
             category_id: filters.category_id || undefined,
             state: filters.state || undefined,
+            without_cost: filters.without_cost ? 1 : undefined,
             branch_id: branchId || undefined,
         },
         { preserveState: true, preserveScroll: true, replace: true },
@@ -203,7 +208,7 @@ watch(
     },
 );
 watch(
-    () => [filters.category_id, filters.state],
+    () => [filters.category_id, filters.state, filters.without_cost],
     () => visitList(),
 );
 
@@ -211,6 +216,7 @@ const clearFilters = () => {
     filters.search = '';
     filters.category_id = '';
     filters.state = '';
+    filters.without_cost = false;
 };
 
 const selectStockBranch = (event: Event) =>
@@ -238,7 +244,17 @@ const onShortcut = (event: KeyboardEvent) => {
         openCreate();
     }
 };
-onMounted(() => window.addEventListener('keydown', onShortcut));
+onMounted(() => {
+    window.addEventListener('keydown', onShortcut);
+    // Llega desde «Llegó mercadería» con un código que no existe: abre el alta con ese código.
+    const pending = new URLSearchParams(window.location.search).get('scan');
+    if (pending && /^[0-9A-Za-z-]{4,64}$/.test(pending)) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('scan');
+        window.history.replaceState(window.history.state, '', url);
+        void onScan(pending);
+    }
+});
 onBeforeUnmount(() => window.removeEventListener('keydown', onShortcut));
 
 // ── Ficha del producto ────────────────────────────────────────────────────
@@ -800,7 +816,39 @@ const addPack = (): void => {
 
 /** Precio que cobra la caja si el paquete no tiene el suyo: unidades × precio unitario. */
 const packFallbackPrice = (units: number): string =>
-    formatMoney((Number(units) || 0) * (Number(form.unit_price) || 0));
+    formatMoney((Number(units) || 0) * formFinalPrice.value);
+
+/**
+ * «¿Cómo lo vendes?»: la unidad y cada paquete con su precio, lo que cuesta y lo que se gana. El costo
+ * del paquete es el costo por unidad × lo que trae (docs/04 §15).
+ */
+const saleOptions = computed(() => {
+    const unitCost = hasCost(form.cost_price) ? Number(form.cost_price) : null;
+    const option = (name: string, units: number, price: number) => {
+        const cost = unitCost === null ? null : unitCost * units;
+
+        return {
+            name,
+            units,
+            price,
+            cost,
+            profit: cost === null ? null : price - cost,
+        };
+    };
+
+    return [
+        option('Unidad', 1, formFinalPrice.value),
+        ...packRows.value.map(({ row }) => {
+            const units = Number(row.units_per_pack) || 0;
+            const price =
+                row.price === '' || row.price === null
+                    ? units * formFinalPrice.value
+                    : Number(row.price);
+
+            return option(row.label || `Pack x${units}`, units, price);
+        }),
+    ];
+});
 
 const flavorRows = computed(() =>
     form.barcodes
@@ -883,6 +931,19 @@ const packRows = computed(() =>
                     <option value="active">Solo activos</option>
                     <option value="inactive">Solo inactivos</option>
                 </select>
+                <label
+                    class="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm font-semibold"
+                    :class="
+                        filters.without_cost ? 'border-brand bg-brand/5' : ''
+                    "
+                >
+                    <input
+                        v-model="filters.without_cost"
+                        type="checkbox"
+                        class="size-5 accent-brand"
+                    />
+                    Sin costo
+                </label>
                 <select
                     v-if="props.branches.length > 1"
                     :value="props.stock_branch_id ?? ''"
@@ -1743,12 +1804,96 @@ const packRows = computed(() =>
                 <!-- Paquetes: six pack, caja, paquete x20 (docs/04 §11) -->
                 <fieldset class="space-y-3">
                     <legend class="plate-title mb-1 text-lg">
-                        Se vende también por paquete
+                        ¿Cómo lo vendes?
                     </legend>
                     <p class="text-sm text-muted-foreground">
-                        Six pack, caja o paquete con su propio precio. El stock
+                        Por unidad siempre. Si también lo vendes en six pack,
+                        caja o paquete, agrégalo abajo con su precio. El stock
                         se lleva en unidades: un six pack descuenta 6.
                     </p>
+                    <div
+                        v-if="packRows.length"
+                        class="overflow-x-auto rounded-lg border"
+                    >
+                        <table class="w-full text-sm">
+                            <thead
+                                class="bg-muted/60 text-left text-xs font-semibold text-muted-foreground"
+                            >
+                                <tr>
+                                    <th scope="col" class="px-3 py-2">
+                                        Se vende como
+                                    </th>
+                                    <th
+                                        scope="col"
+                                        class="px-3 py-2 text-right"
+                                    >
+                                        Trae
+                                    </th>
+                                    <th
+                                        scope="col"
+                                        class="px-3 py-2 text-right"
+                                    >
+                                        Cobras
+                                    </th>
+                                    <th
+                                        scope="col"
+                                        class="px-3 py-2 text-right"
+                                    >
+                                        Te cuesta
+                                    </th>
+                                    <th
+                                        scope="col"
+                                        class="px-3 py-2 text-right"
+                                    >
+                                        Ganas
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y tabular-nums">
+                                <tr
+                                    v-for="(option, optionIndex) in saleOptions"
+                                    :key="optionIndex"
+                                >
+                                    <th
+                                        scope="row"
+                                        class="px-3 py-2 text-left font-semibold"
+                                    >
+                                        {{ option.name }}
+                                    </th>
+                                    <td class="px-3 py-2 text-right">
+                                        {{ option.units }}
+                                    </td>
+                                    <td class="px-3 py-2 text-right">
+                                        {{ formatMoney(option.price) }}
+                                    </td>
+                                    <td
+                                        class="px-3 py-2 text-right text-muted-foreground"
+                                    >
+                                        {{
+                                            option.cost === null
+                                                ? '—'
+                                                : formatMoney(option.cost)
+                                        }}
+                                    </td>
+                                    <td
+                                        class="px-3 py-2 text-right font-semibold"
+                                        :class="
+                                            option.profit !== null &&
+                                            option.profit <= 0
+                                                ? 'text-destructive'
+                                                : ''
+                                        "
+                                    >
+                                        {{
+                                            option.profit === null
+                                                ? 'Pon el costo'
+                                                : formatMoney(option.profit)
+                                        }}
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
                     <div
                         v-for="{ row, index } in packRows"
                         :key="index"
@@ -1834,7 +1979,7 @@ const packRows = computed(() =>
                         >
                             Sin precio, la caja cobra
                             {{ row.units_per_pack }} ×
-                            {{ formatMoney(Number(form.unit_price) || 0) }} =
+                            {{ formatMoney(formFinalPrice) }} =
                             {{ packFallbackPrice(row.units_per_pack) }}.
                         </p>
                     </div>

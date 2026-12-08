@@ -147,6 +147,11 @@ class DashboardController extends Controller
                     'closed_at' => $s->closed_at,
                     'difference' => (float) $s->difference,
                 ])->all()],
+                // «Mi negocio»: lo invertido en mercadería este mes y lo que hay en el almacén (docs/04 §15).
+                'investment' => [
+                    'month' => $monthReport->invested(),
+                    'stock' => $monthReport->stockValue(),
+                ],
                 'staff' => $monthReport->staff(),
                 'providers' => $monthReport->providers(),
                 'expenses' => $monthReport->expensesByCategory(),

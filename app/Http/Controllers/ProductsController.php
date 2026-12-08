@@ -31,6 +31,8 @@ class ProductsController extends Controller
         $branchId = $request->integer('branch_id') ?: null;
         $categoryId = $request->integer('category_id') ?: null;
         $state = $request->query('state');   // 'active' | 'inactive' | null
+        // Productos sin costo: sin él la ganancia sale incompleta (aviso del tablero, docs/04 §15).
+        $withoutCost = $request->boolean('without_cost');
 
         // El stock que se muestra y se edita es el de una sucursal (ADR-010): la del usuario, o la elegida
         // por un usuario global (por defecto, la primera).
@@ -47,6 +49,7 @@ class ProductsController extends Controller
             ->when($search->isNotEmpty(), fn ($q) => $q->search($search->toString()))
             ->when($categoryId, fn ($q) => $q->where('id_categories', $categoryId))
             ->when($state, fn ($q) => $q->where('state', $state))
+            ->when($withoutCost, fn ($q) => $q->where('products.cost_price', '<=', 0)->where('products.state', 'active'))
             ->orderBy('name')
             ->paginate(25)
             ->withQueryString();
@@ -65,6 +68,7 @@ class ProductsController extends Controller
                 'branch_id' => $stockBranchId,
                 'category_id' => $categoryId,
                 'state' => $state,
+                'without_cost' => $withoutCost,
             ],
         ]);
     }

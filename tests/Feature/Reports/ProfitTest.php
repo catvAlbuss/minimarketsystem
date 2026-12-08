@@ -125,3 +125,25 @@ test('cada rol ve su panel: caja ve su turno, logística el stock', function () 
     $this->actingAs($logistica)->get(route('dashboard'))
         ->assertInertia(fn (Assert $page) => $page->where('view', 'logistics')->has('logistics.low_stock', 1));
 });
+
+test('«Tu inversión»: lo invertido este mes, lo que vale el almacén y los productos sin costo', function () {
+    $sinCosto = makeProduct($this->branch, ['code' => '7751271000024', 'name' => 'Pan', 'unit_price' => 1, 'cost_price' => 0, 'stock' => 10]);
+    $admin = staffUser('administrator', ['branch_id' => $this->branch->id]);
+    // Llegan 20 a S/ 6: invertido 120; el almacén queda en 120 unidades a S/ 6 (más 10 panes sin costo).
+    $this->actingAs($admin)->postJson(route('buys.receive.store'), [
+        'items' => [['id_products' => $this->producto->id, 'quantity' => 20, 'cost' => 6]],
+    ])->assertCreated();
+
+    $this->actingAs(staffUser('managment'))->get(route('dashboard'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('executive.investment.month', 120)
+            ->where('executive.investment.stock.at_cost', 720)
+            ->where('executive.investment.stock.at_price', 1210)
+            ->where('executive.investment.stock.to_earn', 490)
+            ->where('executive.investment.stock.without_cost', 1));
+
+    $this->actingAs($admin)->get(route('products.index', ['without_cost' => 1]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('products.data', 1)
+            ->where('products.data.0.id', $sinCosto->id));
+});
