@@ -1730,7 +1730,7 @@ const primaryButton =
                             </fieldset>
 
                             <div
-                                v-if="hasAlcohol"
+                                v-if="hasAlcohol || errorFor('adult')"
                                 class="rounded-lg border p-3"
                                 :class="
                                     showErrors && needsAdult

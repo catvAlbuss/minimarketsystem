@@ -122,3 +122,16 @@ test('sin permiso de compras no se registra mercadería; la pantalla abre para q
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('buys/Receive')->where('branch_id', $this->branch->id));
 });
+
+test('las compras directas salen como «Compras directas» y se editan sin proveedor', function () {
+    ingresar($this, [['id_products' => $this->gaseosa->id, 'quantity' => 10, 'cost' => 1]])->assertCreated();
+    $buy = Buy::sole();
+
+    $this->actingAs($this->admin)->put(route('buys.update', $buy), [
+        'id_provider' => null, 'total' => $buy->total, 'payment_method' => 'yape', 'payment_status' => 'delivered',
+    ])->assertSessionHasNoErrors();
+    expect($buy->fresh()->id_provider)->toBeNull()->and($buy->fresh()->payment_method)->toBe('yape');
+
+    $this->actingAs(staffUser('managment'))->get(route('dashboard'))
+        ->assertInertia(fn (Assert $page) => $page->where('executive.providers.0.name', 'Compras directas (sin proveedor)'));
+});

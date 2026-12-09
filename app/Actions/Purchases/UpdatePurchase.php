@@ -32,7 +32,7 @@ final class UpdatePurchase
 
         DB::transaction(function () use ($buy, $data): void {
             $buy->update([
-                'id_provider' => $data['id_provider'],
+                'id_provider' => array_key_exists('id_provider', $data) ? $data['id_provider'] : $buy->id_provider,
                 'total' => $data['total'],
                 'payment_method' => $data['payment_method'],
                 'payment_status' => $data['payment_status'],

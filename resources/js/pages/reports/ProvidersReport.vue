@@ -9,7 +9,7 @@ import { formatInteger, formatMoney, toNumber } from '@/lib/format';
 import reports from '@/routes/reports';
 
 type ProviderRow = {
-    id_provider: number;
+    id_provider: number | null;
     total_buys: number | string;
     total_spent: number | string;
     provider: { id: number; company_name: string; ruc: string } | null;
@@ -34,8 +34,11 @@ const totals = computed(() => ({
 // El servidor ordena por número de compras; las barras comparan el monto.
 const items = computed(() =>
     props.topProviders.map((row) => ({
-        key: row.id_provider,
-        label: row.provider?.company_name ?? 'Proveedor eliminado',
+        key: row.id_provider ?? 0,
+        label:
+            row.id_provider === null
+                ? 'Compras directas (sin proveedor)'
+                : (row.provider?.company_name ?? 'Proveedor eliminado'),
         value: toNumber(row.total_spent),
         display: formatMoney(row.total_spent),
         detail: `RUC ${row.provider?.ruc ?? '—'} · ${formatInteger(row.total_buys)} ${toNumber(row.total_buys) === 1 ? 'compra' : 'compras'}`,

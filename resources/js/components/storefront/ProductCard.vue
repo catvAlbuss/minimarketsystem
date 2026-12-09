@@ -27,6 +27,17 @@ const emit = defineEmits<{
 }>();
 
 /** Six pack, paquete x20…: se agregan con su propio botón y su precio (docs/04 §11). */
+/** Unidades sueltas y paquetes de este producto en el carrito (el tope por pedido es por producto). */
+const articles = computed(
+    () =>
+        props.quantity +
+        (props.product.presentations ?? []).reduce(
+            (sum, pack) =>
+                sum + (props.packQuantityOf?.(props.product.id, pack.id) ?? 0),
+            0,
+        ),
+);
+
 const packs = computed(() =>
     props.product.availability === 'out'
         ? []
@@ -103,6 +114,7 @@ const nameId = computed(() => `product-${props.product.id}-name`);
             <AddToCart
                 :product="product"
                 :quantity="quantity"
+                :articles="articles"
                 @add="emit('add', $event)"
                 @decrease="emit('decrease', $event)"
             />
@@ -110,8 +122,9 @@ const nameId = computed(() => `product-${props.product.id}-name`);
                 <li v-for="pack in packs" :key="pack.id">
                     <button
                         type="button"
-                        class="flex min-h-11 w-full items-center gap-2 rounded-full border border-border px-3 text-left text-sm hover:border-brand hover:bg-brand/5"
+                        class="flex min-h-11 w-full items-center gap-2 rounded-full border border-border px-3 text-left text-sm hover:border-brand hover:bg-brand/5 disabled:opacity-40"
                         :aria-label="`Agregar ${pack.name} de ${product.name} (${pack.units} unidades) a ${soles(pack.price)}`"
+                        :disabled="articles >= product.max_quantity"
                         @click="emit('add', product, pack)"
                     >
                         <Plus

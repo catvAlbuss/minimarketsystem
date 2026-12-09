@@ -47,7 +47,10 @@ test('2 paquetes x20 se cobran a su precio y apartan 40 unidades', function () {
     pedirOnline($this, [
         ['product_id' => $this->agua->id, 'quantity' => 2, 'presentation_id' => $this->paquete->id],
         ['product_id' => $this->agua->id, 'quantity' => 3],
-    ])->assertCreated()->assertJsonPath('data.total', 54.5);
+    ])->assertCreated()->assertJsonPath('data.total', 54.5)
+        // Como se pidió: 2 paquetes, no 40 unidades.
+        ->assertJsonPath('data.items.0.quantity', 2)
+        ->assertJsonPath('data.items.0.name', 'Agua San Carlos 625 ml · Paquete x20');
 
     expect(stockOf($this->agua, $this->branch))->toBe(57);
     $pack = SaleDetail::query()->whereNotNull('presentation_id')->sole();

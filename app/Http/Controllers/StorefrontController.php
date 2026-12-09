@@ -256,7 +256,8 @@ class StorefrontController extends Controller
                 'items' => $sale->saleDetails->map(fn (SaleDetail $detail) => [
                     'product_id' => $detail->id_products,
                     'name' => $detail->displayName(),
-                    'quantity' => (int) $detail->quantity,
+                    // Como se pidió: 2 (six packs), no 12 unidades.
+                    'quantity' => $detail->soldQuantity(),
                     'discount' => (float) $detail->discount,
                     'sub_total' => (float) $detail->sub_total,
                 ])->values(),

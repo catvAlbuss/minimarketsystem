@@ -28,7 +28,8 @@ final class UpdatePurchaseRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'id_provider' => 'required|exists:providers,id',
+            // Opcional: «Llegó mercadería» registra compras directas sin proveedor (docs/04 §14).
+            'id_provider' => 'nullable|exists:providers,id',
             'voucher_number' => 'nullable|string|max:255|unique:buys,voucher_number,'.$this->buy()->id,
             'total' => 'required|numeric|min:0',
             'payment_method' => 'required|in:cash,card,yape,plin',

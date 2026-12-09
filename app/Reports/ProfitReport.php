@@ -7,6 +7,7 @@ use App\Models\Buy;
 use App\Models\CashSession;
 use App\Models\Expense;
 use App\Models\InventoryStock;
+use App\Models\Products;
 use App\Models\Sale;
 use App\Models\SaleDetail;
 use App\Models\User;
@@ -111,13 +112,19 @@ final class ProfitReport
             ->selectRaw('COALESCE(SUM(inventory_stocks.quantity * products.cost_price), 0) AS at_cost')
             // Mismo precio que cobra la caja: lista menos la promoción en % (Pricing::finalUnitPrice).
             ->selectRaw('COALESCE(SUM(inventory_stocks.quantity * products.unit_price * (100 - LEAST(GREATEST(products.promotion_discount, 0), 100)) / 100.0), 0) AS at_price')
-            ->selectRaw('COUNT(DISTINCT products.id) FILTER (WHERE products.cost_price <= 0) AS without_cost')
             ->first();
+
+        // Mismo criterio que el filtro «Sin costo» de Productos: activos del catálogo de la sede, sin costo.
+        $withoutCost = Products::query()
+            ->where('state', 'active')
+            ->where('cost_price', '<=', 0)
+            ->when($this->branchId, fn ($q) => $q->carriedBy($this->branchId))
+            ->count();
 
         $atCost = round((float) $row->at_cost, 2);
         $atPrice = round((float) $row->at_price, 2);
 
-        return ['at_cost' => $atCost, 'at_price' => $atPrice, 'to_earn' => round($atPrice - $atCost, 2), 'without_cost' => (int) $row->without_cost];
+        return ['at_cost' => $atCost, 'at_price' => $atPrice, 'to_earn' => round($atPrice - $atCost, 2), 'without_cost' => $withoutCost];
     }
 
     /**
@@ -251,7 +258,7 @@ final class ProfitReport
             ->orderByDesc(DB::raw('SUM(total)'))
             ->limit($limit)
             ->get(['id_provider', DB::raw('SUM(total) AS spent'), DB::raw('COUNT(*) AS buys')])
-            ->map(fn ($row) => ['name' => $row->provider?->company_name ?? 'Proveedor', 'spent' => round((float) $row->spent, 2), 'buys' => (int) $row->buys])
+            ->map(fn ($row) => ['name' => $row->id_provider === null ? 'Compras directas (sin proveedor)' : ($row->provider?->company_name ?? 'Proveedor eliminado'), 'spent' => round((float) $row->spent, 2), 'buys' => (int) $row->buys])
             ->all();
     }
 

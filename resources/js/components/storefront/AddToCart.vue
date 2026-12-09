@@ -7,7 +7,12 @@ import type { Product } from '@/composables/useStorefront';
  * "Agregar" que se vuelve − 1 + en el mismo lugar y a la misma altura (44 px): al agregar no se
  * mueve nada en la tarjeta. Agotado muestra "Sin stock" deshabilitado.
  */
-const props = defineProps<{ product: Product; quantity: number }>();
+const props = defineProps<{
+    product: Product;
+    quantity: number;
+    /** Artículos del producto en el carrito con sus paquetes: el tope es por producto. */
+    articles?: number;
+}>();
 
 const emit = defineEmits<{
     add: [product: Product];
@@ -15,7 +20,9 @@ const emit = defineEmits<{
 }>();
 
 const isOut = computed(() => props.product.availability === 'out');
-const atMax = computed(() => props.quantity >= props.product.max_quantity);
+const atMax = computed(
+    () => (props.articles ?? props.quantity) >= props.product.max_quantity,
+);
 </script>
 
 <template>
