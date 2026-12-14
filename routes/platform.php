@@ -27,6 +27,9 @@ Route::domain(config('tenancy.platform_host'))->name('platform.')->group(functio
         Route::get('/', [TenantController::class, 'index'])->name('dashboard');
         Route::post('tenants', [TenantController::class, 'store'])->name('tenants.store');
         Route::get('tenants/{tenant}', [TenantController::class, 'show'])->name('tenants.show');
+        Route::put('tenants/{tenant}', [TenantController::class, 'update'])->name('tenants.update');
+        Route::delete('tenants/{tenant}', [TenantController::class, 'destroy'])->name('tenants.destroy');
+        Route::post('tenants/{tenant}/restore', [TenantController::class, 'restore'])->withTrashed()->name('tenants.restore');
         Route::post('tenants/{tenant}/status', [TenantController::class, 'updateStatus'])->name('tenants.status');
         Route::post('tenants/{tenant}/domains', [TenantController::class, 'addDomain'])->name('tenants.domains.store');
         Route::put('tenants/{tenant}/plan', [TenantController::class, 'changePlan'])->name('tenants.plan');

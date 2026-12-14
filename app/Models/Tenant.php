@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -12,6 +13,9 @@ use Illuminate\Support\Facades\Cache;
  */
 class Tenant extends Model
 {
+    // Eliminar desde el panel la archiva: sus datos se conservan y se puede recuperar.
+    use SoftDeletes;
+
     public const STATUS_ACTIVE = 'active';
 
     public const STATUS_SUSPENDED = 'suspended';

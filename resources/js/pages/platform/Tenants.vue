@@ -5,6 +5,7 @@ import InputError from '@/components/InputError.vue';
 import PlatformLayout from '@/layouts/platform/PlatformLayout.vue';
 import { formatInteger, formatMoney } from '@/lib/format';
 import { formatDate, subscriptionLabels } from './subscription';
+import { useTenantActions } from './tenantActions';
 
 type TenantRow = {
     id: number;
@@ -32,8 +33,12 @@ defineProps<{
         data: TenantRow[];
         links: { url: string | null; label: string; active: boolean }[];
     };
+    showDeleted: boolean;
+    deletedCount: number;
     plans: { id: number; code: string; name: string; price_cents: number }[];
 }>();
+
+const { toggleStatus, remove, restore } = useTenantActions();
 
 const showCreate = ref(false);
 const form = useForm({
@@ -47,13 +52,39 @@ const form = useForm({
 const createTenant = () =>
     form.post('/tenants', { onSuccess: () => form.reset() });
 
+const rowButton =
+    'rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium whitespace-nowrap hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800';
 const input =
     'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950';
 </script>
 
 <template>
     <PlatformLayout title="Minimarkets">
-        <div class="flex justify-end">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <nav aria-label="Filtro de minimarkets" class="flex gap-2 text-sm">
+                <Link
+                    href="/"
+                    class="rounded-lg px-3 py-2 font-medium"
+                    :class="
+                        showDeleted
+                            ? 'text-slate-500 hover:underline'
+                            : 'bg-slate-200 dark:bg-slate-800'
+                    "
+                    :aria-current="showDeleted ? undefined : 'page'"
+                    >Minimarkets</Link
+                >
+                <Link
+                    href="/?deleted=1"
+                    class="rounded-lg px-3 py-2 font-medium"
+                    :class="
+                        showDeleted
+                            ? 'bg-slate-200 dark:bg-slate-800'
+                            : 'text-slate-500 hover:underline'
+                    "
+                    :aria-current="showDeleted ? 'page' : undefined"
+                    >Eliminadas ({{ deletedCount }})</Link
+                >
+            </nav>
             <button
                 type="button"
                 class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
@@ -138,7 +169,11 @@ const input =
                 v-if="tenants.data.length === 0"
                 class="px-6 py-12 text-center text-sm text-slate-500"
             >
-                Aún no hay minimarkets.
+                {{
+                    showDeleted
+                        ? 'No hay tiendas eliminadas.'
+                        : 'Aún no hay minimarkets.'
+                }}
             </p>
             <table v-else class="w-full text-sm">
                 <thead
@@ -160,12 +195,19 @@ const input =
                         <th scope="col" class="px-4 py-3 text-right">
                             Ventas 30 días
                         </th>
+                        <th scope="col" class="px-4 py-3 text-right">
+                            Acciones
+                        </th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                     <tr v-for="t in tenants.data" :key="t.id">
                         <td class="px-4 py-3">
+                            <span v-if="showDeleted" class="font-semibold">{{
+                                t.name
+                            }}</span>
                             <Link
+                                v-else
                                 :href="`/tenants/${t.id}`"
                                 class="font-semibold text-blue-700 hover:underline dark:text-sky-300"
                                 >{{ t.name }}</Link
@@ -222,6 +264,49 @@ const input =
                                 }}
                                 ventas</span
                             >
+                        </td>
+                        <td class="px-4 py-3">
+                            <div class="flex justify-end gap-2">
+                                <button
+                                    v-if="showDeleted"
+                                    type="button"
+                                    :class="rowButton"
+                                    @click="restore(t)"
+                                >
+                                    Recuperar
+                                </button>
+                                <template v-else>
+                                    <Link
+                                        :href="`/tenants/${t.id}`"
+                                        :class="rowButton"
+                                        :aria-label="`Editar ${t.name}`"
+                                        >Editar</Link
+                                    >
+                                    <button
+                                        type="button"
+                                        :class="rowButton"
+                                        :aria-label="`${t.status === 'active' ? 'Suspender' : 'Reactivar'} ${t.name}`"
+                                        @click="toggleStatus(t)"
+                                    >
+                                        {{
+                                            t.status === 'active'
+                                                ? 'Suspender'
+                                                : 'Reactivar'
+                                        }}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        :class="[
+                                            rowButton,
+                                            'text-red-700 dark:text-red-300',
+                                        ]"
+                                        :aria-label="`Eliminar ${t.name}`"
+                                        @click="remove(t)"
+                                    >
+                                        Eliminar
+                                    </button>
+                                </template>
+                            </div>
                         </td>
                     </tr>
                 </tbody>

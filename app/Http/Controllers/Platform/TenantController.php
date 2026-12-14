@@ -18,10 +18,13 @@ use App\Tenancy\TenantContext;
 use Database\Seeders\SystemUserSeeder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use InvalidArgumentException;
@@ -35,17 +38,22 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
  */
 class TenantController extends Controller
 {
+    private const TIMEZONE = 'America/Lima';
+
     public function __construct(private readonly TenantContext $context)
     {
         //
     }
 
-    public function index(): Response
+    public function index(Request $request): Response
     {
+        $showDeleted = $request->boolean('deleted');
         $tenants = Tenant::query()
+            ->when($showDeleted, fn ($query) => $query->onlyTrashed())
             ->with(['domains', 'subscription.plan:id,name'])
             ->orderBy('name')
-            ->paginate(25);
+            ->paginate(25)
+            ->withQueryString();
 
         $tenants->getCollection()->transform(fn (Tenant $tenant) => [
             'id' => $tenant->id,
@@ -59,6 +67,8 @@ class TenantController extends Controller
 
         return Inertia::render('platform/Tenants', [
             'tenants' => $tenants,
+            'showDeleted' => $showDeleted,
+            'deletedCount' => Tenant::onlyTrashed()->count(),
             'plans' => Plan::query()->where('is_active', true)->orderBy('price_cents')->get(['id', 'code', 'name', 'price_cents']),
         ]);
     }
@@ -102,10 +112,64 @@ class TenantController extends Controller
         ]);
     }
 
+    /** Nombre de la tienda y, si se indica, hasta cuándo puede operar sin registrar un pago. */
+    public function update(Request $request, Tenant $tenant, SubscriptionService $subscriptions): RedirectResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'min:3', 'max:100'],
+            'valid_until' => ['nullable', 'date_format:Y-m-d'],
+        ], [
+            'name.required' => 'Escribe el nombre de la tienda.',
+            'name.min' => 'El nombre debe tener al menos 3 letras.',
+        ]);
+
+        // El día completo en hora de Perú. Solo cuenta si cambió: guardar el nombre no toca la suscripción.
+        $subscription = $tenant->subscription;
+        $until = isset($data['valid_until']) ? Carbon::parse($data['valid_until'], self::TIMEZONE)->endOfDay() : null;
+        $extends = $subscription !== null && $until !== null
+            && $until->toDateString() !== $subscription->current_period_end->timezone(self::TIMEZONE)->toDateString();
+        if ($extends && $until->isPast()) {
+            throw ValidationException::withMessages(['valid_until' => 'Elige una fecha desde hoy en adelante. Para cortar el servicio, suspende la tienda.']);
+        }
+
+        $before = ['name' => $tenant->name, 'valid_until' => $subscription?->current_period_end->timezone(self::TIMEZONE)->toDateString()];
+        DB::transaction(function () use ($request, $tenant, $subscriptions, $subscription, $data, $until, $extends, $before): void {
+            $tenant->update(['name' => $data['name']]);
+            if ($extends) {
+                $subscriptions->extendUntil($subscription, $until->utc());
+            }
+            PlatformAuditLog::record($request->user('platform'), 'tenant.update', $tenant, context: ['before' => $before]);
+        });
+
+        return back()->with('success', 'Cambios guardados.');
+    }
+
+    /** La archiva: su dominio deja de responder, pero sus ventas, productos y usuarios se conservan. */
+    public function destroy(Request $request, Tenant $tenant): RedirectResponse
+    {
+        DB::transaction(function () use ($request, $tenant): void {
+            $tenant->delete();
+            PlatformAuditLog::record($request->user('platform'), 'tenant.delete', $tenant);
+        });
+
+        return to_route('platform.dashboard')->with('success', "«{$tenant->name}» se eliminó. Puedes recuperarla desde «Eliminadas».");
+    }
+
+    public function restore(Request $request, Tenant $tenant): RedirectResponse
+    {
+        DB::transaction(function () use ($request, $tenant): void {
+            $tenant->restore();
+            PlatformAuditLog::record($request->user('platform'), 'tenant.restore', $tenant);
+        });
+
+        return to_route('platform.tenants.show', $tenant)->with('success', "«{$tenant->name}» se recuperó con todos sus datos.");
+    }
+
     public function updateStatus(Request $request, Tenant $tenant): RedirectResponse
     {
         $data = $request->validate(['status' => ['required', Rule::in([Tenant::STATUS_ACTIVE, Tenant::STATUS_SUSPENDED])]]);
         $tenant->update($data);
+        PlatformAuditLog::record($request->user('platform'), $data['status'] === Tenant::STATUS_ACTIVE ? 'tenant.activate' : 'tenant.suspend', $tenant);
 
         return back()->with('success', $data['status'] === Tenant::STATUS_ACTIVE ? 'Tienda reactivada.' : 'Tienda suspendida: su dominio responde "suspendida".');
     }

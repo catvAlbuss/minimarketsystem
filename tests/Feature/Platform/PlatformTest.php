@@ -96,6 +96,54 @@ test('suspender una tienda bloquea su dominio', function () {
     $this->get(TIENDA.'/')->assertForbidden();
 });
 
+test('editar cambia el nombre y amplía la vigencia sin registrar un pago', function () {
+    $this->subscription->update(['status' => Subscription::SUSPENDED, 'current_period_end' => now()->subDay()]);
+    $until = now('America/Lima')->addDays(30)->toDateString();
+    $editar = fn (array $data) => $this->actingAs($this->platformAdmin, 'platform')->put(ADMIN."/tenants/{$this->tenant->id}", $data);
+
+    $editar(['name' => 'Bodega Rosa', 'valid_until' => $until])->assertSessionHasNoErrors();
+
+    $subscription = $this->subscription->fresh();
+    expect($this->tenant->fresh()->name)->toBe('Bodega Rosa')
+        ->and($subscription->status)->toBe(Subscription::ACTIVE)
+        ->and($subscription->current_period_end->timezone('America/Lima')->toDateString())->toBe($until)
+        ->and($subscription->payments()->count())->toBe(0);
+
+    $editar(['name' => 'Otra', 'valid_until' => now('America/Lima')->subDays(3)->toDateString()])->assertSessionHasErrors('valid_until');
+    expect($this->tenant->fresh()->name)->toBe('Bodega Rosa');
+});
+
+test('cambiar solo el nombre no toca una suscripción vencida', function () {
+    $this->subscription->update(['status' => Subscription::SUSPENDED, 'current_period_end' => now()->subDays(5)]);
+
+    $this->actingAs($this->platformAdmin, 'platform')->put(ADMIN."/tenants/{$this->tenant->id}", [
+        'name' => 'Bodega Rosa', 'valid_until' => now('America/Lima')->subDays(5)->toDateString(),
+    ])->assertSessionHasNoErrors();
+
+    expect($this->subscription->fresh()->status)->toBe(Subscription::SUSPENDED);
+});
+
+test('eliminar apaga el dominio sin borrar datos, y se puede recuperar', function () {
+    $sale = makeSale(makeBranch('A'), ['total' => 25]);
+    $this->get(TIENDA.'/')->assertOk(); // deja la tienda en caché
+
+    $this->actingAs($this->platformAdmin, 'platform')->delete(ADMIN."/tenants/{$this->tenant->id}")->assertRedirect(ADMIN);
+    $this->get(TIENDA.'/')->assertNotFound();
+    $this->actingAs($this->platformAdmin, 'platform')->get(ADMIN.'/')
+        ->assertInertia(fn (Assert $page) => $page->where('tenants.data', [])->where('deletedCount', 1));
+    $this->get(ADMIN.'/?deleted=1')->assertInertia(fn (Assert $page) => $page->where('tenants.data.0.slug', $this->tenant->slug));
+
+    $this->post(ADMIN."/tenants/{$this->tenant->id}/restore")->assertSessionHasNoErrors();
+    $this->get(TIENDA.'/')->assertOk();
+    expect(app(TenantContext::class)->run($this->tenant->fresh(), fn () => Sale::find($sale->id)))->not->toBeNull();
+});
+
+test('el dueño de una tienda no puede editar ni eliminar desde el panel', function () {
+    $this->actingAs(staffUser('root'))->delete(ADMIN."/tenants/{$this->tenant->id}")->assertRedirect(ADMIN.'/login');
+
+    expect($this->tenant->fresh()->trashed())->toBeFalse();
+});
+
 // ── Suscripción: pagos, cambio de plan y ciclo de vida ───────────────────────
 
 test('registrar un pago extiende el periodo desde el vencimiento, o desde hoy si ya venció', function () {

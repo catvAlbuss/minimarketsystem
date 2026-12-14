@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { router, useForm } from '@inertiajs/vue3';
+import { watch } from 'vue';
 import InputError from '@/components/InputError.vue';
 import PlatformLayout from '@/layouts/platform/PlatformLayout.vue';
 import { formatInteger, formatMoney } from '@/lib/format';
 import { formatDate, subscriptionLabels } from './subscription';
+import { useTenantActions } from './tenantActions';
 
 type Payment = {
     id: number;
@@ -56,6 +58,11 @@ const props = defineProps<{
 
 const actionLabels: Record<string, string> = {
     'impersonate.start': 'Entró como el dueño (soporte)',
+    'tenant.update': 'Editó la tienda',
+    'tenant.suspend': 'Suspendió la tienda',
+    'tenant.activate': 'Reactivó la tienda',
+    'tenant.delete': 'Eliminó la tienda',
+    'tenant.restore': 'Recuperó la tienda',
 };
 const impersonate = () =>
     router.post(`/tenants/${props.tenant.id}/impersonate`);
@@ -71,12 +78,24 @@ const paymentForm = useForm({
 });
 const domainForm = useForm({ domain: '' });
 
-const toggleStatus = () =>
-    router.post(
-        `${base}/status`,
-        { status: props.tenant.status === 'active' ? 'suspended' : 'active' },
-        { preserveScroll: true },
-    );
+const { toggleStatus, remove } = useTenantActions();
+
+/** Fecha en hora de Perú (YYYY-MM-DD) para el campo de fecha. */
+const limaDate = (value: string) =>
+    new Date(value).toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
+const editForm = useForm({
+    name: props.tenant.name,
+    valid_until: props.tenant.subscription
+        ? limaDate(props.tenant.subscription.current_period_end)
+        : '',
+});
+// Un pago también mueve la vigencia: el formulario muestra siempre la fecha actual.
+watch(
+    () => props.tenant.subscription?.current_period_end,
+    (end) => {
+        if (end) editForm.valid_until = limaDate(end);
+    },
+);
 
 const input =
     'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950';
@@ -106,6 +125,62 @@ const card =
         </section>
 
         <div class="grid gap-4 lg:grid-cols-2">
+            <section :class="card" aria-labelledby="edit">
+                <h2 id="edit" class="font-semibold">Editar tienda</h2>
+                <form
+                    class="space-y-3"
+                    @submit.prevent="
+                        editForm.put(base, { preserveScroll: true })
+                    "
+                >
+                    <div>
+                        <label
+                            for="tenant-name"
+                            class="mb-1 block text-sm font-medium"
+                            >Nombre</label
+                        >
+                        <input
+                            id="tenant-name"
+                            v-model="editForm.name"
+                            type="text"
+                            required
+                            maxlength="100"
+                            :class="input"
+                        />
+                        <InputError :message="editForm.errors.name" />
+                    </div>
+                    <div v-if="tenant.subscription">
+                        <label
+                            for="tenant-until"
+                            class="mb-1 block text-sm font-medium"
+                            >Puede operar hasta</label
+                        >
+                        <input
+                            id="tenant-until"
+                            v-model="editForm.valid_until"
+                            type="date"
+                            aria-describedby="tenant-until-help"
+                            :class="input"
+                        />
+                        <p
+                            id="tenant-until-help"
+                            class="mt-1 text-sm text-slate-500"
+                        >
+                            Amplía la prueba o la vigencia sin registrar un
+                            pago.
+                        </p>
+                        <InputError :message="editForm.errors.valid_until" />
+                    </div>
+                    <button
+                        type="submit"
+                        :disabled="editForm.processing"
+                        class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                    >
+                        Guardar cambios
+                    </button>
+                </form>
+            </section>
+
             <section :class="card" aria-labelledby="sub">
                 <h2 id="sub" class="font-semibold">Suscripción</h2>
                 <template v-if="tenant.subscription">
@@ -314,7 +389,7 @@ const card =
                             ? 'bg-red-600 text-white hover:bg-red-700'
                             : 'bg-emerald-600 text-white hover:bg-emerald-700'
                     "
-                    @click="toggleStatus"
+                    @click="toggleStatus(tenant)"
                 >
                     {{
                         tenant.status === 'active'
@@ -322,6 +397,21 @@ const card =
                             : 'Reactivar tienda'
                     }}
                 </button>
+                <div
+                    class="border-t border-slate-200 pt-3 dark:border-slate-800"
+                >
+                    <p class="mb-3 text-sm text-slate-500">
+                        Eliminar la quita de la lista y de internet. Sus datos
+                        se conservan y se puede recuperar desde «Eliminadas».
+                    </p>
+                    <button
+                        type="button"
+                        class="rounded-lg border border-red-400 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950"
+                        @click="remove(tenant)"
+                    >
+                        Eliminar tienda
+                    </button>
+                </div>
             </section>
         </div>
     </PlatformLayout>

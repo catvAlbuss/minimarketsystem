@@ -74,6 +74,7 @@
 **3.1 Panel de plataforma y suscripciones ✅ (2026-11-27)**
 - [x] `admin.{dominio}` con usuarios propios (`platform_users`, guard `platform`): un usuario de una tienda no entra al panel y viceversa; las rutas de cada ámbito no existen en el otro. `php artisan platform:create-admin`.
 - [x] Minimarkets: alta con dueño y prueba gratuita, suspensión, dominios propios, métricas por tienda (consultadas dentro del contexto de cada tienda, sin la conexión BYPASSRLS).
+- [x] Acciones por tienda en la lista y en su ficha: editar nombre y vigencia, suspender y eliminar. Eliminar archiva (`tenants.deleted_at`): el dominio se apaga, los datos se conservan y se recupera desde «Eliminadas». Todo queda en la auditoría ✅ (2026-12-14).
 - [x] Planes de docs/09 (precios hipótesis), suscripción con copia del plan, pagos manuales que extienden el periodo, cambio de plan que no permite bajar por debajo del uso actual.
 - [x] Límites en el servidor: sucursales, usuarios del personal, tienda online y delivery (`App\Billing\Entitlements`).
 - [x] Ciclo de vida: vence → gracia (sigue vendiendo, con aviso) → solo lectura (consulta sí, vender no) → el pago la reactiva. `subscriptions:enforce` cada hora. Sin suscripción = solo lectura (falla cerrado).

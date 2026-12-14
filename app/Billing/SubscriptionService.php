@@ -10,6 +10,7 @@ use App\Models\SubscriptionPayment;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Tenancy\TenantContext;
+use Carbon\CarbonInterface;
 use Database\Seeders\SystemUserSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -62,6 +63,19 @@ final class SubscriptionService
                 'recorded_by' => $recordedBy->id,
             ]);
         });
+    }
+
+    /**
+     * Fija hasta cuándo puede operar la tienda sin registrar un pago (ampliar la prueba, cortesía). Si ya
+     * estaba en gracia o en solo lectura, vuelve a operar.
+     */
+    public function extendUntil(Subscription $subscription, CarbonInterface $until): void
+    {
+        $subscription->update([
+            'status' => $subscription->status === Subscription::TRIALING ? Subscription::TRIALING : Subscription::ACTIVE,
+            'current_period_end' => $until,
+            'grace_ends_at' => null,
+        ]);
     }
 
     /** Cambia el plan. No se puede bajar a un plan cuyos límites ya excede la tienda. */
