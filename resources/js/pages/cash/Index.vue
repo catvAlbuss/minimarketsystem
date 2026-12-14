@@ -50,6 +50,8 @@ type Current = {
     opened_at: string;
     opening_amount: number;
     totals: Totals;
+    /** Un pago dividido cuenta en cada medio, pero es una sola venta. */
+    sales_count: number;
     expenses: ExpenseRow[];
     expenses_total: number;
     expected_cash: number;
@@ -150,14 +152,7 @@ const salesTotal = computed(() =>
           )
         : 0,
 );
-const salesCount = computed(() =>
-    props.current
-        ? Object.values(props.current.totals).reduce(
-              (sum, row) => sum + Number(row.count),
-              0,
-          )
-        : 0,
-);
+const salesCount = computed(() => props.current?.sales_count ?? 0);
 const cashSales = computed(() =>
     Number(props.current?.totals.cash?.total ?? 0),
 );

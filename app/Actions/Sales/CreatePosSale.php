@@ -130,6 +130,9 @@ final class CreatePosSale
                 ? 0.0
                 : round(config('storefront.delivery.base_fee') + $deliveryDistance * config('storefront.delivery.fee_per_km'), 2);
 
+            $total = round($subtotal + $deliveryFee, 2);
+            $payments = $this->splitPayments($data['payments'] ?? null, $total);
+
             $sale = Sale::create([
                 'branch_id' => $branchId,
                 // Turno de caja abierto del cajero en esta sucursal: la venta entra en su arqueo.
@@ -138,8 +141,12 @@ final class CreatePosSale
                 'id_users' => $seller->id,
                 'voucher_number' => 'VNT-'.Str::upper(Str::ulid()),
                 'igv' => Pricing::IGV_RATE,
-                'total' => round($subtotal + $deliveryFee, 2),
-                'payment_method' => $data['payment_method'],
+                'total' => $total,
+                // Dividido: el medio principal es el de mayor monto; el detalle va en payments.
+                'payment_method' => $payments === null
+                    ? $data['payment_method']
+                    : collect($payments)->sortByDesc('amount')->first()['method'],
+                'payments' => $payments,
                 'voucher' => $data['voucher'],
                 'document' => $data['document'] ?? null,
                 'date_time' => now(),
@@ -163,5 +170,35 @@ final class CreatePosSale
 
             return $sale;
         });
+    }
+
+    /**
+     * Partes de un pago dividido (docs/04 §16). Tienen que sumar el total que calculó el servidor: si
+     * no, la caja no cuadraría.
+     *
+     * @param  list<array{method: string, amount: float|int|string}>|null  $payments
+     * @return list<array{method: string, amount: float}>|null
+     *
+     * @throws ValidationException si las partes no suman el total
+     */
+    private function splitPayments(?array $payments, float $total): ?array
+    {
+        if (blank($payments)) {
+            return null;
+        }
+
+        $parts = array_map(fn (array $part): array => [
+            'method' => $part['method'],
+            'amount' => round((float) $part['amount'], 2),
+        ], array_values($payments));
+        $paid = round(array_sum(array_column($parts, 'amount')), 2);
+
+        if ($paid !== round($total, 2)) {
+            throw ValidationException::withMessages([
+                'payments' => 'Los pagos suman S/ '.number_format($paid, 2).' y la venta es de S/ '.number_format($total, 2).'. Revisa los montos.',
+            ]);
+        }
+
+        return $parts;
     }
 }

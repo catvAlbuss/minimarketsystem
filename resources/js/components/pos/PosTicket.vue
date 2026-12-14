@@ -13,6 +13,8 @@ const props = defineProps<{
     total: number;
     taxableBase: number;
     igv: number;
+    /** Desglose del IGV (config/tickets.php); el total no cambia. */
+    showIgv?: boolean;
     lastAddedId: string | null;
     lastAddedTick: number;
     disabled?: boolean;
@@ -238,6 +240,7 @@ const onQuantityBlur = (item: PosCartItem, event: Event) => {
 
         <footer class="border-t border-border px-4 pt-3 pb-4">
             <dl
+                v-if="showIgv"
                 class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-sm text-muted-foreground tabular-nums"
             >
                 <dt>Op. gravada</dt>

@@ -4,7 +4,7 @@ import { computed } from 'vue';
 import type { CustomerOrder } from '@/components/people/orderTypes';
 import {
     formatDateTime,
-    paymentLabel,
+    salePaymentLabel,
     saleStatus,
     voucherLabel,
 } from '@/components/people/saleStatus';
@@ -112,7 +112,7 @@ const itemCount = computed(() =>
                 <div v-if="order.payment_method" class="flex gap-2">
                     <dt class="text-muted-foreground">Pago:</dt>
                     <dd class="font-medium text-foreground">
-                        {{ paymentLabel(order.payment_method) }}
+                        {{ salePaymentLabel(order) }}
                     </dd>
                 </div>
                 <div

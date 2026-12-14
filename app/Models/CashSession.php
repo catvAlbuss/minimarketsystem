@@ -51,7 +51,8 @@ class CashSession extends Model
     }
 
     /**
-     * Ventas del turno por medio de pago (sin pedidos rechazados ni expirados).
+     * Ventas del turno por medio de pago (sin pedidos rechazados ni expirados). Un pago dividido suma
+     * cada parte en su medio (docs/04 §16), así que esa venta cuenta en los dos.
      *
      * @return array<string, array{count: int, total: float}>
      */
@@ -59,14 +60,26 @@ class CashSession extends Model
     {
         $rows = $this->sales()
             ->whereNotIn('status', Sale::STOCK_RELEASED_STATUSES)
-            ->groupBy('payment_method')
-            ->get(['payment_method', DB::raw('COUNT(*) AS sales_count'), DB::raw('SUM(total) AS sales_total')])
-            ->keyBy('payment_method');
+            ->crossJoin(DB::raw(<<<'SQL'
+                LATERAL jsonb_to_recordset(COALESCE(
+                    sales.payments,
+                    jsonb_build_array(jsonb_build_object('method', sales.payment_method, 'amount', sales.total))
+                )) AS part(method text, amount numeric)
+                SQL))
+            ->groupBy('part.method')
+            ->get(['part.method', DB::raw('COUNT(*) AS sales_count'), DB::raw('SUM(part.amount) AS sales_total')])
+            ->keyBy('method');
 
         return collect(self::PAYMENT_METHODS)->map(fn (string $label, string $method) => [
             'count' => (int) ($rows[$method]->sales_count ?? 0),
             'total' => round((float) ($rows[$method]->sales_total ?? 0), 2),
         ])->all();
+    }
+
+    /** Ventas del turno; un pago dividido es una sola. */
+    public function salesCount(): int
+    {
+        return $this->sales()->whereNotIn('status', Sale::STOCK_RELEASED_STATUSES)->count();
     }
 
     /** Gastos pagados con el efectivo de esta caja (almuerzo, pasajes…). */

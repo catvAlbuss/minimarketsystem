@@ -66,11 +66,16 @@ test('precio único: la caja cobra lo mismo que la tienda online, con la misma p
         ->assertInertia(fn ($page) => $page->where('products.0.final_price', 8));
 });
 
-test('el ticket muestra el total cobrado con el IGV desglosado', function () {
+test('el ticket PDF muestra el total cobrado y, si se activa, el IGV desglosado', function () {
     $this->actingAs($this->cajero)->postJson(route('sales.store'), posSale([['id' => $this->product->id, 'quantity' => 2]]))->assertOk();
     $sale = Sale::latest('id')->first()->load(['customer', 'user', 'saleDetails.product']);
 
-    $html = view('pdf.sale_ticket', compact('sale'))->render();
+    $render = fn (): string => view('pdf.sale_ticket', ['sale' => $sale, 'storeName' => 'Bodega Rosa'])->render();
+
+    expect($render())->toContain('Bodega Rosa')->toContain('S/ 20.00')->not->toContain('IGV');
+
+    config(['tickets.show_igv' => true]);
+    $html = $render();
 
     expect($html)->toContain('S/ 20.00')   // total cobrado
         ->toContain('S/ 16.95')            // op. gravada = 20 / 1.18

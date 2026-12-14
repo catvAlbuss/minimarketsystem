@@ -1,7 +1,7 @@
 @php
     /** @var \App\Models\Sale $sale */
     $breakdown = \App\Support\Pricing::breakdown((float) $sale->total);
-    $methods = ['cash' => 'Efectivo', 'card' => 'Tarjeta', 'yape' => 'Yape', 'plin' => 'Plin'];
+    $payments = $sale->paymentParts();
     $width = ($paper ?? '80') === '58' ? '58mm' : '80mm';
 @endphp
 <!DOCTYPE html>
@@ -74,10 +74,18 @@
             @if ((float) $sale->delivery_fee > 0)
                 <tr><td>Delivery</td><td class="num">S/ {{ number_format((float) $sale->delivery_fee, 2) }}</td></tr>
             @endif
+            @if (config('tickets.show_igv'))
             <tr><td>Op. gravada</td><td class="num">S/ {{ number_format($breakdown['base'], 2) }}</td></tr>
             <tr><td>IGV 18 %</td><td class="num">S/ {{ number_format($breakdown['igv'], 2) }}</td></tr>
+            @endif
             <tr class="total"><td>TOTAL</td><td class="num">S/ {{ number_format((float) $sale->total, 2) }}</td></tr>
-            <tr><td>Pago</td><td class="num">{{ $methods[$sale->payment_method] ?? $sale->payment_method }}</td></tr>
+            @if (count($payments) > 1)
+                @foreach ($payments as $payment)
+                    <tr><td>Pago con {{ $payment['label'] }}</td><td class="num">S/ {{ number_format($payment['amount'], 2) }}</td></tr>
+                @endforeach
+            @else
+                <tr><td>Pago</td><td class="num">{{ $payments[0]['label'] }}</td></tr>
+            @endif
         </table>
         <hr>
         <div class="center muted">Este ticket no es un comprobante electrónico.</div>

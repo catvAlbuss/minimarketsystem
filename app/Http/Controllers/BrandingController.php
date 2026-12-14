@@ -8,11 +8,12 @@ use App\Tenancy\TenantContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Marca de la tienda (docs/03): la edita la administración general del minimarket. Logo y portada en
+ * Nombre y marca de la tienda (docs/03): los edita la administración general del minimarket. Logo y portada en
  * PNG, JPG o WebP (sin SVG: puede llevar código). Guardar invalida la caché de la tienda.
  */
 class BrandingController extends Controller
@@ -33,7 +34,12 @@ class BrandingController extends Controller
     public function update(Request $request, TenantContext $context): RedirectResponse
     {
         abort_unless($this->isGlobalUser(), 403, 'Solo la administración general cambia la marca de la tienda.');
+        if (is_string($request->input('name'))) {
+            $request->merge(['name' => Str::squish($request->input('name'))]);
+        }
         $data = $request->validate([
+            // Opcional: una pantalla abierta antes de esta versión no lo envía.
+            'name' => ['sometimes', 'required', 'string', 'min:3', 'max:100'],
             'primary_color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'tagline' => ['nullable', 'string', 'max:120'],
             'whatsapp' => ['nullable', 'regex:/^9\d{8}$/'],
@@ -43,6 +49,9 @@ class BrandingController extends Controller
             'remove_logo' => ['nullable', 'boolean'],
             'remove_cover' => ['nullable', 'boolean'],
         ], [
+            'name.required' => 'Escribe el nombre de la tienda.',
+            'name.min' => 'El nombre debe tener al menos 3 letras.',
+            'name.max' => 'El nombre puede tener hasta 100 letras.',
             'primary_color.regex' => 'Elige un color de la paleta.',
             'whatsapp.regex' => 'Escribe un celular de 9 dígitos que empiece con 9.',
         ]);
@@ -63,7 +72,7 @@ class BrandingController extends Controller
             }
         }
 
-        $tenant->update(['branding' => [
+        $tenant->update(['name' => $data['name'] ?? $tenant->name, 'branding' => [
             ...$branding,
             'primary_color' => strtolower($data['primary_color']),
             'tagline' => $data['tagline'] ?? null,

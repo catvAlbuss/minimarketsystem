@@ -27,6 +27,7 @@ class Sale extends Model
         'igv',
         'total',
         'payment_method',
+        'payments',
         'voucher',
         'document',
         'delivery_type',
@@ -56,11 +57,28 @@ class Sale extends Model
     {
         return [
             'date_time' => 'datetime',
+            'payments' => 'array',
             'approved_at' => 'datetime',
             'shipped_at' => 'datetime',
             'delivered_at' => 'datetime',
             'expired_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Cuánto se pagó con cada medio: las partes de un pago dividido, o el total en su único medio.
+     *
+     * @return list<array{method: string, label: string, amount: float}>
+     */
+    public function paymentParts(): array
+    {
+        $parts = $this->payments ?: [['method' => $this->payment_method, 'amount' => $this->total]];
+
+        return array_map(fn (array $part): array => [
+            'method' => $part['method'],
+            'label' => CashSession::PAYMENT_METHODS[$part['method']] ?? $part['method'],
+            'amount' => (float) $part['amount'],
+        ], array_values($parts));
     }
 
     /** Estados en los que la venta ya NO retiene stock (se devolvió al rechazarla o al expirar). */

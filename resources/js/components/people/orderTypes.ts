@@ -18,6 +18,7 @@ export type CustomerOrder = {
     status: string;
     delivery_type: 'store' | 'delivery' | string;
     payment_method?: string | null;
+    payments?: { method: string; amount: number }[] | null;
     created_at: string;
     customer_address?: string | null;
     delivery_distance?: number | string | null;

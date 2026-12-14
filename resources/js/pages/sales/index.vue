@@ -57,6 +57,7 @@ const props = defineProps<{
     // Hay más coincidencias que las mostradas: se llega a ellas buscando o escaneando.
     products_has_more: boolean;
     filters: { search: string; category_id: number | null };
+    show_igv: boolean;
 }>();
 
 const alerts = useAlerts();
@@ -810,6 +811,7 @@ const skeletonTiles = 12;
                     :total="grandTotal"
                     :taxable-base="taxableBase"
                     :igv="igvAmount"
+                    :show-igv="show_igv"
                     :last-added-id="lastAddedId"
                     :last-added-tick="lastAddedTick"
                     @quantity="setQuantity"
@@ -832,6 +834,7 @@ const skeletonTiles = 12;
                     :total="grandTotal"
                     :taxable-base="taxableBase"
                     :igv="igvAmount"
+                    :show-igv="show_igv"
                     :last-added-id="lastAddedId"
                     :last-added-tick="lastAddedTick"
                     @quantity="setQuantity"
@@ -852,6 +855,7 @@ const skeletonTiles = 12;
             v-model:open="showCheckout"
             :items="cart"
             :total="grandTotal"
+            :show-igv="show_igv"
             :branch-id="activeBranchId"
             :customers="customers"
             @sold="onSold"

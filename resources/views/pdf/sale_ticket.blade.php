@@ -83,14 +83,15 @@
 <body>
 
     <div class="ticket-header">
-        <h1>Minimarket System</h1>
-        <p>RUC: 20123456789</p>
-        <p>Av. Principal 123, Ciudad</p>
-        <p>Tel: 01-2345678</p>
+        <h1>{{ $storeName }}</h1>
+        @if ($sale->branch)
+            <p>{{ $sale->branch->name }}</p>
+            <p>{{ $sale->branch->address }}</p>
+        @endif
     </div>
 
     <div class="document-type">
-        {{ $sale->voucher === 'invoice' ? 'Factura Electrónica' : 'Boleta de Venta Electrónica' }}
+        {{ $sale->voucher === 'invoice' ? 'Factura' : 'Ticket' }}
         <br>
         {{ $sale->voucher_number }}
     </div>
@@ -100,7 +101,7 @@
         <p><strong>Cliente:</strong> {{ $sale->customer->name }} {{ $sale->customer->last_name }}</p>
         <p><strong>Doc:</strong> {{ $sale->customer->dni }}</p>
         <p><strong>Vendedor:</strong> {{ $sale->user->name ?? 'Caja' }}</p>
-        <p><strong>Método de pago:</strong> {{ strtoupper($sale->payment_method) }}</p>
+        <p><strong>Método de pago:</strong> {{ collect($sale->paymentParts())->map(fn ($part) => $part['label'].' S/ '.number_format($part['amount'], 2))->implode(' + ') }}</p>
     </div>
 
     <table>
@@ -131,6 +132,7 @@
             $total = (float) $sale->total;
             $breakdown = \App\Support\Pricing::breakdown($total);
         @endphp
+        @if (config('tickets.show_igv'))
         <tr>
             <td colspan="3" class="text-right">Op. gravada:</td>
             <td class="text-right" width="80">S/ {{ number_format($breakdown['base'], 2) }}</td>
@@ -139,6 +141,7 @@
             <td colspan="3" class="text-right">IGV (18%):</td>
             <td class="text-right">S/ {{ number_format($breakdown['igv'], 2) }}</td>
         </tr>
+        @endif
         @if ((float) $sale->delivery_fee > 0)
             <tr>
                 <td colspan="3" class="text-right">Incluye delivery:</td>

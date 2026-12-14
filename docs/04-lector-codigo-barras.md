@@ -274,3 +274,12 @@ Los paquetes y el costo promedio no cambian: ya trabajan con «unidades base» d
   - Si hay productos activos con stock y sin costo, un aviso lleva a **Productos → «Sin costo»** (`?without_cost=1`) para completarlos.
 - **Ficha del producto → «¿Cómo lo vendes?»**: tabla con la unidad y cada paquete (trae, cobras, te cuesta, ganas). Es solo de lectura y se calcula mientras se escribe. El precio de un paquete sin precio propio se muestra igual que lo cobra la caja: unidades × precio final.
 - **«Llegó mercadería» con un código desconocido**: «Registrarlo» abre Productos en otra pestaña con el alta y el código puesto (`/products?scan=…`), sin perder lo que ya se estaba ingresando.
+
+## 16. Pago dividido: una parte en Yape/Plin/tarjeta y otra en efectivo (2026-12-14)
+
+- **Problema**: una venta guardaba un solo medio de pago. Si el cliente pagaba S/ 10 por Yape y S/ 8.50 en efectivo, toda la venta entraba como efectivo (o como Yape) y la caja no cuadraba.
+- **En caja**: «Cobrar» → medio de pago → **«Dividir el pago en dos medios»** (tecla 5). Se escribe la parte del primer medio y el resto se calcula solo en el segundo. El vuelto se calcula sobre la parte en efectivo.
+- **Datos**: `sales.payments` (jsonb, `[{method, amount}]`); `null` = un solo medio. `payment_method` conserva el medio de mayor monto. `CreatePosSale` rechaza la venta si las partes no suman el total del servidor.
+- **Arqueo**: `CashSession::totalsByPaymentMethod()` suma cada parte en su medio. La venta dividida cuenta en los dos medios, pero es una sola en el total de ventas del turno.
+- **Se ve** en el ticket (impreso, PDF y correo), el historial y «Mis pedidos».
+- Las ventas anteriores no cambian: las que se cobraron divididas antes de esta versión siguen en un solo medio.

@@ -29,6 +29,7 @@ import ListSkeleton from '@/components/people/ListSkeleton.vue';
 import {
     formatDateTime,
     paymentLabel,
+    salePaymentLabel,
     SALE_STATUS_FILTERS,
     saleStatus,
     voucherLabel,
@@ -59,6 +60,8 @@ type Sale = {
     igv: number;
     total: number;
     payment_method: 'cash' | 'card' | 'yape' | 'plin';
+    /** Pago dividido: cuánto entró por cada medio; null = un solo medio. */
+    payments: { method: string; amount: number }[] | null;
     voucher: 'ticket' | 'invoice';
     date_time: string;
     delivery_type: 'store' | 'delivery';
@@ -112,6 +115,7 @@ const props = defineProps<{
         date_to: string;
         status: string | null;
     };
+    show_igv: boolean;
 }>();
 
 const salesList = computed(() => props.sales.data);
@@ -513,7 +517,7 @@ const breakdown = computed(() => {
                                         {{ sellerName(s) }}
                                     </td>
                                     <td class="px-4 py-2.5 text-sm">
-                                        {{ paymentLabel(s.payment_method) }}
+                                        {{ salePaymentLabel(s) }}
                                     </td>
                                     <td class="px-4 py-2.5">
                                         <SaleStatusBadge :status="s.status" />
@@ -584,9 +588,7 @@ const breakdown = computed(() => {
                                     <span
                                         class="block truncate text-sm text-muted-foreground"
                                         >{{ customerName(s) }} ·
-                                        {{
-                                            paymentLabel(s.payment_method)
-                                        }}</span
+                                        {{ salePaymentLabel(s) }}</span
                                     >
                                     <span
                                         class="block text-sm text-muted-foreground tabular-nums"
@@ -695,11 +697,7 @@ const breakdown = computed(() => {
                                     Pago
                                 </dt>
                                 <dd class="font-semibold text-foreground">
-                                    {{
-                                        paymentLabel(
-                                            selectedSale.payment_method,
-                                        )
-                                    }}
+                                    {{ salePaymentLabel(selectedSale) }}
                                 </dd>
                             </div>
                             <div
@@ -970,13 +968,19 @@ const breakdown = computed(() => {
                             <dl
                                 class="mt-3 ml-auto grid max-w-xs gap-1.5 border-t border-border pt-3 text-base tabular-nums"
                             >
-                                <div class="flex justify-between gap-4">
+                                <div
+                                    v-if="show_igv"
+                                    class="flex justify-between gap-4"
+                                >
                                     <dt class="text-muted-foreground">
                                         Op. gravada
                                     </dt>
                                     <dd>{{ formatMoney(breakdown.base) }}</dd>
                                 </div>
-                                <div class="flex justify-between gap-4">
+                                <div
+                                    v-if="show_igv"
+                                    class="flex justify-between gap-4"
+                                >
                                     <dt class="text-muted-foreground">
                                         IGV ({{
                                             Math.round(breakdown.rate * 100)

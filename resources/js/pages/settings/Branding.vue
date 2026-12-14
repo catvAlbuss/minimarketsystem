@@ -57,6 +57,7 @@ const COVER_MAX_BYTES = 3 * 1024 * 1024;
 const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp'];
 
 const form = useForm({
+    name: props.storeName,
     primary_color: props.branding.primary_color,
     tagline: props.branding.tagline ?? '',
     whatsapp: props.branding.whatsapp ?? '',
@@ -232,6 +233,9 @@ const submit = () => {
     });
 };
 
+/** Nombre en la vista previa: lo que se escribe o, si está vacío, el actual. */
+const previewName = computed(() => form.name.trim() || props.storeName);
+
 const field =
     'h-11 w-full rounded-md border border-input bg-background px-3 text-base text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-0 aria-invalid:border-destructive';
 const label = 'mb-1.5 block font-medium';
@@ -302,7 +306,7 @@ const ghostButton =
                             </span>
                             <span
                                 class="plate-title truncate text-xl leading-none"
-                                >{{ storeName }}</span
+                                >{{ previewName }}</span
                             >
                             <span
                                 class="ml-auto flex h-9 min-w-0 flex-1 items-center gap-2 rounded-sm bg-card px-2.5 text-sm text-muted-foreground"
@@ -329,7 +333,7 @@ const ghostButton =
                                 <p
                                     class="plate-title text-[2.75rem] leading-[0.9] break-words"
                                 >
-                                    {{ storeName }}
+                                    {{ previewName }}
                                 </p>
                                 <p
                                     v-if="form.tagline"
@@ -381,6 +385,35 @@ const ghostButton =
                 </aside>
 
                 <div class="space-y-8 lg:order-1">
+                    <div>
+                        <label for="store-name" :class="label"
+                            >Nombre de la tienda</label
+                        >
+                        <input
+                            id="store-name"
+                            v-model="form.name"
+                            type="text"
+                            required
+                            maxlength="100"
+                            autocomplete="organization"
+                            :class="field"
+                            :aria-invalid="!!form.errors.name"
+                            aria-describedby="store-name-help store-name-error"
+                        />
+                        <p id="store-name-help" :class="help">
+                            Sale en los tickets, la tienda en línea y los
+                            correos. La dirección web no cambia.
+                        </p>
+                        <p
+                            v-if="form.errors.name"
+                            id="store-name-error"
+                            :class="errorText"
+                            role="alert"
+                        >
+                            {{ form.errors.name }}
+                        </p>
+                    </div>
+
                     <fieldset>
                         <legend class="mb-1 text-lg font-semibold">
                             Color de la marca

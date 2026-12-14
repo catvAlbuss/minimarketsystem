@@ -83,6 +83,7 @@ class SaleController extends Controller
             'branches' => $branches->values(),
             'current_branch_id' => $branchId,
             'filters' => ['search' => $search, 'category_id' => $categoryId],
+            'show_igv' => (bool) config('tickets.show_igv'),
         ]);
     }
 
@@ -153,13 +154,14 @@ class SaleController extends Controller
         ]);
     }
 
-    public function print(Sale $sale)
+    public function print(Sale $sale, TenantContext $context)
     {
         $this->authorize('manage', $sale);
 
-        $sale->load(['customer', 'user:id,name,lastname', 'saleDetails.product']);
+        $sale->load(['customer', 'user:id,name,lastname', 'saleDetails.product', 'branch']);
+        $storeName = $context->getOrFail()->name;
 
-        $pdf = Pdf::loadView('pdf.sale_ticket', compact('sale'));
+        $pdf = Pdf::loadView('pdf.sale_ticket', compact('sale', 'storeName'));
 
         return $pdf->stream('ticket_venta_'.$sale->voucher_number.'.pdf');
     }
@@ -242,6 +244,7 @@ class SaleController extends Controller
             ],
             'isClient' => $user->role === 'cliente',
             'userRole' => $user->role,
+            'show_igv' => (bool) config('tickets.show_igv'),
         ]);
     }
 
@@ -275,6 +278,11 @@ class SaleController extends Controller
             'voucher' => 'required|in:ticket,invoice',
             'document' => 'nullable|string|max:20',
         ]);
+
+        // Si se corrige el medio de pago, la división anterior ya no vale.
+        if ($validateData['payment_method'] !== $sales->payment_method) {
+            $validateData['payments'] = null;
+        }
 
         $sales->update($validateData);
 

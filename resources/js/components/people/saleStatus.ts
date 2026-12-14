@@ -46,6 +46,20 @@ export const PAYMENT_LABELS: Record<string, string> = {
 export const paymentLabel = (method: string | null | undefined): string =>
     method ? (PAYMENT_LABELS[method] ?? method) : '—';
 
+/** Pago de una venta; si fue dividido: "Yape S/ 10.00 + Efectivo S/ 8.50". */
+export const salePaymentLabel = (sale: {
+    payment_method?: string | null;
+    payments?: { method: string; amount: number | string }[] | null;
+}): string =>
+    sale.payments?.length
+        ? sale.payments
+              .map(
+                  (part) =>
+                      `${paymentLabel(part.method)} S/ ${Number(part.amount).toFixed(2)}`,
+              )
+              .join(' + ')
+        : paymentLabel(sale.payment_method);
+
 export const voucherLabel = (voucher: string | null | undefined): string =>
     ({ ticket: 'Boleta', invoice: 'Factura', receipt: 'Recibo' })[
         voucher ?? ''

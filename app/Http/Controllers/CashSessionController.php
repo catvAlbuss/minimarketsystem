@@ -37,6 +37,7 @@ class CashSessionController extends Controller
                 'opened_at' => $current->opened_at,
                 'opening_amount' => (float) $current->opening_amount,
                 'totals' => $totals,
+                'sales_count' => $current->salesCount(),
                 'expenses' => $expenses,
                 'expenses_total' => round((float) $expenses->sum('amount'), 2),
                 'expected_cash' => $current->expectedCash($totals, round((float) $expenses->sum('amount'), 2)),

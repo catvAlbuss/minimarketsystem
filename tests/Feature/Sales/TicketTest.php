@@ -22,16 +22,24 @@ beforeEach(function () {
     $this->sale = Sale::sole();
 });
 
-test('el cajero imprime el ticket de su venta: detalle, total e IGV incluido', function () {
+test('el cajero imprime el ticket de su venta: detalle y total, sin desglose de IGV', function () {
     $html = $this->actingAs($this->cajero)->get(route('sales.ticket', [$this->sale, 'print' => 1, 'paper' => 58]))
         ->assertOk()->assertHeader('Cache-Control')->getContent();
 
     expect($html)->toContain($this->sale->voucher_number)
         ->toContain('Leche Gloria')
         ->toContain('S/ 8.40')
-        ->toContain('IGV 18 %')
+        ->not->toContain('IGV')
+        ->not->toContain('Op. gravada')
         ->toContain('58mm')
         ->toContain('window.print()');
+});
+
+test('el desglose del IGV vuelve al ticket al activarlo', function () {
+    config(['tickets.show_igv' => true]);
+
+    $this->actingAs($this->cajero)->get(route('sales.ticket', $this->sale))
+        ->assertOk()->assertSee('Op. gravada')->assertSee('IGV 18 %')->assertSee('S/ 8.40');
 });
 
 test('el ticket de otra sede no se ve', function () {

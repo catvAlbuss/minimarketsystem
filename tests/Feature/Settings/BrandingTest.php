@@ -53,3 +53,26 @@ test('un color de marca muy claro se oscurece hasta leerse sobre blanco', functi
     expect($branding->accessibleColor())->not->toBe('#fff176')
         ->and($branding->css())->toContain('--brand-foreground:');
 });
+
+test('la administración general cambia el nombre de la tienda y el ticket lo usa; la dirección web no cambia', function () {
+    $root = staffUser('root');
+    $slug = $this->tenant->slug;
+    $sale = makeSale(makeBranch('Tienda'));
+
+    $this->actingAs($root)->post(route('branding.update'), ['name' => '  Bodega   Rosa ', 'primary_color' => '#112233'])
+        ->assertSessionHasNoErrors();
+
+    expect($this->tenant->fresh())->name->toBe('Bodega Rosa')->slug->toBe($slug);
+    $this->actingAs($root)->get(route('sales.ticket', $sale))->assertOk()->assertSee('Bodega Rosa');
+});
+
+test('el nombre de la tienda no queda vacío, y si no se envía se conserva', function () {
+    $root = staffUser('root');
+    $name = $this->tenant->name;
+
+    $this->actingAs($root)->post(route('branding.update'), ['name' => ' ', 'primary_color' => '#112233'])
+        ->assertSessionHasErrors('name');
+    $this->actingAs($root)->post(route('branding.update'), ['primary_color' => '#112233'])->assertSessionHasNoErrors();
+
+    expect($this->tenant->fresh()->name)->toBe($name);
+});

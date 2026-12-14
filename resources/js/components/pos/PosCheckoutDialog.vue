@@ -7,6 +7,7 @@ import {
     QrCode,
     Search,
     Smartphone,
+    Split,
     TriangleAlert,
     UserRound,
     X,
@@ -24,6 +25,7 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { useAlerts } from '@/composables/useAlerts';
 import PosKey from './PosKey.vue';
+import PosSplitPayment from './PosSplitPayment.vue';
 import {
     amount,
     toneText,
@@ -42,6 +44,7 @@ const props = defineProps<{
     total: number;
     branchId: number | null;
     customers: PosCustomer[];
+    showIgv?: boolean;
 }>();
 
 const open = defineModel<boolean>('open', { required: true });
@@ -69,6 +72,11 @@ const methods: {
 const paymentMethod = ref<PaymentMethod>('cash');
 const voucher = ref<'ticket' | 'invoice'>('ticket');
 const tendered = ref<number | ''>('');
+// Pago dividido: una parte con paymentMethod y el resto con secondMethod (docs/04 §16).
+const isSplit = ref(false);
+const firstAmount = ref<number | ''>('');
+const secondMethod = ref<PaymentMethod>('cash');
+const splitPanel = ref<InstanceType<typeof PosSplitPayment> | null>(null);
 const tenderedInput = ref<HTMLInputElement | null>(null);
 
 // Copia local: los clientes buscados o creados en caja se recuerdan durante el turno.
@@ -84,29 +92,68 @@ const isSavingCustomer = ref(false);
 const manualCustomerData = ref({ name: '', last_name: '', address: '' });
 const isProcessingSale = ref(false);
 
+// --- Pago dividido ---
+const restAmount = computed(() => {
+    if (firstAmount.value === '') return null;
+    // En céntimos: el resto es exacto y las dos partes suman el total.
+    const first = Math.round(Number(firstAmount.value) * 100);
+    const rest = Math.round(props.total * 100) - first;
+
+    return first > 0 && rest > 0 ? rest / 100 : null;
+});
+const splitPayments = computed<{ method: PaymentMethod; amount: number }[]>(
+    () =>
+        isSplit.value && restAmount.value !== null
+            ? [
+                  {
+                      method: paymentMethod.value,
+                      amount: Math.round(Number(firstAmount.value) * 100) / 100,
+                  },
+                  { method: secondMethod.value, amount: restAmount.value },
+              ]
+            : [],
+);
+const splitPending = computed(
+    () => isSplit.value && splitPayments.value.length === 0,
+);
+/** Lo que entra en efectivo: todo, la parte en efectivo o nada. El vuelto se calcula sobre esto. */
+const cashDue = computed(() => {
+    if (!isSplit.value) {
+        return paymentMethod.value === 'cash' ? props.total : 0;
+    }
+
+    return splitPayments.value.find((p) => p.method === 'cash')?.amount ?? 0;
+});
+
 // --- Vuelto (solo en pantalla: el servidor no lo necesita) ---
 const change = computed(() =>
-    tendered.value === '' ? null : Number(tendered.value) - props.total,
+    tendered.value === '' ? null : Number(tendered.value) - cashDue.value,
 );
 const shortfall = computed(
-    () =>
-        paymentMethod.value === 'cash' &&
-        change.value !== null &&
-        change.value < -0.001,
+    () => cashDue.value > 0 && change.value !== null && change.value < -0.001,
 );
 const quickAmounts = computed(() =>
-    [10, 20, 50, 100, 200].filter((bill) => bill > props.total).slice(0, 3),
+    [10, 20, 50, 100, 200].filter((bill) => bill > cashDue.value).slice(0, 3),
 );
 
 const methodHint = computed(() => {
-    const total = `S/ ${amount(props.total)}`;
+    const parts = isSplit.value
+        ? splitPayments.value
+        : [{ method: paymentMethod.value, amount: props.total }];
 
-    return {
-        cash: '',
-        card: `Cobra ${total} en el POS de tarjeta y espera el voucher aprobado.`,
-        yape: `Pide al cliente que yapee ${total}. Confirma cuando veas el aviso en tu celular.`,
-        plin: `Pide al cliente que plinee ${total}. Confirma cuando veas el aviso en tu celular.`,
-    }[paymentMethod.value];
+    return parts
+        .map((part) => {
+            const due = `S/ ${amount(part.amount)}`;
+
+            return {
+                cash: '',
+                card: `Cobra ${due} en el POS de tarjeta y espera el voucher aprobado.`,
+                yape: `Pide al cliente que yapee ${due}. Confirma cuando veas el aviso en tu celular.`,
+                plin: `Pide al cliente que plinee ${due}. Confirma cuando veas el aviso en tu celular.`,
+            }[part.method];
+        })
+        .filter(Boolean)
+        .join(' ');
 });
 
 const isFinePointer = () =>
@@ -115,7 +162,9 @@ const isFinePointer = () =>
 
 const focusTendered = () => {
     void nextTick(() => {
-        if (paymentMethod.value === 'cash' && isFinePointer()) {
+        if (isSplit.value) {
+            if (isFinePointer()) splitPanel.value?.focus();
+        } else if (paymentMethod.value === 'cash' && isFinePointer()) {
             tenderedInput.value?.focus();
         }
     });
@@ -123,13 +172,26 @@ const focusTendered = () => {
 
 const selectMethod = (method: PaymentMethod) => {
     paymentMethod.value = method;
+    if (secondMethod.value === method) {
+        secondMethod.value = method === 'cash' ? 'yape' : 'cash';
+    }
     focusTendered();
+};
+
+const toggleSplit = () => {
+    isSplit.value = !isSplit.value;
+    firstAmount.value = '';
+    tendered.value = '';
+    selectMethod(paymentMethod.value);
 };
 
 const resetCheckout = () => {
     paymentMethod.value = 'cash';
     voucher.value = 'ticket';
     tendered.value = '';
+    isSplit.value = false;
+    firstAmount.value = '';
+    secondMethod.value = 'cash';
     selectedCustomer.value = null;
     customerDni.value = '';
     customerError.value = '';
@@ -162,6 +224,12 @@ const onKeydown = (event: KeyboardEvent) => {
         return;
     }
     if (isTypingTarget(event.target)) {
+        return;
+    }
+    if (event.key === '5') {
+        event.preventDefault();
+        toggleSplit();
+
         return;
     }
     const method = methods.find((m) => m.key === event.key);
@@ -282,6 +350,12 @@ const saveManualCustomer = async () => {
 const submitSale = async () => {
     if (isProcessingSale.value || props.items.length === 0) return;
 
+    if (splitPending.value) {
+        splitPanel.value?.focus();
+
+        return;
+    }
+
     if (shortfall.value) {
         tenderedInput.value?.focus();
 
@@ -313,6 +387,8 @@ const submitSale = async () => {
         id_customers: finalCustomerId.toString(),
         igv: IGV_RATE,
         payment_method: paymentMethod.value,
+        // Cuánto entra por cada medio; el servidor comprueba que sume el total.
+        payments: isSplit.value ? splitPayments.value : null,
         voucher: voucher.value,
         document: '',
         // Sucursal de la venta: el servidor la fija para el personal de sucursal; un usuario global elige.
@@ -381,7 +457,7 @@ const fieldClass =
                         >
                             {{ items.length }}
                             {{ items.length === 1 ? 'producto' : 'productos' }}
-                            · IGV incluido
+                            <template v-if="showIgv">· IGV incluido</template>
                         </DialogDescription>
                     </div>
                 </div>
@@ -446,18 +522,48 @@ const fieldClass =
                             </span>
                         </button>
                     </div>
+                    <button
+                        type="button"
+                        class="mt-2 inline-flex min-h-11 items-center gap-2 rounded-md border border-border px-3 text-sm font-semibold hover:bg-accent"
+                        :aria-pressed="isSplit"
+                        @click="toggleSplit"
+                    >
+                        <Split aria-hidden="true" class="size-4" />
+                        {{
+                            isSplit
+                                ? 'Pagar todo con un solo medio'
+                                : 'Dividir el pago en dos medios'
+                        }}
+                        <PosKey>5</PosKey>
+                    </button>
                 </fieldset>
+
+                <PosSplitPayment
+                    v-if="isSplit"
+                    ref="splitPanel"
+                    v-model:first-amount="firstAmount"
+                    v-model:second="secondMethod"
+                    :methods="methods"
+                    :first="paymentMethod"
+                    :rest="restAmount"
+                    :total="total"
+                    @submit="submitSale"
+                />
 
                 <!-- Efectivo: con cuánto paga y vuelto -->
                 <div
-                    v-if="paymentMethod === 'cash'"
+                    v-if="cashDue > 0"
                     class="grid gap-4 rounded-lg bg-muted p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
                 >
                     <div class="space-y-2">
                         <label
                             for="pos-tendered"
                             class="block text-sm font-semibold text-foreground"
-                            >Paga con (opcional)</label
+                            >{{
+                                isSplit
+                                    ? `Efectivo recibido para S/ ${amount(cashDue)} (opcional)`
+                                    : 'Paga con (opcional)'
+                            }}</label
                         >
                         <div class="relative">
                             <span
@@ -481,7 +587,7 @@ const fieldClass =
                             <button
                                 type="button"
                                 class="min-h-11 rounded-md border border-border bg-background px-3 text-sm font-semibold hover:bg-accent"
-                                @click="tendered = Number(total.toFixed(2))"
+                                @click="tendered = Number(cashDue.toFixed(2))"
                             >
                                 Exacto
                             </button>
@@ -542,12 +648,15 @@ const fieldClass =
                     </div>
                 </div>
                 <p
-                    v-else
+                    v-if="methodHint"
                     class="flex items-start gap-3 rounded-lg bg-muted p-4 text-base text-foreground"
                 >
                     <component
                         :is="
-                            methods.find((m) => m.value === paymentMethod)?.icon
+                            isSplit
+                                ? Split
+                                : methods.find((m) => m.value === paymentMethod)
+                                      ?.icon
                         "
                         aria-hidden="true"
                         class="mt-0.5 size-5 shrink-0 text-muted-foreground"
@@ -753,7 +862,7 @@ const fieldClass =
                 <button
                     type="button"
                     class="inline-flex min-h-14 items-center justify-center gap-3 rounded-lg bg-brand px-6 text-brand-foreground transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 sm:min-w-72"
-                    :disabled="isProcessingSale || shortfall"
+                    :disabled="isProcessingSale || shortfall || splitPending"
                     @click="submitSale"
                 >
                     <Spinner v-if="isProcessingSale" class="size-5" />
